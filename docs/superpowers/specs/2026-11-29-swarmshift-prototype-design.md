@@ -465,10 +465,15 @@ That is 120 more runs, reported beside the main grid.
 2. **Local API,** through `swarmshift demo` or `serve`.
 3. **Hosted API.** If it doesn't answer, the viewer shows "waking the server", keeps playing precomputed runs, and hides the what-if and override controls until the API responds.
 
-**Hosting**
-- The viewer is a static build on Vercel, with the 24 replay logs and `summary.json` as static files.
-- The API is a Docker Space on Hugging Face on free CPU **(my call; check the free-tier sleep and CPU rules before relying on it)**.
-- The built viewer is also attached to each GitHub release.
+**Hosting and deployment (GitHub Actions)**
+- **Viewer:** a static build on Cloudflare Pages, with the replay logs, a `runs/index.json` and `summary.json` as static files.
+  - Cloudflare instead of Vercel **(my call)**: its free plan has no non-commercial limit, which matters if the proposal's pilot goes ahead.
+  - Pull requests from the repo get preview deployments.
+- **API:** a Docker Space on Hugging Face, on free CPU **(my call; check the free-tier sleep and CPU rules before relying on it)**.
+  - A deploy script puts together the Space bundle (Dockerfile, Space README, `src/`, `data/`, lockfile) and uploads it.
+  - Its CORS allows the Pages address.
+- **When deploys run:** pushes to `main` deploy both, after CI passes.
+- **Releases:** the built viewer is also attached to each GitHub release (tag `v*`), so `demo` can download it. This comes in a later plan.
 - The team accepted the risk that the hosted API is asleep when a judge clicks.
 
 **Speed target.** One full peak shift runs in under 20 s on a laptop, so branching feels like a short wait **(my call)**.
@@ -537,10 +542,10 @@ It runs from committed artifacts only and takes less than a minute.
 - a published sensitivity check: task times and staffing each at −20% and +20%, on the peak scenario, for FIFO, Hungarian and Swarmshift, over 10 test seeds (120 runs). It goes in a README table **(my call)**
 
 **Viewer tests**
-- vitest for the loader, interpolation and keyframe index
+- bun's built-in test runner for the loader, interpolation and keyframe index **(my call: no extra test dependency)**
 - one Playwright smoke test: load a golden log, seek to a time, take a screenshot
 
-**CI (GitHub Actions):** ruff, pytest, `bun test`, and the check that the generated TypeScript types are current.
+**CI (GitHub Actions):** ruff, pytest on Linux and Windows, a typecheck, `bun test`, the check that the generated TypeScript types are current, and the Playwright smoke test. Deployment (CD) is covered in §5.9.
 
 ### 5.13 Build order
 
@@ -589,6 +594,7 @@ The implementation plan turns this into tasks with owners.
 | 18 | If loading is cut, KPI 3 = staged at the dock 20 minutes or more before departure | — |
 | 19 | Apache-2.0, a NOTICE file and "Copyright 2026 the Swarmshift authors". No AUTHORS file | MIT: no NOTICE requirement, says nothing on names or patents. AGPL-3.0: can put off pilot partners |
 | 20 | Ravindu manages the GitHub repo (creation, visibility, collaborators) | — |
+| 21 | CI/CD on GitHub Actions. The viewer deploys to Cloudflare Pages and the API to a Hugging Face Space, from the thin slice onward. Cloudflare instead of Vercel is my call | Vercel: its free plan is for non-commercial use only |
 | — | bun for the web toolchain; Python on uv | pnpm |
 | — | Build approach B (thin path first) | A and C (§4) |
 
