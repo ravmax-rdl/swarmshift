@@ -68,7 +68,8 @@ The prototype is a **replayable warehouse simulation with an animated floor view
   - Datasets: UCI Online Retail II (CC BY 4.0) and the CBSL Monthly Economic Indicators.
   - The README declares whatever is actually used. OR-Tools probably isn't needed (SciPy covers the assignment), and Streamlit and Plotly are gone.
 - **Tooling.** Python 3.12, uv, ruff, pytest. TypeScript with bun and Vite.
-- **Commits.** Small and incremental, written as `type(scope): description`.
+- **Commits.** Small and incremental, written as `type(scope): description`, with no attribution trailers.
+- **Licence.** Apache-2.0. The team keeps the copyright, and the NEXUS handbook confirms that teams keep full ownership of their IP.
 
 ## 4. Approaches considered
 
@@ -290,6 +291,7 @@ On the normal day the two states are almost identical.
   - A soft cap k\* on the observed occupancy of each aisle, with hysteresis: the gate closes at k\* and reopens at k\*−1.
   - When a picker's next aisle is at the cap, its list is re-sequenced so that aisle comes later. If no other aisle remains, the picker is held at the entry for up to T_hold and then admitted.
   - **Time separation:** a truck enters an aisle only when it has no observed pickers. The gate holds new pickers while a truck waits or works there.
+  - **Driver's check:** at the entry, the driver looks down the aisle before going in, as drivers do today. This check uses the true state. If the observed state said the aisle was empty but a picker is inside, the truck waits and a `safety_check` event records an unseen picker. Trucks and pickers therefore never share an aisle under Swarmshift, and the log counts how often the data alone would have got it wrong.
   - Back-out after T (§5.2).
 - **Overflow placer (cut first if behind)**
   - Applies when an inbound pallet has no bulk slot.
@@ -321,6 +323,7 @@ All four KPIs are measured on the true state.
 - lines per hour
 - travel distance
 - task counts and heavy-task share by worker group (the fairness check in 03 Build)
+- unseen-picker catches: how often Swarmshift's driver check stopped a truck that the observed state would have let in. Shown in scene 7 as a limit of the data.
 - the forecaster's error (MAE) against a moving average
 - the anomaly detector's precision and recall against the injected ground truth, and against a fixed-rule filter
 - **overtime hours:** the person-hours needed after 14:00 to clear the work due that shift, at the policy's own end-of-shift rate, priced at a labelled LKR wage assumption. This is the impact figure for scene 6 **(my call)**.
@@ -394,6 +397,7 @@ That is 120 more runs, reported beside the main grid.
 | `scan` | agent, kind, location, missing (true scans are logged even when the system never sees them) |
 | `flag` | scan, score, rule or model |
 | `gate` | aisle, state: `open` / `closed` / `truck` / `backout` |
+| `safety_check` | aisle, truck, pickers the observed state missed (Swarmshift's driver check) |
 | `override` | spec, applied or rejected |
 | `vehicle` | id, state: `up` / `down` / `reported_down` |
 | `truck_depart` | dock, cut-off, orders on time, orders late |
@@ -557,7 +561,7 @@ It runs from committed artifacts only and takes less than a minute.
 **Making cuts clean (my call).** The overflow placer, cycle counts and loading each sit behind a scenario flag, so a cut is a configuration change, not a rewrite. What each cut means:
 - **Overflow placer:** every policy uses the nearest free slot, and scene 4 drops the overflow element.
 - **Cycle counts:** the reserve pool and flag-triggered counts go. Flags still drive the location hint, and records are never corrected mid-shift under any policy.
-- **Loading:** KPI 3 needs a new definition (open question in §8).
+- **Loading:** an order counts as on time when it is staged at its dock at least 20 minutes before its truck departs. The 20 minutes is a fixed loading allowance, labelled as an assumption. Every policy gets the same rule, the README says so, and the definition is fixed before any numbers are published.
 
 The implementation plan turns this into tasks with owners.
 
@@ -581,6 +585,10 @@ The implementation plan turns this into tasks with owners.
 | 14 | Overrides both scripted in scenario files and as "branch from here" through the API | Narrating overrides only |
 | 15 | Reviewers need only uv; bun is for development | make plus bun for reviewers: breaks on Windows |
 | 16 | Build for three modes: hosted API, local run, logs only. The risk of the hosted API sleeping is accepted | Local API only |
+| 17 | Under missing scans, the driver's check (true state) stops a truck at the entry; unseen pickers are logged | The truck enters on observed data and a violation is counted: the claim becomes "rarely share" |
+| 18 | If loading is cut, KPI 3 = staged at the dock 20 minutes or more before departure | — |
+| 19 | Apache-2.0, a NOTICE file and "Copyright 2026 the Swarmshift authors". No AUTHORS file | MIT: no NOTICE requirement, says nothing on names or patents. AGPL-3.0: can put off pilot partners |
+| 20 | Ravindu manages the GitHub repo (creation, visibility, collaborators) | — |
 | — | bun for the web toolchain; Python on uv | pnpm |
 | — | Build approach B (thin path first) | A and C (§4) |
 
@@ -622,7 +630,7 @@ Also left to the builder: the exact pydantic field names, the internal structure
 - **Questions for the organisers:** video length limit and format, the exact Round 2 deadline, and whether judges want a link, a repo or the video alone. Until they answer, plan for a video of 5 minutes or less plus a public link.
 - **The interview isn't logged.** The proposal cites "confirmed by interview, 24 Nov", but the 07 Tracker Interviews tab has no I-01 row. Scene 1 needs the quote.
 - **The LKR wage figure** for the overtime impact number. It comes from 04 Pitch or the team, and is labelled as an assumption either way.
-- **Pending decisions:** how time separation behaves when a scan is missing (§5.5), and what KPI 3 becomes if loading is cut (§5.13).
+- **A team ownership agreement:** a short written note that the four authors own Swarmshift jointly and must all agree before it is relicensed or entered in another competition. Future competitions' own rules (such as "created specifically for" clauses) decide eligibility, not the licence.
 - **Hugging Face free-tier rules** for sleeping and CPU need checking before the API is hosted there.
 
 ## 9. Sources
