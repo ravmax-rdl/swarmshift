@@ -25,9 +25,9 @@ export function FloorView({ layout, timeline, clock }: Props) {
         return;
       }
       app = created;
-      const fit = fitLayout(layout, el.clientWidth || 800, el.clientHeight || 480);
+      const fit = fitLayout(layout, el.clientWidth || 800, el.clientHeight || 480, 40);
       app.stage.addChild(drawFloor(layout, fit));
-      const agents = new AgentLayer(timeline.agents, Math.max(3, fit.scale * 0.7));
+      const agents = new AgentLayer(timeline.agents, Math.min(9, Math.max(3, fit.scale * 0.3)));
       app.stage.addChild(agents.container);
       const draw = () => {
         for (const id of timeline.agents) {
