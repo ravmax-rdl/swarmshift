@@ -18,7 +18,9 @@ WaitReason = Literal["slot", "entry", "truck", "gate", "assignment"]
 
 
 class _Model(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(
+        extra="forbid", frozen=True, json_schema_serialization_defaults_required=True
+    )
 
 
 # --- header -------------------------------------------------------------------------------

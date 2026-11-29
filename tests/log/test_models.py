@@ -129,3 +129,13 @@ def test_schema_has_type_discriminator(tmp_path):
 
 def test_to_ms_rounds():
     assert (to_ms(2.0004), to_ms(2.0006), to_ms(0.1 + 0.2)) == (2000, 2001, 300)
+
+
+def test_schema_marks_event_type_required(tmp_path):
+    # The log is serialized output, so every field (including defaulted `type`) is always present.
+    import json
+
+    export_schema(tmp_path / "s.json")
+    defs = json.loads((tmp_path / "s.json").read_text())["$defs"]
+    assert "type" in defs["MoveEvent"]["required"]
+    assert "type" in defs["KpiEvent"]["required"]

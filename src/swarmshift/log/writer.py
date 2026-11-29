@@ -44,8 +44,23 @@ def read_log(path: Path) -> RunLog:
     return RunLog.model_validate_json(gzip.decompress(Path(path).read_bytes()))
 
 
+def _strip_property_titles(node: object) -> None:
+    """Drop per-property titles so generated TypeScript inlines field types."""
+    if isinstance(node, dict):
+        for prop in node.get("properties", {}).values():
+            if isinstance(prop, dict):
+                prop.pop("title", None)
+        for value in node.values():
+            _strip_property_titles(value)
+    elif isinstance(node, list):
+        for item in node:
+            _strip_property_titles(item)
+
+
 def export_schema(path: Path) -> None:
+    """The serialization schema: what a log file contains, every field always present."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    schema = RunLog.model_json_schema()
+    schema = RunLog.model_json_schema(mode="serialization")
+    _strip_property_titles(schema)
     path.write_text(json.dumps(schema, indent=2, sort_keys=True) + "\n")
