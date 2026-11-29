@@ -38,7 +38,50 @@ def build_parser() -> argparse.ArgumentParser:
 
     index = commands.add_parser("index", help="write index.json listing the runs in a folder")
     index.add_argument("--runs", type=Path, required=True)
+
+    serve = commands.add_parser("serve", help="serve run logs and the built viewer")
+    demo = commands.add_parser("demo", help="make sure a run exists, then serve and open it")
+    for sub in (serve, demo):
+        sub.add_argument("--runs", type=Path, default=Path("runs"))
+        sub.add_argument("--static", type=Path, default=Path("web/dist"))
+        sub.add_argument("--host", default="127.0.0.1")
+        sub.add_argument("--port", type=int, default=8000)
+    demo.add_argument("--no-browser", action="store_true")
     return parser
+
+
+def _serve(args: argparse.Namespace, open_path: str | None = None) -> int:
+    import os
+    import threading
+    import webbrowser
+
+    import uvicorn
+
+    from swarmshift.api.app import create_app
+
+    static = args.static if args.static.is_dir() else None
+    if static is None:
+        print(
+            f"Viewer not built ({args.static} is missing): run `bun install && bun run build` "
+            "in web/. Serving the API only.",
+            flush=True,
+        )
+    origins = [o for o in os.environ.get("SWARMSHIFT_CORS_ORIGINS", "").split(",") if o]
+    app = create_app(args.runs, static_dir=static, cors_origins=origins)
+    if open_path is not None and static is not None:
+        url = f"http://{args.host}:{args.port}{open_path}"
+        print(f"Opening {url}", flush=True)
+        threading.Timer(1.0, webbrowser.open, [url]).start()
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+    return 0
+
+
+def _cmd_demo(args: argparse.Namespace) -> int:
+    from swarmshift.api.app import ensure_demo_runs
+
+    runs = ensure_demo_runs(args.runs)
+    first = runs[0].name.removesuffix(".json.gz")
+    return _serve(args, open_path=None if args.no_browser else f"/?run={first}")
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
@@ -77,5 +120,9 @@ def main(argv: list[str] | None = None) -> int:
 
         write_index(args.runs)
         return 0
+    if args.command == "serve":
+        return _serve(args)
+    if args.command == "demo":
+        return _cmd_demo(args)
     parser.print_help()
     return 0
