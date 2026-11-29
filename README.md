@@ -1,0 +1,128 @@
+<h1 align="center">Swarmshift</h1>
+
+<p align="center">
+  Colony rules and machine learning that coordinate pickers, trucks, aisles and space in a peak-week warehouse.
+</p>
+
+<p align="center">
+  <img src="https://ziadoua.github.io/m3-Markdown-Badges/badges/Python/python1.svg" alt="Python">
+  <img src="https://ziadoua.github.io/m3-Markdown-Badges/badges/FastAPI/fastapi1.svg" alt="FastAPI">
+  <img src="https://ziadoua.github.io/m3-Markdown-Badges/badges/TypeScript/typescript1.svg" alt="TypeScript">
+  <img src="https://ziadoua.github.io/m3-Markdown-Badges/badges/React/react1.svg" alt="React">
+  <img src="https://ziadoua.github.io/m3-Markdown-Badges/badges/ViteJS/vitejs1.svg" alt="Vite">
+  <img src="https://ziadoua.github.io/m3-Markdown-Badges/badges/Cloudflare/cloudflare1.svg" alt="Cloudflare">
+  <img src="https://ziadoua.github.io/m3-Markdown-Badges/badges/Docker/docker1.svg" alt="Docker">
+  <img src="https://m3-markdown-badges.vercel.app/stars/9/2/ravmax-rdl/swarmshift" alt="GitHub stars">
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/figures/aisle-light.svg">
+    <img src="docs/figures/aisle-dark.svg" width="720" alt="A cutaway pick aisle on a bench plate. One picker is stopped at a lit face in slot s02; the picker behind waits in s01 because the lane is single file; a third is held at the entry gate.">
+  </picture>
+</p>
+
+> [!NOTE]
+> This is the Round 2 prototype for the NEXUS '26 Ideathon (team Hotfixers), and it is being built now. Every number it produces comes from a simulation with synthetic data, not from a real warehouse.
+
+## The problem
+
+In peak weeks, supervisors in a mid-sized warehouse hand out tasks, pick waves and overflow slots by hand, from an older WMS and from memory. Pickers queue in crowded aisles while other staff and trucks stand idle, because nobody can see queues, crowding and free space at the same time.
+
+## The idea
+
+Swarmshift runs beside the WMS and makes three small decisions over and over, using rules borrowed from ant and honeybee colonies:
+
+- **Who does what next.** A free worker takes the task class whose stimulus most exceeds their threshold, the rule ants and bees use to divide labour without a leader.
+- **Who enters which aisle.** Each aisle has a soft cap, like Argentine ants holding back entry to a crowded trail. A picker headed for a full aisle visits a quieter one first.
+- **Where overflow goes.** A larder-or-scatter rule weighs travel saved against crowding at one pick face.
+
+Machine-learning models forecast the next 30 minutes of work, predict task times and flag odd scans. They tune the rules but never replace them, so the rules keep working when a model is switched off.
+
+## How it works
+
+**Aisles are single file.** Each aisle is a one-way lane of slots, one per bay, and a picker stopped at a face blocks everyone behind them (Fig 1). Blocking isn't a formula we chose. It comes out of the simulation, so the throughput curve and the best cap are results we measure.
+
+**The dispatcher is a set of spring scales.** In Fig 2, from left to right, are pick, replenish, putaway and count. Each disc on a pan is a waiting task (the stimulus *s*), and each spring is a worker's threshold *θ*. A pan drops by P = s² / (s² + θ²), and the free worker is offered the class whose pan drops furthest.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/figures/dispatcher-light.svg">
+    <img src="docs/figures/dispatcher-dark.svg" width="720" alt="Four spring scales, one per task class. Weight discs are waiting tasks; springs are thresholds. Replenish drops furthest (P 0.80) and is offered to the free worker W07; pick is next at 0.64.">
+  </picture>
+</p>
+
+**Policies only see what the warehouse can see.** The simulation keeps two pictures of the floor: where everyone really is, and what the WMS exports (every 5 minutes) and the handheld scans report. Every policy decides from the reported picture only. That is what makes missing scans and late exports a real test.
+
+**Honest baselines.** Swarmshift runs against three other policies on the same seeds:
+- FIFO: today's practice, with a fixed role per person and the oldest task first;
+- greedy nearest-task;
+- Hungarian assignment.
+
+We report where Hungarian wins.
+
+## Try it
+
+You need [uv](https://docs.astral.sh/uv/) (it installs Python 3.12 for you).
+
+```sh
+git clone https://github.com/ravmax-rdl/swarmshift && cd swarmshift
+uv sync
+uv run swarmshift run --scenario data/scenarios/tiny.yaml --seed 0 -o runs/tiny-fifo-0.json.gz
+```
+
+That simulates one hour on a 2-aisle test floor with three pickers under FIFO. It writes a self-contained event log: the layout, every move, wait, pick and assignment, and the KPIs. Other commands:
+
+| Command | What it does |
+| --- | --- |
+| `swarmshift run --scenario … --policy fifo --seed N -o out.json.gz` | Simulate one shift and write its log (seeds 0–999) |
+| `swarmshift log schema -o schema.json` | Write the log's JSON Schema; the viewer's types are generated from it |
+| `swarmshift index --runs DIR` | List the runs in a folder as `index.json` |
+
+`uv run swarmshift demo` is coming in the current sprint. It will run a small set of scenarios and open the replay viewer in your browser.
+
+## Status
+
+| Part | State |
+| --- | --- |
+| Floor geometry, single-file lanes, FIFO policy, event log, KPI counters, CLI | Working, covered by tests and a golden log |
+| Replay viewer (React and PixiJS): log loader and generated types | Working |
+| Viewer floor and playback, local API and `demo`, CI/CD (Cloudflare Pages and a Hugging Face Space) | In progress, due 1 Dec |
+| Swarmshift dispatcher and aisle cap, greedy and Hungarian baselines, six scenarios | Next, 2–5 Dec |
+| Forecaster, task-time model, scan anomaly detector, Optuna tuning | 5–8 Dec |
+
+The full design is in [`docs/superpowers/specs`](docs/superpowers/specs/2026-11-29-swarmshift-prototype-design.md).
+
+## Repository layout
+
+```
+src/swarmshift/   Python package: floor, sim, observe, policies, kpi, log, cli
+data/             layouts, scenarios and labelled assumptions (assumptions.yaml)
+web/              replay viewer (bun, Vite, React, TypeScript, PixiJS)
+tests/            pytest suite, including golden logs in tests/golden/
+docs/             design spec, implementation plans and the figures in this README
+```
+
+## Development
+
+```sh
+uv run pytest                                   # Python tests
+uv run ruff check && uv run ruff format --check
+cd web && bun install && bun test tests && bun run typecheck
+```
+
+If you change the simulation on purpose, regenerate the golden log with `UPDATE_GOLDEN=1 uv run pytest tests/test_golden.py` and say why in the commit. Commits follow `type(scope): description`.
+
+The figures are built with `node docs/figures/aisle.mjs` and `node docs/figures/dispatcher.mjs`. Each writes a dark and a light SVG with the rounded corners built in.
+
+## Data and third-party material
+
+- **Data:** synthetic layouts and staffing, labelled as assumptions in `data/`. Later sprints add order demand from [UCI Online Retail II](https://archive.ics.uci.edu/dataset/502/online+retail+ii) (CC BY 4.0) and peak profiles from the Central Bank of Sri Lanka's Monthly Economic Indicators. No real worker data is used.
+- **Libraries:** SimPy, NumPy, pydantic, FastAPI, React, PixiJS, Vite, and json-schema-to-typescript.
+- **Figures:** drawn with the isometric kit from [anatomy](https://github.com/wheresryan22/anatomy) (MIT), vendored in `docs/figures/kit/` with its licence.
+- **Badges:** [m3 Markdown Badges](https://github.com/ziadOUA/m3-Markdown-Badges).
+- **AI tools:** we used Claude (Anthropic) to help design and write the code and documents. We review and test everything it produces.
+
+## License
+
+[Apache-2.0](LICENSE). The names "Swarmshift" and "Hotfixers" are not licensed; see [NOTICE](NOTICE).
