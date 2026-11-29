@@ -1,0 +1,582 @@
+{
+  "$defs": {
+    "AgentInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "group": {
+          "enum": [
+            "permanent",
+            "temporary"
+          ],
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "picker",
+          "type": "string"
+        },
+        "licences": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "start_node": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "licences",
+        "group",
+        "start_node"
+      ],
+      "title": "AgentInfo",
+      "type": "object"
+    },
+    "AssignEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "policy": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "scores": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "type": "object"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "task": {
+          "type": "string"
+        },
+        "type": {
+          "const": "assign",
+          "default": "assign",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "task",
+        "agent",
+        "policy",
+        "reason",
+        "scores"
+      ],
+      "title": "AssignEvent",
+      "type": "object"
+    },
+    "KpiEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "blocked_ms": {
+          "type": "integer"
+        },
+        "idle_while_queued_ms": {
+          "type": "integer"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "tasks_done": {
+          "type": "integer"
+        },
+        "tasks_waiting": {
+          "type": "integer"
+        },
+        "type": {
+          "const": "kpi",
+          "default": "kpi",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "idle_while_queued_ms",
+        "blocked_ms",
+        "tasks_done",
+        "tasks_waiting"
+      ],
+      "title": "KpiEvent",
+      "type": "object"
+    },
+    "LayoutAisle": {
+      "additionalProperties": false,
+      "properties": {
+        "entry": {
+          "type": "string"
+        },
+        "exit": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "slots": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "entry",
+        "exit",
+        "slots"
+      ],
+      "title": "LayoutAisle",
+      "type": "object"
+    },
+    "LayoutNode": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "slot",
+            "end",
+            "corridor",
+            "depot"
+          ],
+          "type": "string"
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "x",
+        "y",
+        "kind"
+      ],
+      "title": "LayoutNode",
+      "type": "object"
+    },
+    "LogLayout": {
+      "additionalProperties": false,
+      "properties": {
+        "aisles": {
+          "items": {
+            "$ref": "#/$defs/LayoutAisle"
+          },
+          "type": "array"
+        },
+        "bay_width_m": {
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        },
+        "nodes": {
+          "items": {
+            "$ref": "#/$defs/LayoutNode"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "bay_width_m",
+        "nodes",
+        "aisles"
+      ],
+      "title": "LogLayout",
+      "type": "object"
+    },
+    "MoveEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "path": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "t1": {
+          "type": "integer"
+        },
+        "type": {
+          "const": "move",
+          "default": "move",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "t1",
+        "agent",
+        "path"
+      ],
+      "title": "MoveEvent",
+      "type": "object"
+    },
+    "PickEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "node": {
+          "type": "string"
+        },
+        "sku": {
+          "type": "string"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "t1": {
+          "type": "integer"
+        },
+        "task": {
+          "type": "string"
+        },
+        "type": {
+          "const": "pick",
+          "default": "pick",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "t1",
+        "agent",
+        "task",
+        "sku",
+        "node"
+      ],
+      "title": "PickEvent",
+      "type": "object"
+    },
+    "RunHeader": {
+      "additionalProperties": false,
+      "properties": {
+        "agents": {
+          "items": {
+            "$ref": "#/$defs/AgentInfo"
+          },
+          "type": "array"
+        },
+        "layout": {
+          "$ref": "#/$defs/LogLayout"
+        },
+        "run": {
+          "$ref": "#/$defs/RunSpecInfo"
+        },
+        "schema_version": {
+          "type": "string"
+        },
+        "shift_ms": {
+          "type": "integer"
+        },
+        "shift_start": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "shift_start",
+        "shift_ms",
+        "run",
+        "layout",
+        "agents"
+      ],
+      "title": "RunHeader",
+      "type": "object"
+    },
+    "RunSpecInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "policy": {
+          "type": "string"
+        },
+        "scenario": {
+          "type": "string"
+        },
+        "seed": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "scenario",
+        "policy",
+        "seed"
+      ],
+      "title": "RunSpecInfo",
+      "type": "object"
+    },
+    "RunSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "blocked_ms": {
+          "type": "integer"
+        },
+        "idle_while_queued_ms": {
+          "type": "integer"
+        },
+        "tasks_created": {
+          "type": "integer"
+        },
+        "tasks_done": {
+          "type": "integer"
+        },
+        "tasks_unfinished": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "idle_while_queued_ms",
+        "blocked_ms",
+        "tasks_created",
+        "tasks_done",
+        "tasks_unfinished"
+      ],
+      "title": "RunSummary",
+      "type": "object"
+    },
+    "TaskCreatedEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "cls": {
+          "const": "pick",
+          "type": "string"
+        },
+        "lines": {
+          "type": "integer"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "task": {
+          "type": "string"
+        },
+        "type": {
+          "const": "task_created",
+          "default": "task_created",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "task",
+        "cls",
+        "lines"
+      ],
+      "title": "TaskCreatedEvent",
+      "type": "object"
+    },
+    "TaskDoneEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "task": {
+          "type": "string"
+        },
+        "type": {
+          "const": "task_done",
+          "default": "task_done",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "task",
+        "agent"
+      ],
+      "title": "TaskDoneEvent",
+      "type": "object"
+    },
+    "TaskStartEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "task": {
+          "type": "string"
+        },
+        "type": {
+          "const": "task_start",
+          "default": "task_start",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "task",
+        "agent"
+      ],
+      "title": "TaskStartEvent",
+      "type": "object"
+    },
+    "TaskVisibleEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "type": "integer"
+        },
+        "task": {
+          "type": "string"
+        },
+        "type": {
+          "const": "task_visible",
+          "default": "task_visible",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "task"
+      ],
+      "title": "TaskVisibleEvent",
+      "type": "object"
+    },
+    "WaitEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "node": {
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "slot",
+            "entry",
+            "truck",
+            "gate",
+            "assignment"
+          ],
+          "type": "string"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "t1": {
+          "type": "integer"
+        },
+        "type": {
+          "const": "wait",
+          "default": "wait",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "t1",
+        "agent",
+        "reason",
+        "node"
+      ],
+      "title": "WaitEvent",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "events": {
+      "items": {
+        "discriminator": {
+          "mapping": {
+            "assign": "#/$defs/AssignEvent",
+            "kpi": "#/$defs/KpiEvent",
+            "move": "#/$defs/MoveEvent",
+            "pick": "#/$defs/PickEvent",
+            "task_created": "#/$defs/TaskCreatedEvent",
+            "task_done": "#/$defs/TaskDoneEvent",
+            "task_start": "#/$defs/TaskStartEvent",
+            "task_visible": "#/$defs/TaskVisibleEvent",
+            "wait": "#/$defs/WaitEvent"
+          },
+          "propertyName": "type"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/MoveEvent"
+          },
+          {
+            "$ref": "#/$defs/WaitEvent"
+          },
+          {
+            "$ref": "#/$defs/TaskCreatedEvent"
+          },
+          {
+            "$ref": "#/$defs/TaskVisibleEvent"
+          },
+          {
+            "$ref": "#/$defs/AssignEvent"
+          },
+          {
+            "$ref": "#/$defs/TaskStartEvent"
+          },
+          {
+            "$ref": "#/$defs/TaskDoneEvent"
+          },
+          {
+            "$ref": "#/$defs/PickEvent"
+          },
+          {
+            "$ref": "#/$defs/KpiEvent"
+          }
+        ]
+      },
+      "type": "array"
+    },
+    "header": {
+      "$ref": "#/$defs/RunHeader"
+    },
+    "summary": {
+      "$ref": "#/$defs/RunSummary"
+    }
+  },
+  "required": [
+    "header",
+    "events",
+    "summary"
+  ],
+  "title": "RunLog",
+  "type": "object"
+}
