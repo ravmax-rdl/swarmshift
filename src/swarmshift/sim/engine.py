@@ -1,0 +1,273 @@
+"""The run engine: one shift of one scenario under one policy, written as an event log.
+
+Processes: order arrivals, WMS export ticks, one process per person, and KPI ticks. The
+policy only ever sees an `ObservedState` built from export ticks; KPIs are measured on
+the true state. `env.run(until=shift end)` means nothing scheduled exactly at shift end
+runs; open waits are closed at shift end afterwards.
+"""
+
+from __future__ import annotations
+
+import math
+from collections import defaultdict
+from dataclasses import dataclass
+from pathlib import Path
+
+import simpy
+from pydantic import BaseModel, ConfigDict, Field
+
+from swarmshift.assumptions import load_assumptions
+from swarmshift.floor.layout import Layout, load_layout
+from swarmshift.kpi.counters import KpiCounters
+from swarmshift.log.models import (
+    SCHEMA_VERSION,
+    AgentInfo,
+    AssignEvent,
+    LayoutAisle,
+    LayoutNode,
+    LogLayout,
+    PickEvent,
+    RunHeader,
+    RunLog,
+    RunSpecInfo,
+    TaskCreatedEvent,
+    TaskDoneEvent,
+    TaskStartEvent,
+    TaskVisibleEvent,
+    WaitReason,
+)
+from swarmshift.log.track import Track
+from swarmshift.log.writer import LogWriter, to_ms
+from swarmshift.observe.state import ObservedState, PersonView, TaskView
+from swarmshift.observe.wms import visible_at_s
+from swarmshift.policies.base import get_policy
+from swarmshift.sim.motion import Lanes, Mover, SimGen
+from swarmshift.sim.rng import MAX_SEED, MIN_SEED, Streams
+from swarmshift.sim.scenario import PersonSpec, load_scenario
+from swarmshift.sim.work import PickLine, PickTask, generate_pick_tasks, s_shape_order
+
+START_NODE = "depot"
+BLOCKED_REASONS: frozenset[WaitReason] = frozenset({"slot", "entry", "truck", "gate"})
+
+
+class RunSpec(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    scenario: Path
+    policy: str = "fifo"
+    seed: int = Field(default=0, ge=MIN_SEED, le=MAX_SEED)
+
+
+@dataclass(frozen=True)
+class RunResult:
+    log: RunLog
+
+
+def _log_layout(layout: Layout) -> LogLayout:
+    return LogLayout(
+        name=layout.name,
+        bay_width_m=layout.bay_width_m,
+        nodes=[LayoutNode(id=n.id, x=n.x_m, y=n.y_m, kind=n.kind) for n in layout.nodes.values()],
+        aisles=[
+            LayoutAisle(id=a.id, entry=a.entry, exit=a.exit, slots=list(a.slots))
+            for a in layout.aisles
+        ],
+    )
+
+
+def _group_by_aisle(lines: list[PickLine]) -> list[tuple[str, list[PickLine]]]:
+    groups: list[tuple[str, list[PickLine]]] = []
+    for ln in lines:
+        if groups and groups[-1][0] == ln.aisle:
+            groups[-1][1].append(ln)
+        else:
+            groups.append((ln.aisle, [ln]))
+    return groups
+
+
+def run(spec: RunSpec) -> RunResult:
+    scenario = load_scenario(spec.scenario)
+    layout = load_layout(scenario.layout)
+    assumptions = load_assumptions(scenario.assumptions)
+    streams = Streams(spec.seed)
+    policy = get_policy(spec.policy)
+    tasks = generate_pick_tasks(scenario, layout, streams)
+    shift_s = scenario.shift.length_s
+    interval_s = assumptions.wms_export_interval_s
+    people = sorted(scenario.people, key=lambda p: p.id)
+
+    writer = LogWriter(
+        RunHeader(
+            schema_version=SCHEMA_VERSION,
+            shift_start=scenario.shift.start,
+            shift_ms=shift_s * 1000,
+            run=RunSpecInfo(scenario=scenario.name, policy=policy.name, seed=spec.seed),
+            layout=_log_layout(layout),
+            agents=[
+                AgentInfo(
+                    id=p.id,
+                    kind="picker",
+                    licences=list(p.licences),
+                    group=p.group,
+                    start_node=START_NODE,
+                )
+                for p in people
+            ],
+        )
+    )
+    env = simpy.Environment()
+    lanes = Lanes(env, layout)
+    kpi = KpiCounters({p.id: frozenset(p.licences) for p in people})
+
+    by_id = {t.id: t for t in tasks}
+    first_aisle = {t.id: s_shape_order(t.lines, layout)[0].aisle for t in tasks}
+    visible_ms: dict[str, int] = {}
+    assigned: set[str] = set()
+    work_available = [env.event()]
+    open_assignment: dict[str, float] = {}
+
+    mu = math.log(assumptions.pick_time_mean_s) - assumptions.pick_time_sigma**2 / 2
+
+    def on_wait(reason: WaitReason, ms: int) -> None:
+        if reason in BLOCKED_REASONS:
+            kpi.add_blocked(ms)
+
+    movers = {
+        p.id: Mover(
+            env,
+            layout,
+            lanes,
+            Track(writer, p.id),
+            speed_mps=assumptions.picker_speed_mps,
+            start_node=START_NODE,
+            on_wait=on_wait,
+        )
+        for p in people
+    }
+
+    def arrivals() -> SimGen:
+        for task in tasks:
+            yield env.timeout(max(0.0, task.created_s - env.now))
+            writer.emit(
+                TaskCreatedEvent(
+                    t=to_ms(task.created_s), task=task.id, cls="pick", lines=len(task.lines)
+                )
+            )
+            kpi.task_waiting(task.created_s, "pick", +1)
+
+    def exports() -> SimGen:
+        due: dict[float, list[PickTask]] = defaultdict(list)
+        for task in tasks:
+            due[visible_at_s(task.created_s, interval_s)].append(task)
+        tick = 0
+        while tick < shift_s:
+            yield env.timeout(tick - env.now)
+            for task in due.get(tick, []):
+                visible_ms[task.id] = to_ms(tick)
+                writer.emit(TaskVisibleEvent(t=to_ms(tick), task=task.id))
+            fired, work_available[0] = work_available[0], env.event()
+            fired.succeed()
+            tick += interval_s
+
+    def observed_state() -> ObservedState:
+        waiting = sorted(
+            (
+                TaskView(
+                    id=tid,
+                    cls=by_id[tid].cls,
+                    created_ms=to_ms(by_id[tid].created_s),
+                    visible_ms=vms,
+                    first_aisle=first_aisle[tid],
+                )
+                for tid, vms in visible_ms.items()
+                if tid not in assigned
+            ),
+            key=lambda tv: (tv.created_ms, tv.id),
+        )
+        return ObservedState(now_ms=to_ms(env.now), waiting=tuple(waiting))
+
+    def do_pick_task(person: PersonSpec, mover: Mover, task: PickTask) -> SimGen:
+        for aisle_id, lines in _group_by_aisle(s_shape_order(task.lines, layout)):
+            aisle = layout.aisle(aisle_id)
+            yield from mover.walk_open(aisle.entry)
+            per_slot: dict[str, list[tuple[PickLine, float]]] = defaultdict(list)
+            for ln in lines:
+                dur = round(float(streams.task_times.lognormal(mu, assumptions.pick_time_sigma)), 3)
+                per_slot[ln.slot].append((ln, dur))
+            stops = {slot: round(sum(d for _, d in items), 3) for slot, items in per_slot.items()}
+
+            def on_stop(slot: str, t0: float, _t1: float, slot_lines=per_slot) -> None:
+                cursor = t0
+                for ln, dur in slot_lines[slot]:
+                    writer.emit(
+                        PickEvent(
+                            t=to_ms(cursor),
+                            t1=to_ms(cursor + dur),
+                            agent=person.id,
+                            task=task.id,
+                            sku=ln.sku,
+                            node=slot,
+                        )
+                    )
+                    cursor += dur
+
+            yield from mover.traverse(aisle, stops, on_stop)
+        yield from mover.walk_open(START_NODE)
+
+    def worker(person: PersonSpec) -> SimGen:
+        mover = movers[person.id]
+        kpi.set_free(env.now, person.id, True)
+        view = PersonView(
+            id=person.id, licences=frozenset(person.licences), role=person.role, node=START_NODE
+        )
+        while True:
+            view = PersonView(id=view.id, licences=view.licences, role=view.role, node=mover.node)
+            choice = policy.choose(observed_state(), view)
+            if choice is None:
+                open_assignment[person.id] = env.now
+                yield work_available[0]
+                mover.track.wait(mover.node, "assignment", open_assignment.pop(person.id), env.now)
+                continue
+            task = by_id[choice.task_id]
+            assigned.add(task.id)
+            kpi.task_waiting(env.now, task.cls, -1)
+            kpi.set_free(env.now, person.id, False)
+            now_ms = to_ms(env.now)
+            writer.emit(
+                AssignEvent(
+                    t=now_ms,
+                    task=task.id,
+                    agent=person.id,
+                    policy=policy.name,
+                    reason=choice.reason,
+                    scores=dict(choice.scores),
+                )
+            )
+            writer.emit(TaskStartEvent(t=now_ms, task=task.id, agent=person.id))
+            yield from do_pick_task(person, mover, task)
+            writer.emit(TaskDoneEvent(t=to_ms(env.now), task=task.id, agent=person.id))
+            kpi.task_done()
+            kpi.set_free(env.now, person.id, True)
+
+    def kpi_ticks() -> SimGen:
+        while True:
+            yield env.timeout(assumptions.kpi_tick_s)
+            writer.emit(kpi.snapshot(env.now))
+
+    env.process(arrivals())
+    env.process(exports())
+    for person in people:
+        env.process(worker(person))
+    env.process(kpi_ticks())
+    env.run(until=shift_s)
+
+    for person in people:
+        mover = movers[person.id]
+        if person.id in open_assignment:
+            mover.track.wait(mover.node, "assignment", open_assignment.pop(person.id), shift_s)
+        mover.close(shift_s)
+
+    created = sum(1 for t in tasks if t.created_s < shift_s)
+    summary = kpi.summary(shift_s, tasks_created=created, tasks_unfinished=0)
+    summary = summary.model_copy(update={"tasks_unfinished": created - summary.tasks_done})
+    return RunResult(log=writer.finish(summary))
