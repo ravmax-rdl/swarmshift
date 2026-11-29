@@ -1,0 +1,15 @@
+# LF everywhere, so layout and scenario files hash the same on Windows and Linux
+* text=auto eol=lf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary artifacts: compressed event logs, models, images
+*.gz binary
+*.txt.model binary
+*.png binary
+*.jpg binary
+*.webp binary
+
+# Lockfiles are generated; keep them out of diffs and language stats
+uv.lock linguist-generated=true -diff
+web/bun.lock linguist-generated=true -diff
