@@ -2,7 +2,7 @@
 // in case a host has already decompressed the file on the way.
 import type { RunLog } from "./types";
 
-export const SUPPORTED_MAJOR = 0;
+export const SUPPORTED_MAJOR = 1;
 
 export class LogLoadError extends Error {
   override name = "LogLoadError";

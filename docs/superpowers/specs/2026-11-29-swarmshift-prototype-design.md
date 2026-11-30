@@ -410,7 +410,7 @@ That is 120 more runs, reported beside the main grid.
 - CI fails if the generated types are out of date.
 
 **Versioning**
-- Semver. v0 during the thin path, v1 frozen on Tue 1 Dec evening.
+- Semver. v0 during the thin path. **v1.0.0 frozen on 30 Nov 2026.**
 - Changes after that are additive (minor versions) unless the team agrees otherwise.
 
 **Size budget**

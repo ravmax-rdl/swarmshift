@@ -23,7 +23,13 @@ test("loads plain JSON too, in case a host already decompressed it", async () =>
 test("rejects an unsupported version", async () => {
   // Review Focus 1
   await expect(loadLogFromBytes(reGzip((j) => (j.header.schema_version = "9.0.0")))).rejects.toThrow(
-    "Unsupported log version 9.0.0 (viewer supports 0.x)",
+    "Unsupported log version 9.0.0 (viewer supports 1.x)",
+  );
+});
+
+test("rejects a pre-freeze 0.x log", async () => {
+  await expect(loadLogFromBytes(reGzip((j) => (j.header.schema_version = "0.1.0")))).rejects.toThrow(
+    "Unsupported log version 0.1.0 (viewer supports 1.x)",
   );
 });
 
