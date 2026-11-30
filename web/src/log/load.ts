@@ -1,5 +1,6 @@
 // Load an event log from bytes or a URL. Accepts gzip (the normal case) or plain JSON,
 // in case a host has already decompressed the file on the way.
+import { buildTimeline } from "../replay/timeline";
 import type { RunLog } from "./types";
 
 export const SUPPORTED_MAJOR = 1;
@@ -15,17 +16,36 @@ async function gunzip(bytes: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+
+// The version is read first, so a future major with a different shape still says so.
+function versionOf(raw: unknown): string | null {
+  if (!isObject(raw) || !isObject(raw.header)) return null;
+  return typeof raw.header.schema_version === "string" ? raw.header.schema_version : null;
+}
+
 function looksLikeLog(raw: unknown): raw is RunLog {
-  if (typeof raw !== "object" || raw === null) return false;
-  const r = raw as Record<string, unknown>;
-  const header = r.header as Record<string, unknown> | undefined;
+  if (!isObject(raw) || !isObject(raw.header) || !isObject(raw.header.layout)) return false;
+  const { header } = raw;
   return (
-    typeof header === "object" &&
-    header !== null &&
-    typeof header.schema_version === "string" &&
-    Array.isArray(r.events) &&
-    typeof r.summary === "object"
+    typeof header.shift_start === "string" &&
+    typeof header.shift_ms === "number" &&
+    Array.isArray(header.agents) &&
+    Array.isArray((header.layout as Record<string, unknown>).nodes) &&
+    Array.isArray(raw.events) &&
+    isObject(raw.summary)
   );
+}
+
+// A log the replay can't index (e.g. a move to an unknown node) would otherwise throw
+// during render and blank the page, so it is rejected here instead.
+function replayable(log: RunLog): boolean {
+  try {
+    buildTimeline(log);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function loadLogFromBytes(bytes: Uint8Array): Promise<RunLog> {
@@ -37,13 +57,14 @@ export async function loadLogFromBytes(bytes: Uint8Array): Promise<RunLog> {
   } catch {
     throw new LogLoadError(NOT_A_LOG);
   }
-  if (!looksLikeLog(raw)) throw new LogLoadError(NOT_A_LOG);
-  const version = raw.header.schema_version;
+  const version = versionOf(raw);
+  if (version === null) throw new LogLoadError(NOT_A_LOG);
   if (Number(version.split(".")[0]) !== SUPPORTED_MAJOR) {
     throw new LogLoadError(
       `Unsupported log version ${version} (viewer supports ${SUPPORTED_MAJOR}.x)`,
     );
   }
+  if (!looksLikeLog(raw) || !replayable(raw)) throw new LogLoadError(NOT_A_LOG);
   return raw;
 }
 

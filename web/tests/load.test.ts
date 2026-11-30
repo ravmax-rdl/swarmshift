@@ -40,3 +40,18 @@ test("rejects non-logs and truncated files", async () => {
   const notALog = Bun.gzipSync(new TextEncoder().encode('{"hello": 1}'));
   await expect(loadLogFromBytes(notALog)).rejects.toThrow("Not a Swarmshift log");
 });
+
+// Final review: version is checked before shape, and a log the replay can't build is rejected.
+test("a future major with a different shape still reports its version", async () => {
+  const future = Bun.gzipSync(new TextEncoder().encode(JSON.stringify({ header: { schema_version: "2.0.0" }, chunks: [] })));
+  await expect(loadLogFromBytes(future)).rejects.toThrow("Unsupported log version 2.0.0 (viewer supports 1.x)");
+});
+
+test("a 1.x log missing its layout or referencing unknown nodes is not a log, not a blank page", async () => {
+  const bare = Bun.gzipSync(new TextEncoder().encode(JSON.stringify({ header: { schema_version: "1.0.0" }, events: [], summary: {} })));
+  await expect(loadLogFromBytes(bare)).rejects.toThrow("Not a Swarmshift log");
+  const badNode = reGzip((j) => {
+    (j as unknown as { events: unknown[] }).events.push({ type: "move", t: 0, t1: 1, agent: "W01", path: ["nowhere"] });
+  });
+  await expect(loadLogFromBytes(badNode)).rejects.toThrow("Not a Swarmshift log");
+});
