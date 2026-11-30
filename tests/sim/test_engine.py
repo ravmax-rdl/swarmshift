@@ -96,3 +96,23 @@ def test_same_spec_same_bytes(tmp_path):
 def test_run_spec_rejects_bad_seed():
     with pytest.raises(ValidationError):
         RunSpec(scenario=TINY, seed=1000)
+
+
+def test_header_records_assumptions_and_params_hash(tiny_log, tmp_path):
+    h = tiny_log.header
+    assert h.assumptions == {
+        "picker_speed_mps": 1.0,
+        "pick_time_mean_s": 12.0,
+        "pick_time_sigma": 0.4,
+        "wms_export_interval_s": 300,
+        "kpi_tick_s": 60,
+    }
+    assert len(h.params_hash) == 16 and int(h.params_hash, 16) >= 0
+    assert run(RunSpec(scenario=TINY)).log.header.params_hash == h.params_hash
+    assert run(RunSpec(scenario=TINY, seed=1)).log.header.params_hash != h.params_hash
+    # Changing the scenario file's contents changes the hash, even under the same name.
+    edited = tmp_path / "tiny.yaml"
+    text = TINY.read_text().replace("../layouts/", f"{Path('data/layouts').resolve()}/")
+    text = text.replace("../assumptions.yaml", str(Path("data/assumptions.yaml").resolve()))
+    edited.write_text(text.replace("lines_per_hour: 120", "lines_per_hour: 121"))
+    assert run(RunSpec(scenario=edited)).log.header.params_hash != h.params_hash

@@ -286,8 +286,17 @@
           },
           "type": "array"
         },
+        "assumptions": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "type": "object"
+        },
         "layout": {
           "$ref": "#/$defs/LogLayout"
+        },
+        "params_hash": {
+          "type": "string"
         },
         "run": {
           "$ref": "#/$defs/RunSpecInfo"
@@ -307,6 +316,8 @@
         "shift_start",
         "shift_ms",
         "run",
+        "params_hash",
+        "assumptions",
         "layout",
         "agents"
       ],

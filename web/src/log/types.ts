@@ -89,7 +89,11 @@ export interface KpiEvent {
 }
 export interface RunHeader {
   agents: AgentInfo[];
+  assumptions: {
+    [k: string]: number;
+  };
   layout: LogLayout;
+  params_hash: string;
   run: RunSpecInfo;
   schema_version: string;
   shift_ms: number;

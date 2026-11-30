@@ -66,6 +66,8 @@ class RunHeader(_Model):
     shift_start: str
     shift_ms: int
     run: RunSpecInfo
+    params_hash: str  # policy, seed and the exact scenario/layout/assumptions file contents
+    assumptions: dict[str, float]  # the labelled assumptions in force for this run
     layout: LogLayout
     agents: list[AgentInfo]
 

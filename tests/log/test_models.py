@@ -29,6 +29,8 @@ def sample_header() -> RunHeader:
         shift_start="06:00",
         shift_ms=3_600_000,
         run=RunSpecInfo(scenario="tiny", policy="fifo", seed=0),
+        params_hash="0" * 16,
+        assumptions={"picker_speed_mps": 1.0},
         layout=LogLayout(
             name="t",
             bay_width_m=2.0,

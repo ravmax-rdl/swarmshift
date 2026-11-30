@@ -28,6 +28,8 @@ def writer() -> LogWriter:
         shift_start="06:00",
         shift_ms=0,
         run=RunSpecInfo(scenario="t", policy="fifo", seed=0),
+        params_hash="0" * 16,
+        assumptions={"picker_speed_mps": 1.0},
         layout=LogLayout(name="t", bay_width_m=2.0, nodes=[], aisles=[]),
         agents=[],
     )

@@ -8,6 +8,8 @@ runs; open waits are closed at shift end afterwards.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 from collections import defaultdict
 from dataclasses import dataclass
@@ -75,6 +77,14 @@ def _log_layout(layout: Layout) -> LogLayout:
     )
 
 
+def _params_hash(spec: RunSpec, files: list[Path], policy: str) -> str:
+    """Short, stable hash of what determines a run: the policy, the seed and the input files."""
+    digest = hashlib.sha256(json.dumps({"policy": policy, "seed": spec.seed}).encode())
+    for path in files:
+        digest.update(b"\0" + Path(path).read_bytes())
+    return digest.hexdigest()[:16]
+
+
 def _group_by_aisle(lines: list[PickLine]) -> list[tuple[str, list[PickLine]]]:
     groups: list[tuple[str, list[PickLine]]] = []
     for ln in lines:
@@ -102,6 +112,10 @@ def run(spec: RunSpec) -> RunResult:
             shift_start=scenario.shift.start,
             shift_ms=shift_s * 1000,
             run=RunSpecInfo(scenario=scenario.name, policy=policy.name, seed=spec.seed),
+            params_hash=_params_hash(
+                spec, [spec.scenario, scenario.layout, scenario.assumptions], policy.name
+            ),
+            assumptions=assumptions.model_dump(),
             layout=_log_layout(layout),
             agents=[
                 AgentInfo(

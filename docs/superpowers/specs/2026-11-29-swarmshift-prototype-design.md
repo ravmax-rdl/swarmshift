@@ -379,7 +379,9 @@ That is 120 more runs, reported beside the main grid.
 - It is self-contained, so the viewer never needs another file.
 
 **Header**
-- schema version, git SHA, run spec (scenario, policy, seed, parameters, overrides) and parameter hash
+- schema version, run spec (scenario, policy, seed) and `params_hash` (policy, seed and the exact scenario, layout and assumptions file contents)
+- **No git SHA in the log:** it would change the golden log on every commit and break byte-identical reruns. The SHA belongs in the run index or release notes instead.
+- **Parameters and overrides** join the header when overrides exist (a 1.x addition, below).
 - the full layout
 - the assumptions in force
 - the agent list: id, kind, licences, group
@@ -412,6 +414,7 @@ That is 120 more runs, reported beside the main grid.
 **Versioning**
 - Semver. v0 during the thin path. **v1.0.0 frozen on 30 Nov 2026.**
 - Changes after that are additive (minor versions) unless the team agrees otherwise.
+- **Rule for 1.x additions:** a new field is nullable with a default of `None`, and the viewer treats a missing or null value the same way (`== null`). A 1.0.0 log has no such field, but the generated TypeScript marks defaulted fields as required. Planned additions: `pick.face`, `pick.wrong_location`, header parameters and overrides.
 
 **Size budget**
 - About 5 MB gzipped per full-shift replay log.
