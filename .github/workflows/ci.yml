@@ -62,3 +62,19 @@ jobs:
             web/test-results
             web/playwright-report
           retention-days: 7
+
+  deploy-api:
+    # Pushes to main only, after every check passes. Secrets/variables: see the plan, Task 16.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [python, web]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+      - run: uv run --group deploy python scripts/deploy_space.py
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE_ID: ${{ vars.HF_SPACE_ID }}
+          SWARMSHIFT_CORS_ORIGINS: ${{ vars.SWARMSHIFT_CORS_ORIGINS }}
