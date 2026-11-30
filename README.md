@@ -68,26 +68,31 @@ You need [uv](https://docs.astral.sh/uv/) (it installs Python 3.12 for you).
 ```sh
 git clone https://github.com/ravmax-rdl/swarmshift && cd swarmshift
 uv sync
-uv run swarmshift run --scenario data/scenarios/tiny.yaml --seed 0 -o runs/tiny-fifo-0.json.gz
+(cd web && bun install && bun run build)   # build the replay viewer once (needs bun)
+uv run swarmshift demo
 ```
 
-That simulates one hour on a 2-aisle test floor with three pickers under FIFO. It writes a self-contained event log: the layout, every move, wait, pick and assignment, and the KPIs. Other commands:
+`demo` simulates one hour on a 2-aisle test floor with three FIFO pickers if `runs/` is empty. It then serves the replay viewer at http://127.0.0.1:8000 and opens it. A later release will ship the viewer already built, so reviewers won't need bun. Without the viewer, `demo` serves the API only and says so.
+
+Each run writes a self-contained event log: the layout, every move, wait, pick and assignment, and the KPIs. Other commands:
 
 | Command | What it does |
 | --- | --- |
 | `swarmshift run --scenario … --policy fifo --seed N -o out.json.gz` | Simulate one shift and write its log (seeds 0–999) |
+| `swarmshift serve [--runs runs] [--static web/dist]` | Serve logs at `/api/runs` and the viewer at `/` |
 | `swarmshift log schema -o schema.json` | Write the log's JSON Schema; the viewer's types are generated from it |
 | `swarmshift index --runs DIR` | List the runs in a folder as `index.json` |
 
-`uv run swarmshift demo` is coming in the current sprint. It will run a small set of scenarios and open the replay viewer in your browser.
+The viewer can also open a log file you drop on the page, or `?log=<url>`.
 
 ## Status
 
 | Part | State |
 | --- | --- |
-| Floor geometry, single-file lanes, FIFO policy, event log, KPI counters, CLI | Working, covered by tests and a golden log |
-| Replay viewer (React and PixiJS): log loader and generated types | Working |
-| Viewer floor and playback, local API and `demo`, CI/CD (Cloudflare Pages and a Hugging Face Space) | In progress, due 1 Dec |
+| Floor geometry, single-file lanes, FIFO policy, event log (schema v1.0.0), KPI counters, CLI | Working, covered by tests and a golden log |
+| Replay viewer (React and PixiJS): floor, playback, run picker, file drop | Working, with an end-to-end browser test |
+| Local API, `serve` and `demo` | Working |
+| CI on Linux and Windows; deploys to Cloudflare Pages and a Hugging Face Space | Written; deploys switch on once the accounts are set up |
 | Swarmshift dispatcher and aisle cap, greedy and Hungarian baselines, six scenarios | Next, 2–5 Dec |
 | Forecaster, task-time model, scan anomaly detector, Optuna tuning | 5–8 Dec |
 
@@ -109,6 +114,7 @@ docs/             design spec, implementation plans and the figures in this READ
 uv run pytest                                   # Python tests
 uv run ruff check && uv run ruff format --check
 cd web && bun install && bun test tests && bun run typecheck
+bunx playwright install chromium-headless-shell && bun run build && bun run e2e   # browser test
 ```
 
 If you change the simulation on purpose, regenerate the golden log with `UPDATE_GOLDEN=1 uv run pytest tests/test_golden.py` and say why in the commit. Commits follow `type(scope): description`.
