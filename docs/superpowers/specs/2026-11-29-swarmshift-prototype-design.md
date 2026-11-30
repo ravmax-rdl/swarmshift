@@ -414,8 +414,8 @@ That is 120 more runs, reported beside the main grid.
 - Changes after that are additive (minor versions) unless the team agrees otherwise.
 
 **Size budget**
-- About 5 MB gzipped per full-shift replay log, an estimate to check on Tue 1 Dec.
-- If logs come out much bigger, replay logs cover only the 07:30–11:30 window. KPI summaries always cover the whole shift.
+- About 5 MB gzipped per full-shift replay log.
+- **Measured 30 Nov 2026** (`data/scenarios/size-probe.yaml`: the 20-aisle floor, 24 pickers, 8-hour pick-only shift, FIFO): **336 KB gzipped** (3.4 MB raw, 22,857 events), and **6.5 s** wall time on a laptop including uv start-up. Both are well inside budget, so replay logs cover the whole shift, with no time window.
 
 **Determinism**
 - Each source of randomness gets its own stream from `numpy.random.SeedSequence.spawn`: arrivals, task times, scan drops, absences, tie-breaks and wrong-location sampling.
@@ -636,6 +636,7 @@ Also left to the builder: the exact pydantic field names, the internal structure
 - **Questions for the organisers:** video length limit and format, the exact Round 2 deadline, and whether judges want a link, a repo or the video alone. Until they answer, plan for a video of 5 minutes or less plus a public link.
 - **The interview isn't logged.** The proposal cites "confirmed by interview, 24 Nov", but the 07 Tracker Interviews tab has no I-01 row. Scene 1 needs the quote.
 - **The LKR wage figure** for the overtime impact number. It comes from 04 Pitch or the team, and is labelled as an assumption either way.
+- **Volume calibration needed before KPI runs:** at the size probe's 1,600 lines/hour, FIFO finished only 1,406 of 4,308 tasks in 8 hours, so the floor is badly overloaded. The full-simulation plan must calibrate order volume as §5.3 describes (normal day about 75% busy) before any KPI numbers mean anything.
 - **A team ownership agreement:** a short written note that the four authors own Swarmshift jointly and must all agree before it is relicensed or entered in another competition. Future competitions' own rules (such as "created specifically for" clauses) decide eligibility, not the licence.
 - **Hugging Face free-tier rules** for sleeping and CPU need checking before the API is hosted there.
 
