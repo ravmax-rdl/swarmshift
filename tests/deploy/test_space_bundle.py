@@ -43,3 +43,10 @@ def test_bundle_replaces_an_existing_folder(tmp_path):
     (out / "stale.txt").write_text("old")
     deploy_space.build_space_bundle(ROOT, out)
     assert not (out / "stale.txt").exists()
+
+
+def test_space_metadata_fits_hub_limits(tmp_path):
+    out = deploy_space.build_space_bundle(ROOT, tmp_path / "bundle")
+    front = (out / "README.md").read_text().split("---")[1]
+    fields = dict(line.split(": ", 1) for line in front.strip().splitlines())
+    assert len(fields["short_description"]) <= 60, fields["short_description"]
