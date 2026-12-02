@@ -16,7 +16,10 @@ export default defineConfig({
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
-    command: "uv run --project .. swarmshift serve --runs ../tests/golden --static dist --port 8765",
+    // A throwaway copy of the golden runs: the run form writes new logs into the runs folder.
+    command:
+      "rm -rf e2e-runs && mkdir e2e-runs && cp ../tests/golden/*.json.gz e2e-runs/ && " +
+      "uv run --project .. swarmshift serve --runs e2e-runs --scenarios ../data/scenarios --static dist --port 8765",
     url: "http://127.0.0.1:8765/api/health",
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,

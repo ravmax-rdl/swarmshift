@@ -36,3 +36,4 @@ runs/
 # Playwright output
 web/test-results/
 web/playwright-report/
+web/e2e-runs/
