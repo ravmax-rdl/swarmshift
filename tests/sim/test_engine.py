@@ -116,3 +116,24 @@ def test_header_records_assumptions_and_params_hash(tiny_log, tmp_path):
     text = text.replace("../assumptions.yaml", str(Path("data/assumptions.yaml").resolve()))
     edited.write_text(text.replace("lines_per_hour: 120", "lines_per_hour: 121"))
     assert run(RunSpec(scenario=edited)).log.header.params_hash != h.params_hash
+
+
+def test_more_orders_means_more_tasks(tiny_log):
+    busier = run(RunSpec(scenario=TINY, orders_pct=150)).log
+    assert busier.summary.tasks_created > tiny_log.summary.tasks_created
+
+
+def test_header_records_order_volume(tiny_log):
+    assert tiny_log.header.params.orders_pct == 100
+    assert run(RunSpec(scenario=TINY, orders_pct=130)).log.header.params.orders_pct == 130
+
+
+def test_order_volume_changes_params_hash(tiny_log):
+    other = run(RunSpec(scenario=TINY, orders_pct=130)).log
+    assert other.header.params_hash != tiny_log.header.params_hash
+
+
+@pytest.mark.parametrize("pct", [49, 201])
+def test_run_spec_rejects_order_volume_out_of_bounds(pct):
+    with pytest.raises(ValidationError):
+        RunSpec(scenario=TINY, orders_pct=pct)

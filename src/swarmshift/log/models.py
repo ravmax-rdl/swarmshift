@@ -12,7 +12,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-SCHEMA_VERSION = "1.0.0"
+SCHEMA_VERSION = "1.1.0"
 
 WaitReason = Literal["slot", "entry", "truck", "gate", "assignment"]
 
@@ -61,15 +61,20 @@ class RunSpecInfo(_Model):
     seed: int
 
 
+class RunParams(_Model):
+    orders_pct: int  # order volume as a percentage of the scenario's lines per hour
+
+
 class RunHeader(_Model):
     schema_version: str
     shift_start: str
     shift_ms: int
     run: RunSpecInfo
-    params_hash: str  # policy, seed and the exact scenario/layout/assumptions file contents
+    params_hash: str  # policy, seed, params and the exact scenario/layout/assumptions files
     assumptions: dict[str, float]  # the labelled assumptions in force for this run
     layout: LogLayout
     agents: list[AgentInfo]
+    params: RunParams | None = None  # added in 1.1.0; 1.0.0 logs lack it, so null means default
 
 
 # --- events -------------------------------------------------------------------------------

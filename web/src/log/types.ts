@@ -93,6 +93,7 @@ export interface RunHeader {
     [k: string]: number;
   };
   layout: LogLayout;
+  params: RunParams | null;
   params_hash: string;
   run: RunSpecInfo;
   schema_version: string;
@@ -123,6 +124,9 @@ export interface LayoutNode {
   kind: "slot" | "end" | "corridor" | "depot";
   x: number;
   y: number;
+}
+export interface RunParams {
+  orders_pct: number;
 }
 export interface RunSpecInfo {
   policy: string;

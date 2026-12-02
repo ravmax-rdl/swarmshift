@@ -63,3 +63,14 @@ def test_index_lists_runs(tmp_path):
     entries = json.loads((tmp_path / "index.json").read_text())
     assert [e["id"] for e in entries] == ["a", "b"] and entries[0]["scenario"] == "tiny"
     assert write_index(tmp_path) == tmp_path / "index.json"
+
+
+def test_run_takes_order_volume(tmp_path):
+    out = tmp_path / "x.json.gz"
+    assert main(["run", "--scenario", TINY, "--orders-pct", "130", "-o", str(out)]) == 0
+    assert read_log(out).header.params.orders_pct == 130
+
+
+def test_run_rejects_order_volume_out_of_bounds(capsys):
+    assert main(["run", "--scenario", TINY, "--orders-pct", "300", "-o", "x"]) == 2
+    assert "between 50 and 200" in capsys.readouterr().err

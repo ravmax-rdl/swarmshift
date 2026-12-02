@@ -25,13 +25,18 @@ class PickTask:
     lines: tuple[PickLine, ...]
 
 
-def generate_pick_tasks(scenario: ScenarioSpec, layout: Layout, streams: Streams) -> list[PickTask]:
+def generate_pick_tasks(
+    scenario: ScenarioSpec, layout: Layout, streams: Streams, orders_pct: int = 100
+) -> list[PickTask]:
     """One pick list per order; orders arrive as a Poisson process over the shift.
 
-    Every gap is rounded to whole milliseconds before use, so platform maths libraries
-    cannot move an arrival across a millisecond boundary.
+    `orders_pct` scales the scenario's order volume. At 100 the rate is used untouched, so
+    the default run stays byte-identical. Every gap is rounded to whole milliseconds before
+    use, so platform maths libraries cannot move an arrival across a millisecond boundary.
     """
     rate = scenario.orders.lines_per_hour
+    if orders_pct != 100:
+        rate = rate * orders_pct / 100
     if rate <= 0:
         return []
     lo, hi = scenario.orders.lines_per_order

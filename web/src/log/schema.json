@@ -295,6 +295,17 @@
         "layout": {
           "$ref": "#/$defs/LogLayout"
         },
+        "params": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunParams"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "params_hash": {
           "type": "string"
         },
@@ -319,9 +330,23 @@
         "params_hash",
         "assumptions",
         "layout",
-        "agents"
+        "agents",
+        "params"
       ],
       "title": "RunHeader",
+      "type": "object"
+    },
+    "RunParams": {
+      "additionalProperties": false,
+      "properties": {
+        "orders_pct": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "orders_pct"
+      ],
+      "title": "RunParams",
       "type": "object"
     },
     "RunSpecInfo": {

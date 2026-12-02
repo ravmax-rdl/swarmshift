@@ -12,6 +12,7 @@ function syntheticLog(): RunLog {
       shift_ms: 60_000,
       run: { scenario: "t", policy: "fifo", seed: 0 },
       params_hash: "0000000000000000",
+      params: null,
       assumptions: { picker_speed_mps: 1 },
       layout: {
         name: "t",

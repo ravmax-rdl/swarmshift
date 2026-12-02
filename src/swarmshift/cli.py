@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from swarmshift import __version__
-from swarmshift.sim.rng import MAX_SEED, MIN_SEED
+from swarmshift.sim.rng import MAX_ORDERS_PCT, MAX_SEED, MIN_ORDERS_PCT, MIN_SEED
 
 
 def _seed(value: str) -> int:
@@ -20,6 +20,18 @@ def _seed(value: str) -> int:
     return seed
 
 
+def _orders_pct(value: str) -> int:
+    try:
+        pct = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"orders-pct must be an integer, got {value!r}") from None
+    if not MIN_ORDERS_PCT <= pct <= MAX_ORDERS_PCT:
+        raise argparse.ArgumentTypeError(
+            f"orders-pct must be between {MIN_ORDERS_PCT} and {MAX_ORDERS_PCT}"
+        )
+    return pct
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="swarmshift", description=__doc__)
     parser.add_argument("--version", action="store_true", help="print the version and exit")
@@ -29,6 +41,9 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--scenario", type=Path, required=True)
     run.add_argument("--policy", default="fifo")
     run.add_argument("--seed", type=_seed, default=0)
+    run.add_argument(
+        "--orders-pct", type=_orders_pct, default=100, help="order volume, %% of the scenario's"
+    )
     run.add_argument("-o", "--out", type=Path, required=True)
 
     log = commands.add_parser("log", help="event-log tools")
@@ -94,7 +109,10 @@ def _cmd_run(args: argparse.Namespace) -> int:
     except ValueError as exc:
         print(f"swarmshift run: {exc}", file=sys.stderr)
         return 2
-    result = run(RunSpec(scenario=args.scenario, policy=args.policy, seed=args.seed))
+    spec = RunSpec(
+        scenario=args.scenario, policy=args.policy, seed=args.seed, orders_pct=args.orders_pct
+    )
+    result = run(spec)
     write_log(result.log, args.out)
     return 0
 

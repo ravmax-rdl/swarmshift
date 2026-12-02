@@ -31,6 +31,7 @@ from swarmshift.log.models import (
     PickEvent,
     RunHeader,
     RunLog,
+    RunParams,
     RunSpecInfo,
     TaskCreatedEvent,
     TaskDoneEvent,
@@ -44,7 +45,7 @@ from swarmshift.observe.state import ObservedState, PersonView, TaskView
 from swarmshift.observe.wms import visible_at_s
 from swarmshift.policies.base import get_policy
 from swarmshift.sim.motion import Lanes, Mover, SimGen
-from swarmshift.sim.rng import MAX_SEED, MIN_SEED, Streams
+from swarmshift.sim.rng import MAX_ORDERS_PCT, MAX_SEED, MIN_ORDERS_PCT, MIN_SEED, Streams
 from swarmshift.sim.scenario import PersonSpec, load_scenario
 from swarmshift.sim.work import PickLine, PickTask, generate_pick_tasks, s_shape_order
 
@@ -58,6 +59,7 @@ class RunSpec(BaseModel):
     scenario: Path
     policy: str = "fifo"
     seed: int = Field(default=0, ge=MIN_SEED, le=MAX_SEED)
+    orders_pct: int = Field(default=100, ge=MIN_ORDERS_PCT, le=MAX_ORDERS_PCT)
 
 
 @dataclass(frozen=True)
@@ -79,7 +81,8 @@ def _log_layout(layout: Layout) -> LogLayout:
 
 def _params_hash(spec: RunSpec, files: list[Path], policy: str) -> str:
     """Short, stable hash of what determines a run: the policy, the seed and the input files."""
-    digest = hashlib.sha256(json.dumps({"policy": policy, "seed": spec.seed}).encode())
+    key = {"policy": policy, "seed": spec.seed, "orders_pct": spec.orders_pct}
+    digest = hashlib.sha256(json.dumps(key).encode())
     for path in files:
         digest.update(b"\0" + Path(path).read_bytes())
     return digest.hexdigest()[:16]
@@ -101,7 +104,7 @@ def run(spec: RunSpec) -> RunResult:
     assumptions = load_assumptions(scenario.assumptions)
     streams = Streams(spec.seed)
     policy = get_policy(spec.policy)
-    tasks = generate_pick_tasks(scenario, layout, streams)
+    tasks = generate_pick_tasks(scenario, layout, streams, orders_pct=spec.orders_pct)
     shift_s = scenario.shift.length_s
     interval_s = assumptions.wms_export_interval_s
     people = sorted(scenario.people, key=lambda p: p.id)
@@ -127,6 +130,7 @@ def run(spec: RunSpec) -> RunResult:
                 )
                 for p in people
             ],
+            params=RunParams(orders_pct=spec.orders_pct),
         )
     )
     env = simpy.Environment()

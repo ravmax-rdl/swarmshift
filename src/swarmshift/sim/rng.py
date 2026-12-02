@@ -11,6 +11,7 @@ import numpy as np
 
 STREAM_NAMES = ("arrivals", "task_times", "scans", "absences", "ties", "wrong_locations")
 MIN_SEED, MAX_SEED = 0, 999
+MIN_ORDERS_PCT, MAX_ORDERS_PCT = 50, 200  # order volume a run may ask for, % of the scenario
 
 
 class Streams:
