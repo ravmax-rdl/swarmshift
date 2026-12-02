@@ -44,7 +44,8 @@ def main() -> int:
     origins = os.environ.get("SWARMSHIFT_CORS_ORIGINS", "")
     sha = os.environ.get("GITHUB_SHA", "local")[:7]
     api = HfApi(token=token)
-    api.create_repo(space, repo_type="space", space_sdk="docker", exist_ok=True)
+    # Public: the viewer calls the API from the browser with no login.
+    api.create_repo(space, repo_type="space", space_sdk="docker", private=False, exist_ok=True)
     if origins:
         api.add_space_variable(space, "SWARMSHIFT_CORS_ORIGINS", origins)
     with tempfile.TemporaryDirectory() as tmp:
