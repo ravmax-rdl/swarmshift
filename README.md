@@ -23,7 +23,9 @@
 </p>
 
 > [!NOTE]
-> This is the Round 2 prototype for the NEXUS '26 Ideathon (team Hotfixers), and it is being built now. Every number it produces comes from a simulation with synthetic data, not from a real warehouse.
+> This is the Round 2 prototype for the NEXUS '26 Ideathon (team Hotfixers), and it is being built now. Every number it produces comes from a simulation with synthetic data, not from a real warehouse, and none of it is a real-world saving.
+
+**Prototype link:** not live yet. It goes here once the hosted deploys are switched on. It opens in a browser, and no login is needed.
 
 ## The problem
 
@@ -37,7 +39,7 @@ Swarmshift runs beside the WMS and makes three small decisions over and over, us
 - **Who enters which aisle.** Each aisle has a soft cap, like Argentine ants holding back entry to a crowded trail. A picker headed for a full aisle visits a quieter one first.
 - **Where overflow goes.** A larder-or-scatter rule weighs travel saved against crowding at one pick face.
 
-Machine-learning models forecast the next 30 minutes of work, predict task times and flag odd scans. They tune the rules but never replace them, so the rules keep working when a model is switched off.
+Machine-learning models forecast the next 30 minutes of work, predict task times and flag odd scans. They tune the rules but never replace them, so the rules keep working when a model is switched off. We keep a model only where a test shows what it adds over the rules alone.
 
 ## How it works
 
@@ -63,7 +65,9 @@ We report where Hungarian wins.
 
 ## Try it
 
-You need [uv](https://docs.astral.sh/uv/) (it installs Python 3.12 for you).
+**In a browser:** open the prototype link above. It needs no install or login.
+
+**On your machine:** you need [uv](https://docs.astral.sh/uv/) (it installs Python 3.12 for you).
 
 ```sh
 git clone https://github.com/ravmax-rdl/swarmshift && cd swarmshift
@@ -94,7 +98,9 @@ The viewer can also open a log file you drop on the page, or `?log=<url>`.
 | Local API, `serve` and `demo` | Working |
 | CI on Linux and Windows; deploys to Cloudflare Pages and a Hugging Face Space | Written; deploys switch on once the accounts are set up |
 | Swarmshift dispatcher and aisle cap, greedy and Hungarian baselines, six scenarios | Next, 2–5 Dec |
-| Forecaster, task-time model, scan anomaly detector, Optuna tuning | 5–8 Dec |
+| Running a new scenario from the hosted link (`POST /api/runs` and a run form in the viewer) | Next, 2–5 Dec |
+| Forecaster, task-time model, scan anomaly detector, Optuna tuning; each kept only if a test shows a gain | 5–8 Dec |
+| Test results for a normal and a stress scenario against FIFO | 8 Dec |
 
 The full design is in [`docs/superpowers/specs`](docs/superpowers/specs/2026-11-29-swarmshift-prototype-design.md).
 
