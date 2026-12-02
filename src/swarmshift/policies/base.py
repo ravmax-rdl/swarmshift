@@ -26,10 +26,18 @@ class Policy(Protocol):
     def choose(self, state: ObservedState, person: PersonView) -> Choice | None: ...
 
 
-def get_policy(name: str) -> Policy:
+def _registry() -> dict[str, type]:
     from swarmshift.policies.fifo import FifoPolicy
 
-    known: dict[str, type] = {"fifo": FifoPolicy}
+    return {"fifo": FifoPolicy}
+
+
+def policy_names() -> list[str]:
+    return sorted(_registry())
+
+
+def get_policy(name: str) -> Policy:
+    known = _registry()
     if name not in known:
         raise ValueError(f"unknown policy '{name}'; known policies: {', '.join(sorted(known))}")
     return known[name]()

@@ -79,11 +79,13 @@ def _log_layout(layout: Layout) -> LogLayout:
     )
 
 
-def _params_hash(spec: RunSpec, files: list[Path], policy: str) -> str:
-    """Short, stable hash of what determines a run: the policy, the seed and the input files."""
+def params_hash(spec: RunSpec) -> str:
+    """Short, stable hash of what determines a run: policy, seed, params and the input files."""
+    scenario = load_scenario(spec.scenario)
+    policy = get_policy(spec.policy).name
     key = {"policy": policy, "seed": spec.seed, "orders_pct": spec.orders_pct}
     digest = hashlib.sha256(json.dumps(key).encode())
-    for path in files:
+    for path in (spec.scenario, scenario.layout, scenario.assumptions):
         digest.update(b"\0" + Path(path).read_bytes())
     return digest.hexdigest()[:16]
 
@@ -115,9 +117,7 @@ def run(spec: RunSpec) -> RunResult:
             shift_start=scenario.shift.start,
             shift_ms=shift_s * 1000,
             run=RunSpecInfo(scenario=scenario.name, policy=policy.name, seed=spec.seed),
-            params_hash=_params_hash(
-                spec, [spec.scenario, scenario.layout, scenario.assumptions], policy.name
-            ),
+            params_hash=params_hash(spec),
             assumptions=assumptions.model_dump(),
             layout=_log_layout(layout),
             agents=[
