@@ -59,6 +59,9 @@ def build_parser() -> argparse.ArgumentParser:
     for sub in (serve, demo):
         sub.add_argument("--runs", type=Path, default=Path("runs"))
         sub.add_argument("--static", type=Path, default=Path("web/dist"))
+        sub.add_argument(
+            "--scenarios", type=Path, default=Path("data/scenarios"), help="scenarios runs may use"
+        )
         sub.add_argument("--host", default="127.0.0.1")
         sub.add_argument("--port", type=int, default=8000)
     demo.add_argument("--no-browser", action="store_true")
@@ -82,7 +85,9 @@ def _serve(args: argparse.Namespace, open_path: str | None = None) -> int:
             flush=True,
         )
     origins = [o for o in os.environ.get("SWARMSHIFT_CORS_ORIGINS", "").split(",") if o]
-    app = create_app(args.runs, static_dir=static, cors_origins=origins)
+    app = create_app(
+        args.runs, static_dir=static, cors_origins=origins, scenarios_dir=args.scenarios
+    )
     if open_path is not None and static is not None:
         url = f"http://{args.host}:{args.port}{open_path}"
         print(f"Opening {url}", flush=True)
