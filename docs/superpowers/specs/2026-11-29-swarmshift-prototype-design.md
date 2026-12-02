@@ -524,6 +524,7 @@ That is 120 more runs, reported beside the main grid.
 | `GET /api/health` | health check |
 | `GET /api/runs` | list precomputed and cached runs |
 | `GET /api/runs/{id}` | return a log |
+| `GET /api/options` | the scenarios, policies and parameter bounds a run may use |
 | `POST /api/runs` | submit a run spec, get a job id |
 | `GET /api/jobs/{id}` | job status, then the run id |
 
@@ -629,7 +630,7 @@ It runs from committed artifacts only and takes less than a minute.
   - Log v1.0.0 frozen on 30 Nov, and the replay-log size checked against the budget (§5.8).
 - **From Wed 2 Dec, in parallel.** Milestones follow the 00 Start Here key dates:
   - **Simulation (Ravindu), 2 to 5 Dec:** full layout and lanes, vehicles, all task classes, the observed state, scenarios and overrides, then the Swarmshift dispatcher and aisle controller.
-  - **Hosting (Ravindu, with the accounts in place), 2 to 5 Dec:** switch the deploys on, and add `POST /api/runs`, `GET /api/jobs/{id}` and the viewer's run form. This moved up from 7 to 9 Dec, because the hosted run of a changed scenario is now the core of the prototype mark (§5.9).
+  - **Hosting (Ravindu, with the accounts in place), 2 to 5 Dec:** switch the deploys on. `POST /api/runs`, `GET /api/jobs/{id}`, `GET /api/options`, the order-volume parameter and the viewer's run form were built on 2 Dec (log schema 1.1.0 adds `header.params`). This work moved up from 7 to 9 Dec, because the hosted run of a changed scenario is now the core of the prototype mark (§5.9).
   - **Baselines (Malindu):** greedy and Hungarian, 2 to 5 Dec. The grid runner and `summary.json`, 5 to 8 Dec.
   - **Viewer (Gihan, with Ravindu and Claude), 2 to 8 Dec:** the full floor, split screen, reason cards, KPI board and director mode.
   - **Fri 4 Dec:** the core mechanism works on the first test scenario. Cut check, applying the cut order in §3.
@@ -754,7 +755,8 @@ Also left to the builder: the exact pydantic field names, the internal structure
   - whether the prototype link may point to a public GitHub repository, since the brief names Drive or a private repository for code;
   - whether the 5-page limit includes the cover, the diagram and the disclosures;
   - file names (until told otherwise, the report is `NEXUS_IDEATHON_HOTFIXERS_R2.pdf`).
-- **The hosted API may be asleep** when an evaluator clicks. Free Hugging Face Spaces sleep when idle, and the hosted run now carries the prototype mark. Before Sat 12 Dec, check the current sleep rules and decide between a scheduled keep-alive ping, a paid tier for the judging window, or accepting the "waking the server" wait.
+- **Hosting the API needs a paid plan or another host.** Hugging Face's Spaces docs, read on 2 Dec, say "Gradio and Docker Spaces run on compute and require a paid plan to create: PRO for personal accounts". The deploy job assumes a Docker Space, so it needs PRO on the account that owns the Space, or the API moves to another host that runs a container.
+- **The hosted API may be asleep** when an evaluator clicks. Free CPU Spaces sleep after 48 hours without a visit, and anyone visiting wakes them. A scheduled workflow (`keepalive.yml`) visits every 12 hours once `API_BASE` is set; the viewer also shows "waking the run server" and keeps asking.
 - **No blocked-aisle exception yet.** The brief's examples include "a blocked aisle", and the aisle controller is the mechanism that would handle it. One option: an override that closes an aisle for a time window, which every policy must route around. It is not built, and adding it is the team's call.
 - **The interview isn't logged.** The proposal cites "confirmed by interview, 24 Nov", but the 07 Tracker Interviews tab has no I-01 row. Scene 1 and report section 1 need the quote.
 - **The LKR wage figure** for the overtime impact number. It comes from 04 Pitch or the team, and is labelled as an assumption either way.

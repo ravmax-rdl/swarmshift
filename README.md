@@ -78,12 +78,14 @@ uv run swarmshift demo
 
 `demo` simulates one hour on a 2-aisle test floor with three FIFO pickers if `runs/` is empty. It then serves the replay viewer at http://127.0.0.1:8000 and opens it. A later release will ship the viewer already built, so reviewers won't need bun. Without the viewer, `demo` serves the API only and says so.
 
+**Run your own scenario.** Under the replay, a form runs a new shift: choose a scenario, policy, seed and order volume (50–200% of the scenario's, so "30% more orders" is 130). The server simulates it, usually in a few seconds, and the viewer opens the new run. The hosted link has the same form.
+
 Each run writes a self-contained event log: the layout, every move, wait, pick and assignment, and the KPIs. Other commands:
 
 | Command | What it does |
 | --- | --- |
-| `swarmshift run --scenario … --policy fifo --seed N -o out.json.gz` | Simulate one shift and write its log (seeds 0–999) |
-| `swarmshift serve [--runs runs] [--static web/dist]` | Serve logs at `/api/runs` and the viewer at `/` |
+| `swarmshift run --scenario … --policy fifo --seed N [--orders-pct 130] -o out.json.gz` | Simulate one shift and write its log (seeds 0–999, order volume 50–200%) |
+| `swarmshift serve [--runs runs] [--static web/dist] [--scenarios data/scenarios]` | Serve logs at `/api/runs`, new runs at `POST /api/runs`, and the viewer at `/` |
 | `swarmshift log schema -o schema.json` | Write the log's JSON Schema; the viewer's types are generated from it |
 | `swarmshift index --runs DIR` | List the runs in a folder as `index.json` |
 
@@ -93,12 +95,12 @@ The viewer can also open a log file you drop on the page, or `?log=<url>`.
 
 | Part | State |
 | --- | --- |
-| Floor geometry, single-file lanes, FIFO policy, event log (schema v1.0.0), KPI counters, CLI | Working, covered by tests and a golden log |
+| Floor geometry, single-file lanes, FIFO policy, event log (schema v1.1.0), KPI counters, CLI | Working, covered by tests and a golden log |
 | Replay viewer (React and PixiJS): floor, playback, run picker, file drop | Working, with an end-to-end browser test |
 | Local API, `serve` and `demo` | Working |
 | CI on Linux and Windows; deploys to Cloudflare Pages and a Hugging Face Space | Written; deploys switch on once the accounts are set up |
 | Swarmshift dispatcher and aisle cap, greedy and Hungarian baselines, six scenarios | Next, 2–5 Dec |
-| Running a new scenario from the hosted link (`POST /api/runs` and a run form in the viewer) | Next, 2–5 Dec |
+| Running a new scenario from the viewer (`POST /api/runs`, a run form, order volume) | Working locally, with API and browser tests; hosted once the deploys are on |
 | Forecaster, task-time model, scan anomaly detector, Optuna tuning; each kept only if a test shows a gain | 5–8 Dec |
 | Test results for a normal and a stress scenario against FIFO | 8 Dec |
 
