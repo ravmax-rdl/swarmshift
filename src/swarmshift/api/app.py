@@ -1,32 +1,70 @@
-"""FastAPI app: list and serve run logs, and serve the built viewer at `/`.
+"""FastAPI app: list, serve and run simulations, and serve the built viewer at `/`.
 
 Run ids come straight from the URL, so they are checked against a strict pattern and the
-resolved path must stay inside the runs folder (Review Focus 5).
+resolved path must stay inside the runs folder (Review Focus 5). A new run is requested by
+scenario name, never by path, and every parameter is bounded (spec §5.9).
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ConfigDict, Field
 
+from swarmshift.api.jobs import Job, JobQueue, QueueFull, RunFn, run_id_for
 from swarmshift.log.index import LOG_SUFFIX, RunInfo, build_index
 from swarmshift.log.models import SCHEMA_VERSION
+from swarmshift.policies.base import policy_names
+from swarmshift.sim.engine import RunSpec, run
+from swarmshift.sim.rng import MAX_ORDERS_PCT, MAX_SEED, MIN_ORDERS_PCT, MIN_SEED
 
 RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,100}$")
-DEMO_SCENARIO = Path("data/scenarios/tiny.yaml")
+SCENARIO_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
+SCENARIOS_DIR = Path("data/scenarios")
+DEMO_SCENARIO = SCENARIOS_DIR / "tiny.yaml"
 DEMO_RUN = "tiny-fifo-0"
+MAX_PENDING = 8  # queued or running jobs; more answer 429 so a busy Space stays responsive
+
+
+class RunRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    scenario: str = Field(pattern=SCENARIO_NAME.pattern)
+    policy: str = "fifo"
+    seed: int = Field(default=0, ge=MIN_SEED, le=MAX_SEED)
+    orders_pct: int = Field(default=100, ge=MIN_ORDERS_PCT, le=MAX_ORDERS_PCT)
 
 
 def create_app(
-    runs_dir: Path, static_dir: Path | None = None, cors_origins: list[str] | None = None
+    runs_dir: Path,
+    static_dir: Path | None = None,
+    cors_origins: list[str] | None = None,
+    scenarios_dir: Path = SCENARIOS_DIR,
+    run_fn: RunFn = run,
+    max_pending: int = MAX_PENDING,
 ) -> FastAPI:
     runs_dir = Path(runs_dir).resolve()
-    app = FastAPI(title="Swarmshift API", docs_url="/api/docs", openapi_url="/api/openapi.json")
+    scenarios_dir = Path(scenarios_dir).resolve()
+    jobs = JobQueue(runs_dir, run_fn, max_pending)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        yield
+        jobs.shutdown()
+
+    app = FastAPI(
+        title="Swarmshift API",
+        docs_url="/api/docs",
+        openapi_url="/api/openapi.json",
+        lifespan=lifespan,
+    )
     if cors_origins:
         app.add_middleware(
             CORSMiddleware, allow_origins=cors_origins, allow_methods=["GET", "POST"]
@@ -49,6 +87,44 @@ def create_app(
             raise HTTPException(status_code=404)
         return FileResponse(path, media_type="application/gzip")
 
+    def scenario_names() -> list[str]:
+        return sorted(p.stem for p in scenarios_dir.glob("*.yaml") if SCENARIO_NAME.match(p.stem))
+
+    @app.get("/api/options")
+    def options() -> dict[str, object]:
+        return {
+            "scenarios": scenario_names(),
+            "policies": policy_names(),
+            "bounds": {
+                "seed": [MIN_SEED, MAX_SEED],
+                "orders_pct": [MIN_ORDERS_PCT, MAX_ORDERS_PCT],
+            },
+        }
+
+    @app.post("/api/runs", status_code=202)
+    def start_run(req: RunRequest) -> Job:
+        if req.scenario not in scenario_names():
+            raise HTTPException(status_code=422, detail=f"unknown scenario '{req.scenario}'")
+        if req.policy not in policy_names():
+            raise HTTPException(status_code=422, detail=f"unknown policy '{req.policy}'")
+        spec = RunSpec(
+            scenario=scenarios_dir / f"{req.scenario}.yaml",
+            policy=req.policy,
+            seed=req.seed,
+            orders_pct=req.orders_pct,
+        )
+        try:
+            return jobs.submit(run_id_for(req.scenario, spec), spec)
+        except QueueFull:
+            raise HTTPException(status_code=429, detail="busy: try again in a minute") from None
+
+    @app.get("/api/jobs/{job_id}")
+    def job_status(job_id: str) -> Job:
+        job = jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404)
+        return job
+
     if static_dir is not None:
         app.mount("/", StaticFiles(directory=static_dir, html=True), name="viewer")
     return app
@@ -57,7 +133,6 @@ def create_app(
 def ensure_demo_runs(runs_dir: Path) -> list[Path]:
     """Make sure there is something to replay: run the tiny scenario if the folder is empty."""
     from swarmshift.log.writer import write_log
-    from swarmshift.sim.engine import RunSpec, run
 
     runs_dir = Path(runs_dir)
     existing = sorted(runs_dir.glob(f"*{LOG_SUFFIX}"))
