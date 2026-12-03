@@ -89,7 +89,9 @@ export function App() {
         void openFile(e.dataTransfer.files[0]);
       }}
     >
-      <h1>Swarmshift</h1>
+      <h1>
+        <img src="./logo.svg" alt="Swarmshift" height={20} />
+      </h1>
       {error && (
         <p className="error" data-testid="error">
           {error}
