@@ -39,6 +39,8 @@ Machine-learning models forecast the next 30 minutes of work, predict task times
 
 ## How it works
 
+Figs 2, 3 and 5 show parts of the design that are still being built. The [Status](#status) table says which parts work today.
+
 **Aisles are single file.** Each aisle is a one-way lane of slots, one per bay, and a picker stopped at a face blocks everyone behind them (Fig 1). Blocking isn't a formula we chose. It comes out of the simulation, so the throughput curve and the best cap are results we measure.
 
 **The dispatcher is a set of spring scales.** In Fig 2, from left to right, are pick, replenish, putaway and count. Each disc on a pan is a waiting task (the stimulus *s*), and each spring is a worker's threshold *θ*. A pan drops by P = s² / (s² + θ²), and the free worker is offered the class whose pan drops furthest.
@@ -50,7 +52,34 @@ Machine-learning models forecast the next 30 minutes of work, predict task times
   </picture>
 </p>
 
+**The aisle cap is a gate with a dial.** The dial at each aisle's entry counts the pickers checked in, and the boom drops when the count reaches the cap k\* (3 in Fig 3). A picker whose next aisle is closed has their list re-sequenced so that aisle comes later. In Fig 3, W12 was headed for A03, which is full, so W12 visits A05 first. If no other aisle is left, the picker waits at the entry for up to T_hold and is then let in.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/figures/aisle-cap-light.svg">
+    <img src="docs/figures/aisle-cap-dark.svg" width="720" alt="Three aisles with gates at their entries. A03 holds three pickers, its cap, so its dial reads 3 and its lit boom is down. A05 holds one picker and its boom is up. W12 was headed for A03; its list is re-sequenced to visit A05 first and A03 later.">
+  </picture>
+</p>
+
 **Policies only see what the warehouse can see.** The simulation keeps two pictures of the floor: where everyone really is, and what the WMS exports (every 5 minutes) and the handheld scans report. Every policy decides from the reported picture only. That is what makes missing scans and late exports a real test.
+
+In Fig 4, the bench is the real floor and the table behind it is the reported picture, with a peg where each picker last scanned. W14 walked into A01 without a check-in scan, so its peg is still at the depot and A01 reads 1 picker instead of 2. W07's peg is two bays behind W07. Task T41 was created at 10:02, and it waits in the hopper until the 10:05 export.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/figures/reported-light.svg">
+    <img src="docs/figures/reported-dark.svg" width="720" alt="A floor model on a bench and, behind it, a plotting table with the same aisles at half scale. W14 is in aisle A01, but its lit peg is still at the depot because its check-in scan was missed, so A01 reads 1 of 2. W07's peg is two bays behind it. The table's clock reads 10:03, and task T41 waits in a hopper for the 10:05 export.">
+  </picture>
+</p>
+
+**Trucks and pickers never share an aisle.** Under Swarmshift, a truck enters an aisle only when the aisle has no observed pickers, and the gate holds new pickers while the truck is there. The observed count can be wrong, so the driver still looks down the aisle before going in, as drivers do today. In Fig 5 the dial reads 0, but W14 is inside with a missed check-in scan. The truck waits, and a `safety_check` event records the picker the data missed, so the log counts how often the data alone would have got it wrong. The baselines keep today's mixed traffic.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/figures/driver-check-light.svg">
+    <img src="docs/figures/driver-check-dark.svg" width="720" alt="A reach truck, R2, waits at the entry of aisle A03 with a pallet on its forks. The gate's dial reads 0 pickers, but W14, lit, is picking at the far end because its check-in scan was missed. The driver looks first and waits; the ticket on the console is the safety_check event.">
+  </picture>
+</p>
 
 **Honest baselines.** Swarmshift runs against three other policies on the same seeds:
 - FIFO: today's practice, with a fixed role per person and the oldest task first;
@@ -123,7 +152,7 @@ bunx playwright install chromium-headless-shell && bun run build && bun run e2e 
 
 If you change the simulation on purpose, regenerate the golden log with `UPDATE_GOLDEN=1 uv run pytest tests/test_golden.py` and say why in the commit. Commits follow `type(scope): description`.
 
-The figures are built with `node docs/figures/aisle.mjs` and `node docs/figures/dispatcher.mjs`. Each writes a dark and a light SVG with the rounded corners built in.
+The figures are built with one script each in `docs/figures/`: `node docs/figures/aisle.mjs`, then `dispatcher.mjs`, `aisle-cap.mjs`, `reported.mjs` and `driver-check.mjs`. Each writes a dark and a light SVG with the rounded corners built in. Figs 3–5 also take `--audit`, which checks the paint order from the geometry and that every part rests on another, and `--check <dir>`, which writes pages for anatomy's line check (`scripts/lines.mjs`).
 
 ## Data and third-party material
 
