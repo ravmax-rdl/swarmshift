@@ -1,0 +1,113 @@
+"""Run jobs: the hosted API runs one simulation at a time, in a background thread.
+
+A job writes its log into the runs folder under a readable id (`tiny-fifo-3`, or
+`tiny-fifo-3-o130` with a changed order volume). A log already there is reused when its
+params hash matches the request, so asking for a precomputed run costs nothing, and a log
+left by other code or data is recomputed.
+"""
+
+from __future__ import annotations
+
+import gzip
+import json
+import os
+import secrets
+import threading
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel
+
+from swarmshift.log.index import LOG_SUFFIX
+from swarmshift.log.writer import write_log
+from swarmshift.sim.engine import RunResult, RunSpec, params_hash
+
+KEEP_FINISHED = 500  # finished jobs remembered for polling; older ones are forgotten
+
+JobStatus = Literal["queued", "running", "done", "failed"]
+RunFn = Callable[[RunSpec], RunResult]
+
+
+class Job(BaseModel):
+    id: str
+    run_id: str
+    status: JobStatus
+    error: str | None = None
+
+
+class QueueFull(Exception):
+    pass
+
+
+def run_id_for(scenario: str, spec: RunSpec) -> str:
+    base = f"{scenario}-{spec.policy}-{spec.seed}"
+    return base if spec.orders_pct == 100 else f"{base}-o{spec.orders_pct}"
+
+
+def _has_run(path: Path, expected_hash: str) -> bool:
+    try:
+        header = json.loads(gzip.decompress(path.read_bytes()))["header"]
+        return header["params_hash"] == expected_hash
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+class JobQueue:
+    def __init__(self, runs_dir: Path, run_fn: RunFn, max_pending: int) -> None:
+        self._runs_dir = runs_dir
+        self._run_fn = run_fn
+        self._max_pending = max_pending
+        self._lock = threading.Lock()
+        self._jobs: dict[str, Job] = {}
+        self._open: dict[str, str] = {}  # run id -> id of its queued or running job
+        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="swarmshift-run")
+
+    def get(self, job_id: str) -> Job | None:
+        with self._lock:
+            return self._jobs.get(job_id)
+
+    def submit(self, run_id: str, spec: RunSpec) -> Job:
+        path = self._runs_dir / f"{run_id}{LOG_SUFFIX}"
+        with self._lock:
+            if run_id in self._open:
+                return self._jobs[self._open[run_id]]
+            if _has_run(path, params_hash(spec)):
+                return self._remember(Job(id=secrets.token_hex(8), run_id=run_id, status="done"))
+            if len(self._open) >= self._max_pending:
+                raise QueueFull
+            job = self._remember(Job(id=secrets.token_hex(8), run_id=run_id, status="queued"))
+            self._open[run_id] = job.id
+        self._executor.submit(self._work, job.id, spec, path)
+        return job
+
+    def shutdown(self) -> None:
+        self._executor.shutdown(wait=False, cancel_futures=True)
+
+    def _remember(self, job: Job) -> Job:
+        self._jobs[job.id] = job
+        finished = [j for j in self._jobs.values() if j.status in ("done", "failed")]
+        for old in finished[: max(0, len(finished) - KEEP_FINISHED)]:
+            del self._jobs[old.id]
+        return job
+
+    def _set(self, job_id: str, **changes: object) -> None:
+        with self._lock:
+            job = self._jobs[job_id].model_copy(update=changes)
+            if job.status in ("done", "failed"):
+                self._open.pop(job.run_id, None)
+            self._remember(job)
+
+    def _work(self, job_id: str, spec: RunSpec, path: Path) -> None:
+        self._set(job_id, status="running")
+        tmp = path.with_name(path.name + ".tmp")
+        try:
+            if not _has_run(path, params_hash(spec)):
+                write_log(self._run_fn(spec).log, tmp)
+                os.replace(tmp, path)  # readers never see a half-written log
+        except Exception as exc:
+            tmp.unlink(missing_ok=True)
+            self._set(job_id, status="failed", error=str(exc) or type(exc).__name__)
+        else:
+            self._set(job_id, status="done")

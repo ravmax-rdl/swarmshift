@@ -1,0 +1,73 @@
+import { expect, test } from "bun:test";
+import { loadLogFromBytes } from "../src/log/load";
+import type { RunLog } from "../src/log/types";
+import { buildTimeline } from "../src/replay/timeline";
+
+// Nodes: s(-5,0) start, a(0,0), b(10,0), c(10,10). One leg a→b→c from 5 s to 25 s (20 m at 1 m/s).
+function syntheticLog(): RunLog {
+  return {
+    header: {
+      schema_version: "0.1.0",
+      shift_start: "06:00",
+      shift_ms: 60_000,
+      run: { scenario: "t", policy: "fifo", seed: 0 },
+      params_hash: "0000000000000000",
+      params: null,
+      assumptions: { picker_speed_mps: 1 },
+      layout: {
+        name: "t",
+        bay_width_m: 2,
+        aisles: [],
+        nodes: [
+          { id: "s", x: -5, y: 0, kind: "depot" },
+          { id: "a", x: 0, y: 0, kind: "end" },
+          { id: "b", x: 10, y: 0, kind: "end" },
+          { id: "c", x: 10, y: 10, kind: "end" },
+        ],
+      },
+      agents: [{ id: "P1", kind: "picker", licences: ["pick"], group: "permanent", start_node: "s" }],
+    },
+    events: [
+      { type: "move", t: 5_000, t1: 25_000, agent: "P1", path: ["a", "b", "c"] },
+      { type: "wait", t: 30_000, t1: 35_000, agent: "P1", reason: "slot", node: "c" },
+      { type: "pick", t: 36_000, t1: 40_000, agent: "P1", task: "T1", sku: "S1", node: "c" },
+    ],
+    summary: { idle_while_queued_ms: 0, blocked_ms: 0, tasks_created: 0, tasks_done: 0, tasks_unfinished: 0 },
+  };
+}
+
+test("interpolates along a multi-segment leg at constant speed", () => {
+  const tl = buildTimeline(syntheticLog());
+  expect(tl.positionAt("P1", 15_000)).toEqual({ x: 10, y: 0 });
+  expect(tl.positionAt("P1", 20_000)).toEqual({ x: 10, y: 5 });
+  expect(tl.stateAt("P1", 15_000)).toBe("moving");
+});
+
+test("before the first leg the agent is at its start node, after it at the last node", () => {
+  const tl = buildTimeline(syntheticLog());
+  expect(tl.positionAt("P1", 0)).toEqual({ x: -5, y: 0 });
+  expect(tl.stateAt("P1", 0)).toBe("idle");
+  expect(tl.positionAt("P1", 27_000)).toEqual({ x: 10, y: 10 });
+});
+
+test("waits and picks hold position and report their state", () => {
+  const tl = buildTimeline(syntheticLog());
+  expect(tl.positionAt("P1", 32_000)).toEqual({ x: 10, y: 10 });
+  expect(tl.stateAt("P1", 32_000)).toBe("waiting");
+  expect(tl.stateAt("P1", 38_000)).toBe("picking");
+  expect(tl.stateAt("P1", 45_000)).toBe("idle");
+});
+
+test("the golden log gives finite positions for every agent across the shift", async () => {
+  const bytes = new Uint8Array(await Bun.file("../tests/golden/tiny-fifo-0.json.gz").arrayBuffer());
+  const log = await loadLogFromBytes(bytes);
+  const tl = buildTimeline(log);
+  expect(tl.durationMs).toBe(log.header.shift_ms);
+  expect(tl.agents).toEqual(["W01", "W02", "W03"]);
+  for (let t = 0; t <= tl.durationMs; t += 60_000) {
+    for (const agent of tl.agents) {
+      const p = tl.positionAt(agent, t);
+      expect(Number.isFinite(p.x) && Number.isFinite(p.y)).toBe(true);
+    }
+  }
+});
