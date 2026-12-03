@@ -97,8 +97,14 @@ def _registry() -> dict[str, type[PolicyBase]]:
     from swarmshift.policies.fifo import FifoPolicy
     from swarmshift.policies.greedy import GreedyPolicy
     from swarmshift.policies.hungarian import HungarianPolicy
+    from swarmshift.policies.swarmshift import SwarmshiftPolicy
 
-    return {"fifo": FifoPolicy, "greedy": GreedyPolicy, "hungarian": HungarianPolicy}
+    return {
+        "fifo": FifoPolicy,
+        "greedy": GreedyPolicy,
+        "hungarian": HungarianPolicy,
+        "swarmshift": SwarmshiftPolicy,
+    }
 
 
 def _policy_class(name: str) -> type[PolicyBase]:

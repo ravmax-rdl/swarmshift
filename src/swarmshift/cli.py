@@ -44,6 +44,13 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--orders-pct", type=_orders_pct, default=100, help="order volume, %% of the scenario's"
     )
+    run.add_argument(
+        "--param",
+        action="append",
+        default=[],
+        metavar="NAME=VALUE",
+        help="override one of the policy's parameters, e.g. k_star=2 (repeatable)",
+    )
     run.add_argument("-o", "--out", type=Path, required=True)
 
     log = commands.add_parser("log", help="event-log tools")
@@ -106,7 +113,7 @@ def _cmd_demo(args: argparse.Namespace) -> int:
 
 def _cmd_run(args: argparse.Namespace) -> int:
     from swarmshift.log.writer import write_log
-    from swarmshift.policies.base import policy_names
+    from swarmshift.policies.base import policy_names, policy_params
     from swarmshift.sim.engine import RunSpec, run
 
     if args.policy not in policy_names():
@@ -116,8 +123,27 @@ def _cmd_run(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 2
+    overrides: dict[str, float] = {}
+    for item in args.param:
+        name, sep, value = item.partition("=")
+        try:
+            if not (name and sep):
+                raise ValueError(item)
+            overrides[name] = float(value)
+        except ValueError:
+            print(f"swarmshift run: --param wants NAME=VALUE, got '{item}'", file=sys.stderr)
+            return 2
+    try:
+        policy_params(args.policy, overrides)
+    except ValueError as exc:
+        print(f"swarmshift run: {exc}", file=sys.stderr)
+        return 2
     spec = RunSpec(
-        scenario=args.scenario, policy=args.policy, seed=args.seed, orders_pct=args.orders_pct
+        scenario=args.scenario,
+        policy=args.policy,
+        seed=args.seed,
+        orders_pct=args.orders_pct,
+        policy_params=overrides,
     )
     result = run(spec)
     write_log(result.log, args.out)
