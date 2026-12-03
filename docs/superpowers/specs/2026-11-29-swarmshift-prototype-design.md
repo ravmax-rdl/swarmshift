@@ -309,6 +309,8 @@ On the normal day the two states are almost identical.
 - A policy decides one free person's next task from an `ObservedState` snapshot, or tells them to wait.
 - Policies that have an aisle controller also decide admission at an aisle entry: admit, re-sequence the list, or hold.
 - Every policy uses the same task-time estimator: the ML task-time model, or standard times when models are switched off.
+- The engine asks every free person again whenever someone becomes free or takes a task, as well as at export ticks, longest idle first **(my call, 3 Dec)**. Without this, a Hungarian solve could save a task for someone who would not hear of it until the next export.
+- Policy parameters have untuned defaults in code. A run can override them (`swarmshift run --param`, and `RunSpec.policy_params` for tuning), and the resolved values go into the log header and the params hash **(my call, 3 Dec)**.
 
 **FIFO (today's manual practice)**
 - Each person keeps one fixed role for the whole shift, as on the supervisor's static list.
@@ -320,10 +322,10 @@ On the normal day the two states are almost identical.
 - Otherwise the same as FIFO.
 
 **Hungarian**
-- Whenever someone becomes free (debounced to 10 s), it re-solves `scipy.optimize.linear_sum_assignment`. The matrix is every free person against every observed waiting task they're licensed for.
+- On every decision (someone becomes free or takes a task, or an export tick), it re-solves `scipy.optimize.linear_sum_assignment`. The matrix is every free person against every observed waiting task, and a pair the person isn't licensed for is never assigned.
 - Cost = estimated travel time + estimated task time + w_late × estimated minutes late.
 - Otherwise the same as FIFO.
-- It re-solves on every free event, not on a fixed timer, which gives it its best showing **(my call)**.
+- It re-solves on every decision, not on a fixed timer, which gives it its best showing **(my call)**. There is no debounce: a solve takes milliseconds, and a debounce would only delay its assignments **(my call, 3 Dec)**.
 
 **Swarmshift**
 - **Dispatcher**
@@ -334,13 +336,14 @@ On the normal day the two states are almost identical.
     - It resets each run.
   - P_ij = s_j² / (s_j² + θ_ij²). The dispatcher offers the licensed class with the highest P that has observed waiting work. The seeded random stream breaks ties.
   - Within that class it picks the oldest task. A travel weight λ is available, defaulting to 0 and tuned by Optuna.
-  - For pick work, it skips pick lists whose first aisle is at its cap. A free picker then takes another list instead of joining the queue, which is what scene 3 shows **(my call)**.
+  - For pick work, it skips pick lists whose first aisle is at its cap. A free picker then takes another list instead of joining the queue, which is what scene 3 shows **(my call)**. If every waiting list starts at a capped aisle, it offers the oldest anyway, and the gate re-sequences or holds the picker; idling while work waits would raise KPI 1 **(my call, 3 Dec)**.
   - **Reserve pool:** R multi-licensed people do cycle counts while total stimulus is below a peak level Ŝ. They are released to urgent work above Ŝ and go back below 0.8·Ŝ.
   - **Fairness:** at most 3 heavy tasks in a row, with breaks respected. "Heavy" means pallet tasks, plus pick lists over a weight threshold, where weight classes are assigned synthetically to SKUs.
   - **Reason line,** logged with the full score vector. Example: `Replenishment · 12 waiting · oldest 18 min · P 0.81 (next: Pick 0.64)`.
 - **Aisle controller**
-  - A soft cap k\* on the observed occupancy of each aisle, with hysteresis: the gate closes at k\* and reopens at k\*−1.
+  - A soft cap k\* on the observed occupancy of each aisle: the gate is closed while the aisle holds k\* or more checked-in pickers, and open below that. An earlier draft said "closes at k\*, reopens at k\*−1"; with whole-number counts that is the same single level, so there is no hysteresis band **(3 Dec)**.
   - When a picker's next aisle is at the cap, its list is re-sequenced so that aisle comes later. If no other aisle remains, the picker is held at the entry for up to T_hold and then admitted.
+  - Re-sequencing is decided when the picker sets off for its next aisle. If the gate closes during the walk, the picker waits at the entry for up to T_hold, and that gate hold counts as blocked time. Deciding only at set-off stops a picker bouncing between two aisles **(my call, 3 Dec)**.
   - **Time separation:** a truck enters an aisle only when it has no observed pickers. The gate holds new pickers while a truck waits or works there.
   - **Driver's check:** at the entry, the driver looks down the aisle before going in, as drivers do today. This check uses the true state. If the observed state said the aisle was empty but a picker is inside, the truck waits and a `safety_check` event records an unseen picker. Trucks and pickers therefore never share an aisle under Swarmshift, and the log counts how often the data alone would have got it wrong.
   - Back-out after T (§5.2).
@@ -484,6 +487,7 @@ That is 120 more runs, reported beside the main grid.
 - Semver. v0 during the thin path. **v1.0.0 frozen on 30 Nov 2026.**
 - Changes after that are additive (minor versions) unless the team agrees otherwise.
 - **Rule for 1.x additions:** a new field is nullable with a default of `None`, and the viewer treats a missing or null value the same way (`== null`). A 1.0.0 log has no such field, but the generated TypeScript marks defaulted fields as required. Planned additions: `pick.face`, `pick.wrong_location`, header parameters and overrides.
+- **1.1.0 (2 Dec):** `header.params` with the order volume. **1.2.0 (3 Dec):** `gate` events with the states `open` and `closed` (`truck` and `backout` come with trucks), and `header.params.policy`, the policy's resolved parameters.
 
 **Size budget**
 - About 5 MB gzipped per full-shift replay log.
@@ -601,7 +605,7 @@ It runs from committed artifacts only and takes less than a minute.
 - lane blocking
 - back-out
 - trucks blocking a lane, and time separation
-- gate hysteresis
+- the gate closes at the cap and opens below it
 - the dispatcher: argmax, tie-breaks, reserve release and return, the fairness cap
 - the observed state: export delay, missing scans, reported breakdowns
 - every KPI counter
@@ -744,6 +748,8 @@ Added after the reviewer's read:
 - the flags that make cuts clean
 
 Added on 2 Dec: the bounds of the order-volume parameter (§5.9).
+
+Added on 3 Dec, in the policies plan (§5.5): asking every free person again, policy parameters with untuned defaults and `--param` overrides, Hungarian without a debounce, offering a capped list when every list is capped, and re-sequencing at set-off.
 
 Also left to the builder: the exact pydantic field names, the internal structure of the SimPy processes, the viewer's component structure, and the visual details within the Figure 3 palette.
 

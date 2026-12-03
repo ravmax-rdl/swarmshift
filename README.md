@@ -44,7 +44,7 @@ Machine-learning models forecast the next 30 minutes of work, predict task times
 
 ## How it works
 
-Figs 2, 3 and 5 show parts of the design that are still being built. The [Status](#status) table says which parts work today.
+Fig 5 shows a part of the design that is still being built. Fig 2's dispatcher works today, but the simulation has only pick work so far, so its other three task classes come next. The [Status](#status) table says which parts work today.
 
 **Aisles are single file.** Each aisle is a one-way lane of slots, one per bay, and a picker stopped at a face blocks everyone behind them (Fig 1). Blocking isn't a formula we chose. It comes out of the simulation, so the throughput curve and the best cap are results we measure.
 
@@ -114,7 +114,7 @@ Each run writes a self-contained event log: the layout, every move, wait, pick a
 
 | Command | What it does |
 | --- | --- |
-| `swarmshift run --scenario … --policy fifo --seed N [--orders-pct 130] -o out.json.gz` | Simulate one shift and write its log (seeds 0–999, order volume 50–200%) |
+| `swarmshift run --scenario … --policy fifo --seed N [--orders-pct 130] [--param k_star=2] -o out.json.gz` | Simulate one shift under `fifo`, `greedy`, `hungarian` or `swarmshift` and write its log (seeds 0–999, order volume 50–200%; `--param` overrides one of the policy's parameters) |
 | `swarmshift serve [--runs runs] [--static web/dist] [--scenarios data/scenarios]` | Serve logs at `/api/runs`, new runs at `POST /api/runs`, and the viewer at `/` |
 | `swarmshift log schema -o schema.json` | Write the log's JSON Schema; the viewer's types are generated from it |
 | `swarmshift index --runs DIR` | List the runs in a folder as `index.json` |
@@ -125,11 +125,12 @@ The viewer can also open a log file you drop on the page, or `?log=<url>`.
 
 | Part | State |
 | --- | --- |
-| Floor geometry, single-file lanes, FIFO policy, event log (schema v1.1.0), KPI counters, CLI | Working, covered by tests and a golden log |
+| Floor geometry, single-file lanes, FIFO policy, event log (schema v1.2.0), KPI counters, CLI | Working, covered by tests and a golden log |
 | Replay viewer (React and PixiJS): floor, playback, run picker, file drop | Working, with an end-to-end browser test |
 | Local API, `serve` and `demo` | Working |
 | CI on Linux and Windows; deploys to Cloudflare Pages and a Hugging Face Space | Written; deploys switch on once the accounts are set up |
-| Swarmshift dispatcher and aisle cap, greedy and Hungarian baselines, six scenarios | Next, 2–5 Dec |
+| Greedy and Hungarian baselines; Swarmshift's aisle cap and dispatcher, on a floor with pick work only | Working, covered by tests; the viewer shows each aisle's gate |
+| Vehicles and the other task classes, time separation and the driver's check, six scenarios, volume calibration | Next, 2–5 Dec |
 | Running a new scenario from the viewer (`POST /api/runs`, a run form, order volume) | Working locally, with API and browser tests; hosted once the deploys are on |
 | Forecaster, task-time model, scan anomaly detector, Optuna tuning; each kept only if a test shows a gain | 5–8 Dec |
 | Test results for a normal and a stress scenario against FIFO | 8 Dec |
@@ -164,7 +165,7 @@ The logo files in `docs/brand/` come from the team's Figma file. The viewer uses
 ## Data and third-party material
 
 - **Data:** synthetic layouts and staffing, labelled as assumptions in `data/`. Later sprints add order demand from [UCI Online Retail II](https://archive.ics.uci.edu/dataset/502/online+retail+ii) (CC BY 4.0) and peak profiles from the Central Bank of Sri Lanka's Monthly Economic Indicators. No real worker data is used.
-- **Libraries:** SimPy, NumPy, pydantic, FastAPI, React, PixiJS, Vite, and json-schema-to-typescript.
+- **Libraries:** SimPy, NumPy, SciPy, pydantic, FastAPI, React, PixiJS, Vite, and json-schema-to-typescript.
 - **Figures:** drawn with the isometric kit from [anatomy](https://github.com/wheresryan22/anatomy) (MIT), vendored in `docs/figures/kit/` with its licence.
 - **Badges:** [m3 Markdown Badges](https://github.com/ziadOUA/m3-Markdown-Badges).
 - **AI tools:** we used Claude (Anthropic) to help design and write the code and documents. We review and test everything it produces.
