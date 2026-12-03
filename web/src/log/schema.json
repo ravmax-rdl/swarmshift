@@ -79,6 +79,37 @@
       "title": "AssignEvent",
       "type": "object"
     },
+    "GateEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "aisle": {
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "open",
+            "closed"
+          ],
+          "type": "string"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "type": {
+          "const": "gate",
+          "default": "gate",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "aisle",
+        "state"
+      ],
+      "title": "GateEvent",
+      "type": "object"
+    },
     "KpiEvent": {
       "additionalProperties": false,
       "properties": {
@@ -341,10 +372,25 @@
       "properties": {
         "orders_pct": {
           "type": "integer"
+        },
+        "policy": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
-        "orders_pct"
+        "orders_pct",
+        "policy"
       ],
       "title": "RunParams",
       "type": "object"
@@ -558,6 +604,7 @@
         "discriminator": {
           "mapping": {
             "assign": "#/$defs/AssignEvent",
+            "gate": "#/$defs/GateEvent",
             "kpi": "#/$defs/KpiEvent",
             "move": "#/$defs/MoveEvent",
             "pick": "#/$defs/PickEvent",
@@ -593,6 +640,9 @@
           },
           {
             "$ref": "#/$defs/PickEvent"
+          },
+          {
+            "$ref": "#/$defs/GateEvent"
           },
           {
             "$ref": "#/$defs/KpiEvent"
