@@ -71,3 +71,21 @@ test("the golden log gives finite positions for every agent across the shift", a
     }
   }
 });
+
+test("a gate is open until a gate event closes it", () => {
+  const log = syntheticLog();
+  log.events.push(
+    { type: "gate", t: 10_000, aisle: "A01", state: "closed" },
+    { type: "gate", t: 20_000, aisle: "A01", state: "open" },
+  );
+  const tl = buildTimeline(log);
+  expect([5_000, 10_000, 15_000, 20_000].map((t) => tl.gateAt("A01", t))).toEqual(["open", "closed", "closed", "open"]);
+  expect(tl.gateAt("A02", 15_000)).toBe("open");
+});
+
+test("a 1.1.0 log without gate events shows every gate open", async () => {
+  const base = syntheticLog();
+  const log = { ...base, header: { ...base.header, schema_version: "1.1.0" } };
+  const loaded = await loadLogFromBytes(new TextEncoder().encode(JSON.stringify(log)));
+  expect(buildTimeline(loaded).gateAt("A01", 30_000)).toBe("open");
+});
