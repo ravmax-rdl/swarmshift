@@ -152,7 +152,9 @@ def run(spec: RunSpec) -> RunResult:
     first_aisle = {t.id: s_shape_order(t.lines, layout)[0].aisle for t in tasks}
     visible_ms: dict[str, int] = {}
     assigned: set[str] = set()
-    work_available = [env.event()]
+    waiters: dict[str, simpy.Event] = {}  # people waiting for work, each on their own event
+    free_since: dict[str, float] = {}
+    free_people: dict[str, PersonView] = {}
     open_assignment: dict[str, float] = {}
 
     mu = math.log(assumptions.pick_time_mean_s) - assumptions.pick_time_sigma**2 / 2
@@ -174,6 +176,14 @@ def run(spec: RunSpec) -> RunResult:
         for p in people
     }
 
+    def wake() -> None:
+        """Ask everyone waiting for work again: at export ticks, when someone becomes free,
+        and after every assignment. A batch policy such as Hungarian can save a task for a
+        person who is already waiting, and that person must hear about it at once.
+        Waiting people are asked in the order they became free, so the longest idle asks first."""
+        for pid in sorted(waiters, key=lambda p: (free_since[p], p)):
+            waiters.pop(pid).succeed()
+
     def arrivals() -> SimGen:
         for task in tasks:
             yield env.timeout(max(0.0, task.created_s - env.now))
@@ -194,8 +204,7 @@ def run(spec: RunSpec) -> RunResult:
             for task in due.get(tick, []):
                 visible_ms[task.id] = to_ms(tick)
                 writer.emit(TaskVisibleEvent(t=to_ms(tick), task=task.id))
-            fired, work_available[0] = work_available[0], env.event()
-            fired.succeed()
+            wake()
             tick += interval_s
 
     def observed_state() -> ObservedState:
@@ -213,7 +222,8 @@ def run(spec: RunSpec) -> RunResult:
             ),
             key=lambda tv: (tv.created_ms, tv.id),
         )
-        return ObservedState(now_ms=to_ms(env.now), waiting=tuple(waiting))
+        free = tuple(free_people[pid] for pid in sorted(free_people))
+        return ObservedState(now_ms=to_ms(env.now), waiting=tuple(waiting), free=free)
 
     def do_pick_task(person: PersonSpec, mover: Mover, task: PickTask) -> SimGen:
         for aisle_id, lines in _group_by_aisle(s_shape_order(task.lines, layout)):
@@ -246,19 +256,29 @@ def run(spec: RunSpec) -> RunResult:
     def worker(person: PersonSpec) -> SimGen:
         mover = movers[person.id]
         kpi.set_free(env.now, person.id, True)
-        view = PersonView(
-            id=person.id, licences=frozenset(person.licences), role=person.role, node=START_NODE
-        )
+        licences = frozenset(person.licences)
+        just_freed = True
         while True:
-            view = PersonView(id=view.id, licences=view.licences, role=view.role, node=mover.node)
+            view = PersonView(id=person.id, licences=licences, role=person.role, node=mover.node)
+            free_people[person.id] = view
+            if just_freed:
+                just_freed = False
+                free_since[person.id] = env.now
+                wake()
             choice = policy.choose(observed_state(), view)
             if choice is None:
                 open_assignment[person.id] = env.now
-                yield work_available[0]
+                waiters[person.id] = env.event()
+                yield waiters[person.id]
                 mover.track.wait(mover.node, "assignment", open_assignment.pop(person.id), env.now)
                 continue
+            if choice.task_id not in visible_ms or choice.task_id in assigned:
+                raise ValueError(
+                    f"policy {policy.name} chose {choice.task_id}, which is not waiting"
+                )
             task = by_id[choice.task_id]
             assigned.add(task.id)
+            del free_people[person.id]
             kpi.task_waiting(env.now, task.cls, -1)
             kpi.set_free(env.now, person.id, False)
             now_ms = to_ms(env.now)
@@ -273,10 +293,12 @@ def run(spec: RunSpec) -> RunResult:
                 )
             )
             writer.emit(TaskStartEvent(t=now_ms, task=task.id, agent=person.id))
+            wake()
             yield from do_pick_task(person, mover, task)
             writer.emit(TaskDoneEvent(t=to_ms(env.now), task=task.id, agent=person.id))
             kpi.task_done()
             kpi.set_free(env.now, person.id, True)
+            just_freed = True
 
     def kpi_ticks() -> SimGen:
         while True:

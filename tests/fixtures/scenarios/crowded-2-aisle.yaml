@@ -1,0 +1,15 @@
+# Test fixture: enough pickers to crowd the two aisles of the test floor.
+name: crowded-2-aisle
+layout: ../../../data/layouts/tiny-2-aisle.yaml
+assumptions: ../../../data/assumptions.yaml
+shift: {start: "06:00", length_s: 3600}
+people:
+  - {id: W01, licences: [pick], role: pick, group: permanent}
+  - {id: W02, licences: [pick], role: pick, group: permanent}
+  - {id: W03, licences: [pick], role: pick, group: permanent}
+  - {id: W04, licences: [pick], role: pick, group: permanent}
+  - {id: W05, licences: [pick], role: pick, group: permanent}
+  - {id: W06, licences: [pick], role: pick, group: permanent}
+  - {id: W07, licences: [pick], role: pick, group: permanent}
+  - {id: W08, licences: [pick], role: pick, group: permanent}
+orders: {lines_per_hour: 900, lines_per_order: [1, 5]}  # test fixture: enough work to crowd two aisles
