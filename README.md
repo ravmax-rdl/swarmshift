@@ -1,4 +1,9 @@
-<h1 align="center">Swarmshift</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/brand/swarmshift-light.svg">
+    <img src="docs/brand/swarmshift-dark.svg" width="320" alt="Swarmshift">
+  </picture>
+</h1>
 
 <p align="center">
   Colony rules and machine learning that coordinate pickers, trucks, aisles and space in a peak-week warehouse.
@@ -138,7 +143,7 @@ src/swarmshift/   Python package: floor, sim, observe, policies, kpi, log, cli
 data/             layouts, scenarios and labelled assumptions (assumptions.yaml)
 web/              replay viewer (bun, Vite, React, TypeScript, PixiJS)
 tests/            pytest suite, including golden logs in tests/golden/
-docs/             design spec, implementation plans and the figures in this README
+docs/             design spec, implementation plans, the figures in this README, and the logo in docs/brand/
 ```
 
 ## Development
@@ -154,6 +159,8 @@ If you change the simulation on purpose, regenerate the golden log with `UPDATE_
 
 The figures are built with one script each in `docs/figures/`: `node docs/figures/aisle.mjs`, then `dispatcher.mjs`, `aisle-cap.mjs`, `reported.mjs` and `driver-check.mjs`. Each writes a dark and a light SVG with the rounded corners built in. Figs 3–5 also take `--audit`, which checks the paint order from the geometry and that every part rests on another, and `--check <dir>`, which writes pages for anatomy's line check (`scripts/lines.mjs`).
 
+The logo files in `docs/brand/` come from the team's Figma file. The viewer uses copies in `web/public/` (`logo.svg` and `favicon.svg`), so update both when the logo changes.
+
 ## Data and third-party material
 
 - **Data:** synthetic layouts and staffing, labelled as assumptions in `data/`. Later sprints add order demand from [UCI Online Retail II](https://archive.ics.uci.edu/dataset/502/online+retail+ii) (CC BY 4.0) and peak profiles from the Central Bank of Sri Lanka's Monthly Economic Indicators. No real worker data is used.
@@ -164,4 +171,4 @@ The figures are built with one script each in `docs/figures/`: `node docs/figure
 
 ## License
 
-[Apache-2.0](LICENSE). The names "Swarmshift" and "Hotfixers" are not licensed; see [NOTICE](NOTICE).
+[Apache-2.0](LICENSE). The names "Swarmshift" and "Hotfixers" and the Swarmshift logo are not licensed; see [NOTICE](NOTICE).
