@@ -43,7 +43,8 @@ from swarmshift.log.track import Track
 from swarmshift.log.writer import LogWriter, to_ms
 from swarmshift.observe.state import ObservedState, PersonView, TaskView
 from swarmshift.observe.wms import visible_at_s
-from swarmshift.policies.base import get_policy
+from swarmshift.policies.base import PolicyContext, get_policy, policy_params
+from swarmshift.policies.estimate import Estimator
 from swarmshift.sim.motion import Lanes, Mover, SimGen
 from swarmshift.sim.rng import MAX_ORDERS_PCT, MAX_SEED, MIN_ORDERS_PCT, MIN_SEED, Streams
 from swarmshift.sim.scenario import PersonSpec, load_scenario
@@ -60,6 +61,7 @@ class RunSpec(BaseModel):
     policy: str = "fifo"
     seed: int = Field(default=0, ge=MIN_SEED, le=MAX_SEED)
     orders_pct: int = Field(default=100, ge=MIN_ORDERS_PCT, le=MAX_ORDERS_PCT)
+    policy_params: dict[str, float] = Field(default_factory=dict)  # overrides of the defaults
 
 
 @dataclass(frozen=True)
@@ -82,8 +84,14 @@ def _log_layout(layout: Layout) -> LogLayout:
 def params_hash(spec: RunSpec) -> str:
     """Short, stable hash of what determines a run: policy, seed, params and the input files."""
     scenario = load_scenario(spec.scenario)
-    policy = get_policy(spec.policy).name
-    key = {"policy": policy, "seed": spec.seed, "orders_pct": spec.orders_pct}
+    resolved = policy_params(spec.policy, spec.policy_params)
+    key: dict[str, object] = {
+        "policy": spec.policy,
+        "seed": spec.seed,
+        "orders_pct": spec.orders_pct,
+    }
+    if resolved is not None:  # policies without parameters keep their thin-slice hashes
+        key["policy_params"] = resolved
     digest = hashlib.sha256(json.dumps(key).encode())
     for path in (spec.scenario, scenario.layout, scenario.assumptions):
         digest.update(b"\0" + Path(path).read_bytes())
@@ -105,7 +113,10 @@ def run(spec: RunSpec) -> RunResult:
     layout = load_layout(scenario.layout)
     assumptions = load_assumptions(scenario.assumptions)
     streams = Streams(spec.seed)
-    policy = get_policy(spec.policy)
+    estimator = Estimator(layout, assumptions.picker_speed_mps, assumptions.pick_time_mean_s)
+    policy = get_policy(
+        spec.policy, PolicyContext(layout, estimator, streams.ties), spec.policy_params
+    )
     tasks = generate_pick_tasks(scenario, layout, streams, orders_pct=spec.orders_pct)
     shift_s = scenario.shift.length_s
     interval_s = assumptions.wms_export_interval_s
@@ -130,7 +141,7 @@ def run(spec: RunSpec) -> RunResult:
                 )
                 for p in people
             ],
-            params=RunParams(orders_pct=spec.orders_pct),
+            params=RunParams(orders_pct=spec.orders_pct, policy=policy.params),
         )
     )
     env = simpy.Environment()

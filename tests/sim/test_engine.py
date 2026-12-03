@@ -137,3 +137,8 @@ def test_order_volume_changes_params_hash(tiny_log):
 def test_run_spec_rejects_order_volume_out_of_bounds(pct):
     with pytest.raises(ValidationError):
         RunSpec(scenario=TINY, orders_pct=pct)
+
+
+def test_fifo_rejects_policy_params():
+    with pytest.raises(ValueError, match="fifo takes no parameters"):
+        run(RunSpec(scenario=TINY, policy_params={"k_star": 2}))

@@ -106,13 +106,15 @@ def _cmd_demo(args: argparse.Namespace) -> int:
 
 def _cmd_run(args: argparse.Namespace) -> int:
     from swarmshift.log.writer import write_log
-    from swarmshift.policies.base import get_policy
+    from swarmshift.policies.base import policy_names
     from swarmshift.sim.engine import RunSpec, run
 
-    try:
-        get_policy(args.policy)
-    except ValueError as exc:
-        print(f"swarmshift run: {exc}", file=sys.stderr)
+    if args.policy not in policy_names():
+        known = ", ".join(policy_names())
+        print(
+            f"swarmshift run: unknown policy '{args.policy}'; known policies: {known}",
+            file=sys.stderr,
+        )
         return 2
     spec = RunSpec(
         scenario=args.scenario, policy=args.policy, seed=args.seed, orders_pct=args.orders_pct
