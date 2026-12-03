@@ -73,6 +73,8 @@ class PolicyBase:
 
     def __init__(self, ctx: PolicyContext, config: BaseModel | None = None) -> None:
         self.ctx = ctx
+        if config is None and self.params_model is not None:
+            config = self.params_model()  # the untuned defaults
         self.config = config
         self.params: dict[str, float] | None = None if config is None else config.model_dump()
 
@@ -94,8 +96,9 @@ class PolicyBase:
 def _registry() -> dict[str, type[PolicyBase]]:
     from swarmshift.policies.fifo import FifoPolicy
     from swarmshift.policies.greedy import GreedyPolicy
+    from swarmshift.policies.hungarian import HungarianPolicy
 
-    return {"fifo": FifoPolicy, "greedy": GreedyPolicy}
+    return {"fifo": FifoPolicy, "greedy": GreedyPolicy, "hungarian": HungarianPolicy}
 
 
 def _policy_class(name: str) -> type[PolicyBase]:
