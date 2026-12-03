@@ -1,0 +1,32 @@
+"""Swarmshift's parameters. Every default is untuned; Optuna tunes them in a later plan."""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+class SwarmshiftParams(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    a: float = Field(1.0, ge=0)  # stimulus per waiting task
+    b: float = Field(0.5, ge=0)  # stimulus per minute of the oldest task's age
+    c: float = Field(0.0, ge=0)  # deadline urgency weight; no due times yet
+    d: float = Field(0.0, ge=0)  # forecast weight; the forecaster is off
+    theta_primary: float = 5.0  # starting threshold for the classes of the person's role
+    theta_other: float = 15.0  # starting threshold for their other licensed classes
+    theta_min: float = Field(1.0, gt=0)
+    theta_max: float = 30.0
+    xi: float = Field(1.0, ge=0)  # threshold drop after doing a task of a class
+    phi: float = Field(0.5, ge=0)  # threshold rise for the classes they didn't do
+    travel_weight: float = Field(0.0, ge=0)  # lambda: seconds of age one second of travel costs
+    k_star: int = Field(3, ge=1)  # soft cap on pickers checked in to an aisle
+    t_hold_s: float = Field(60.0, ge=0)  # longest hold at a closed gate
+
+    @model_validator(mode="after")
+    def _thresholds_within_bounds(self) -> SwarmshiftParams:
+        if self.theta_min > self.theta_max:
+            raise ValueError("theta_min must not exceed theta_max")
+        for name in ("theta_primary", "theta_other"):
+            if not self.theta_min <= getattr(self, name) <= self.theta_max:
+                raise ValueError(f"{name} must be within [theta_min, theta_max]")
+        return self
