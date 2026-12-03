@@ -5,7 +5,7 @@ from swarmshift.policies.base import Route, get_policy, policy_names, policy_par
 
 
 def test_registry():
-    assert policy_names() == ["fifo"]
+    assert policy_names() == ["fifo", "greedy"]
     assert get_policy("fifo", ctx()).name == "fifo"
     with pytest.raises(ValueError, match="known policies: fifo"):
         get_policy("nope", ctx())
