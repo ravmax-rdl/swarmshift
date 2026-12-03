@@ -70,13 +70,19 @@ class Mover:
         aisle: Aisle,
         stops: dict[str, float],
         on_stop: Callable[[str, float, float], None] | None = None,
+        on_enter: Callable[[], None] | None = None,
+        on_exit: Callable[[], None] | None = None,
     ) -> SimGen:
+        """Walk an aisle's lane, stopping at `stops`. `on_enter` runs when slot 0 is granted
+        (the check-in scan) and `on_exit` when the last slot is released (the check-out)."""
         if self.node != aisle.entry:
             raise ValueError(f"{self.node} is not the entry of {aisle.id} ({aisle.entry})")
         for i, slot in enumerate(aisle.slots):
             request = yield from self._acquire(slot, "entry" if i == 0 else "slot")
             self._release()
             self._held = (slot, request)
+            if i == 0 and on_enter is not None:
+                on_enter()
             yield from self._hop(slot)
             if slot in stops:
                 t0 = self.env.now
@@ -84,9 +90,20 @@ class Mover:
                 if on_stop is not None:
                     on_stop(slot, t0, self.env.now)
         self._release()
+        if on_exit is not None:
+            on_exit()
         yield from self._hop(aisle.exit)
 
     # --- slots and waits -----------------------------------------------------------------
+
+    def start_wait(self, reason: WaitReason) -> None:
+        """Open a wait at the current node, unless one is already open."""
+        if self._open_wait is None:
+            self._open_wait = (self.node, reason, self.env.now)
+
+    def end_wait(self) -> None:
+        """Close the open wait now: it is logged and counted. Does nothing if none is open."""
+        self._end_wait(self.env.now)
 
     def _acquire(self, slot: str, reason: WaitReason) -> SimGen:
         request = self.lanes.slot(slot).request()

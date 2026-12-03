@@ -25,6 +25,8 @@ from swarmshift.log.models import (
     SCHEMA_VERSION,
     AgentInfo,
     AssignEvent,
+    GateEvent,
+    GateState,
     LayoutAisle,
     LayoutNode,
     LogLayout,
@@ -149,8 +151,13 @@ def run(spec: RunSpec) -> RunResult:
     kpi = KpiCounters({p.id: frozenset(p.licences) for p in people})
 
     by_id = {t.id: t for t in tasks}
-    first_aisle = {t.id: s_shape_order(t.lines, layout)[0].aisle for t in tasks}
-    visible_ms: dict[str, int] = {}
+    stops_by_aisle = {t.id: dict(_group_by_aisle(s_shape_order(t.lines, layout))) for t in tasks}
+    aisle_order = {tid: tuple(groups) for tid, groups in stops_by_aisle.items()}
+    occupancy = {a.id: 0 for a in layout.aisles}  # check-ins minus check-outs, per aisle
+    occupancy_changed = [env.event()]
+    gate_state: dict[str, GateState] = {}
+    views: dict[str, TaskView] = {}  # what the WMS shows of each visible task
+    waiting_now: list[tuple[TaskView, ...] | None] = [None]
     assigned: set[str] = set()
     waiters: dict[str, simpy.Event] = {}  # people waiting for work, each on their own event
     free_since: dict[str, float] = {}
@@ -202,33 +209,69 @@ def run(spec: RunSpec) -> RunResult:
         while tick < shift_s:
             yield env.timeout(tick - env.now)
             for task in due.get(tick, []):
-                visible_ms[task.id] = to_ms(tick)
+                views[task.id] = TaskView(
+                    id=task.id,
+                    cls=task.cls,
+                    created_ms=to_ms(task.created_s),
+                    visible_ms=to_ms(tick),
+                    first_aisle=aisle_order[task.id][0],
+                    aisles=aisle_order[task.id],
+                    lines=len(task.lines),
+                )
+                waiting_now[0] = None
                 writer.emit(TaskVisibleEvent(t=to_ms(tick), task=task.id))
             wake()
             tick += interval_s
 
     def observed_state() -> ObservedState:
-        waiting = sorted(
-            (
-                TaskView(
-                    id=tid,
-                    cls=by_id[tid].cls,
-                    created_ms=to_ms(by_id[tid].created_s),
-                    visible_ms=vms,
-                    first_aisle=first_aisle[tid],
+        if waiting_now[0] is None:  # rebuilt only after a task becomes visible or is assigned
+            waiting_now[0] = tuple(
+                sorted(
+                    (views[tid] for tid in views if tid not in assigned),
+                    key=lambda tv: (tv.created_ms, tv.id),
                 )
-                for tid, vms in visible_ms.items()
-                if tid not in assigned
-            ),
-            key=lambda tv: (tv.created_ms, tv.id),
-        )
+            )
         free = tuple(free_people[pid] for pid in sorted(free_people))
-        return ObservedState(now_ms=to_ms(env.now), waiting=tuple(waiting), free=free)
+        return ObservedState(
+            now_ms=to_ms(env.now), waiting=waiting_now[0], free=free, occupancy=dict(occupancy)
+        )
+
+    def check(aisle_id: str, delta: int) -> None:
+        """A check-in (+1) or check-out (-1) scan. Every scan arrives in this model, so the
+        observed occupancy is the true one. Logs the aisle's gate if the policy's view of it
+        changed, and wakes anyone held at a gate."""
+        occupancy[aisle_id] += delta
+        state = policy.gate(observed_state(), aisle_id)
+        if state is not None and state != gate_state.get(aisle_id, "open"):
+            gate_state[aisle_id] = state
+            writer.emit(GateEvent(t=to_ms(env.now), aisle=aisle_id, state=state))
+        fired, occupancy_changed[0] = occupancy_changed[0], env.event()
+        fired.succeed()
 
     def do_pick_task(person: PersonSpec, mover: Mover, task: PickTask) -> SimGen:
-        for aisle_id, lines in _group_by_aisle(s_shape_order(task.lines, layout)):
-            aisle = layout.aisle(aisle_id)
+        licences = frozenset(person.licences)
+
+        def view() -> PersonView:
+            return PersonView(id=person.id, licences=licences, role=person.role, node=mover.node)
+
+        remaining = list(aisle_order[task.id])
+        while remaining:
+            route = policy.next_aisle(observed_state(), view(), tuple(remaining))
+            if route.aisle not in remaining:
+                raise ValueError(
+                    f"policy {policy.name} routed {person.id} to {route.aisle}, "
+                    f"which is not on its list {tuple(remaining)}"
+                )
+            aisle = layout.aisle(route.aisle)
             yield from mover.walk_open(aisle.entry)
+            arrived_ms = to_ms(env.now)
+            while hold_ms := policy.admit(
+                observed_state(), view(), aisle.id, to_ms(env.now) - arrived_ms
+            ):
+                mover.start_wait("gate")
+                yield env.any_of([occupancy_changed[0], env.timeout(hold_ms / 1000)])
+            mover.end_wait()
+            lines = stops_by_aisle[task.id][aisle.id]
             per_slot: dict[str, list[tuple[PickLine, float]]] = defaultdict(list)
             for ln in lines:
                 dur = round(float(streams.task_times.lognormal(mu, assumptions.pick_time_sigma)), 3)
@@ -250,7 +293,14 @@ def run(spec: RunSpec) -> RunResult:
                     )
                     cursor += dur
 
-            yield from mover.traverse(aisle, stops, on_stop)
+            yield from mover.traverse(
+                aisle,
+                stops,
+                on_stop,
+                on_enter=lambda a=aisle.id: check(a, +1),
+                on_exit=lambda a=aisle.id: check(a, -1),
+            )
+            remaining.remove(aisle.id)
         yield from mover.walk_open(START_NODE)
 
     def worker(person: PersonSpec) -> SimGen:
@@ -272,12 +322,13 @@ def run(spec: RunSpec) -> RunResult:
                 yield waiters[person.id]
                 mover.track.wait(mover.node, "assignment", open_assignment.pop(person.id), env.now)
                 continue
-            if choice.task_id not in visible_ms or choice.task_id in assigned:
+            if choice.task_id not in views or choice.task_id in assigned:
                 raise ValueError(
                     f"policy {policy.name} chose {choice.task_id}, which is not waiting"
                 )
             task = by_id[choice.task_id]
             assigned.add(task.id)
+            waiting_now[0] = None
             del free_people[person.id]
             kpi.task_waiting(env.now, task.cls, -1)
             kpi.set_free(env.now, person.id, False)
