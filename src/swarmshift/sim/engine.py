@@ -10,8 +10,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
-from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -24,36 +22,25 @@ from swarmshift.kpi.counters import KpiCounters
 from swarmshift.log.models import (
     SCHEMA_VERSION,
     AgentInfo,
-    AssignEvent,
-    GateEvent,
-    GateState,
     LayoutAisle,
     LayoutNode,
     LogLayout,
-    PickEvent,
     RunHeader,
     RunLog,
     RunParams,
     RunSpecInfo,
-    TaskCreatedEvent,
-    TaskDoneEvent,
-    TaskStartEvent,
-    TaskVisibleEvent,
-    WaitReason,
 )
 from swarmshift.log.track import Track
-from swarmshift.log.writer import LogWriter, to_ms
-from swarmshift.observe.state import ObservedState, PersonView, TaskView
-from swarmshift.observe.wms import visible_at_s
+from swarmshift.log.writer import LogWriter
 from swarmshift.policies.base import PolicyContext, get_policy, policy_params
 from swarmshift.policies.estimate import Estimator
-from swarmshift.sim.motion import Lanes, Mover, SimGen
+from swarmshift.sim.flows import arrivals, exports, kpi_ticks
+from swarmshift.sim.motion import Mover
+from swarmshift.sim.people import worker
 from swarmshift.sim.rng import MAX_ORDERS_PCT, MAX_SEED, MIN_ORDERS_PCT, MIN_SEED, Streams
-from swarmshift.sim.scenario import PersonSpec, load_scenario
-from swarmshift.sim.work import PickLine, PickTask, generate_pick_tasks, s_shape_order
-
-START_NODE = "depot"
-BLOCKED_REASONS: frozenset[WaitReason] = frozenset({"slot", "entry", "truck", "gate"})
+from swarmshift.sim.scenario import load_scenario
+from swarmshift.sim.work import generate_pick_tasks
+from swarmshift.sim.world import START_NODE, World
 
 
 class RunSpec(BaseModel):
@@ -100,16 +87,6 @@ def params_hash(spec: RunSpec) -> str:
     return digest.hexdigest()[:16]
 
 
-def _group_by_aisle(lines: list[PickLine]) -> list[tuple[str, list[PickLine]]]:
-    groups: list[tuple[str, list[PickLine]]] = []
-    for ln in lines:
-        if groups and groups[-1][0] == ln.aisle:
-            groups[-1][1].append(ln)
-        else:
-            groups.append((ln.aisle, [ln]))
-    return groups
-
-
 def run(spec: RunSpec) -> RunResult:
     scenario = load_scenario(spec.scenario)
     layout = load_layout(scenario.layout)
@@ -121,7 +98,6 @@ def run(spec: RunSpec) -> RunResult:
     )
     tasks = generate_pick_tasks(scenario, layout, streams, orders_pct=spec.orders_pct)
     shift_s = scenario.shift.length_s
-    interval_s = assumptions.wms_export_interval_s
     people = sorted(scenario.people, key=lambda p: p.id)
 
     writer = LogWriter(
@@ -147,226 +123,34 @@ def run(spec: RunSpec) -> RunResult:
         )
     )
     env = simpy.Environment()
-    lanes = Lanes(env, layout)
     kpi = KpiCounters({p.id: frozenset(p.licences) for p in people})
-
-    by_id = {t.id: t for t in tasks}
-    stops_by_aisle = {t.id: dict(_group_by_aisle(s_shape_order(t.lines, layout))) for t in tasks}
-    aisle_order = {tid: tuple(groups) for tid, groups in stops_by_aisle.items()}
-    occupancy = {a.id: 0 for a in layout.aisles}  # check-ins minus check-outs, per aisle
-    occupancy_changed = [env.event()]
-    gate_state: dict[str, GateState] = {}
-    views: dict[str, TaskView] = {}  # what the WMS shows of each visible task
-    waiting_now: list[tuple[TaskView, ...] | None] = [None]
-    assigned: set[str] = set()
-    waiters: dict[str, simpy.Event] = {}  # people waiting for work, each on their own event
-    free_since: dict[str, float] = {}
-    free_people: dict[str, PersonView] = {}
-    open_assignment: dict[str, float] = {}
-
-    mu = math.log(assumptions.pick_time_mean_s) - assumptions.pick_time_sigma**2 / 2
-
-    def on_wait(reason: WaitReason, ms: int) -> None:
-        if reason in BLOCKED_REASONS:
-            kpi.add_blocked(ms)
-
+    world = World(env, layout, assumptions, streams, writer, kpi, policy, tasks)
     movers = {
         p.id: Mover(
             env,
             layout,
-            lanes,
+            world.lanes,
             Track(writer, p.id),
             speed_mps=assumptions.picker_speed_mps,
             start_node=START_NODE,
-            on_wait=on_wait,
+            on_wait=world.on_wait,
         )
         for p in people
     }
 
-    def wake() -> None:
-        """Ask everyone waiting for work again: at export ticks, when someone becomes free,
-        and after every assignment. A batch policy such as Hungarian can save a task for a
-        person who is already waiting, and that person must hear about it at once.
-        Waiting people are asked in the order they became free, so the longest idle asks first."""
-        for pid in sorted(waiters, key=lambda p: (free_since[p], p)):
-            waiters.pop(pid).succeed()
-
-    def arrivals() -> SimGen:
-        for task in tasks:
-            yield env.timeout(max(0.0, task.created_s - env.now))
-            writer.emit(
-                TaskCreatedEvent(
-                    t=to_ms(task.created_s), task=task.id, cls="pick", lines=len(task.lines)
-                )
-            )
-            kpi.task_waiting(task.created_s, "pick", +1)
-
-    def exports() -> SimGen:
-        due: dict[float, list[PickTask]] = defaultdict(list)
-        for task in tasks:
-            due[visible_at_s(task.created_s, interval_s)].append(task)
-        tick = 0
-        while tick < shift_s:
-            yield env.timeout(tick - env.now)
-            for task in due.get(tick, []):
-                views[task.id] = TaskView(
-                    id=task.id,
-                    cls=task.cls,
-                    created_ms=to_ms(task.created_s),
-                    visible_ms=to_ms(tick),
-                    first_aisle=aisle_order[task.id][0],
-                    aisles=aisle_order[task.id],
-                    lines=len(task.lines),
-                )
-                waiting_now[0] = None
-                writer.emit(TaskVisibleEvent(t=to_ms(tick), task=task.id))
-            wake()
-            tick += interval_s
-
-    def observed_state() -> ObservedState:
-        if waiting_now[0] is None:  # rebuilt only after a task becomes visible or is assigned
-            waiting_now[0] = tuple(
-                sorted(
-                    (views[tid] for tid in views if tid not in assigned),
-                    key=lambda tv: (tv.created_ms, tv.id),
-                )
-            )
-        free = tuple(free_people[pid] for pid in sorted(free_people))
-        return ObservedState(
-            now_ms=to_ms(env.now), waiting=waiting_now[0], free=free, occupancy=dict(occupancy)
-        )
-
-    def check(aisle_id: str, delta: int) -> None:
-        """A check-in (+1) or check-out (-1) scan. Every scan arrives in this model, so the
-        observed occupancy is the true one. Logs the aisle's gate if the policy's view of it
-        changed, and wakes anyone held at a gate."""
-        occupancy[aisle_id] += delta
-        state = policy.gate(observed_state(), aisle_id)
-        if state is not None and state != gate_state.get(aisle_id, "open"):
-            gate_state[aisle_id] = state
-            writer.emit(GateEvent(t=to_ms(env.now), aisle=aisle_id, state=state))
-        fired, occupancy_changed[0] = occupancy_changed[0], env.event()
-        fired.succeed()
-
-    def do_pick_task(person: PersonSpec, mover: Mover, task: PickTask) -> SimGen:
-        licences = frozenset(person.licences)
-
-        def view() -> PersonView:
-            return PersonView(id=person.id, licences=licences, role=person.role, node=mover.node)
-
-        remaining = list(aisle_order[task.id])
-        while remaining:
-            route = policy.next_aisle(observed_state(), view(), tuple(remaining))
-            if route.aisle not in remaining:
-                raise ValueError(
-                    f"policy {policy.name} routed {person.id} to {route.aisle}, "
-                    f"which is not on its list {tuple(remaining)}"
-                )
-            aisle = layout.aisle(route.aisle)
-            yield from mover.walk_open(aisle.entry)
-            arrived_ms = to_ms(env.now)
-            while hold_ms := policy.admit(
-                observed_state(), view(), aisle.id, to_ms(env.now) - arrived_ms
-            ):
-                mover.start_wait("gate")
-                yield env.any_of([occupancy_changed[0], env.timeout(hold_ms / 1000)])
-            mover.end_wait()
-            lines = stops_by_aisle[task.id][aisle.id]
-            per_slot: dict[str, list[tuple[PickLine, float]]] = defaultdict(list)
-            for ln in lines:
-                dur = round(float(streams.task_times.lognormal(mu, assumptions.pick_time_sigma)), 3)
-                per_slot[ln.slot].append((ln, dur))
-            stops = {slot: round(sum(d for _, d in items), 3) for slot, items in per_slot.items()}
-
-            def on_stop(slot: str, t0: float, _t1: float, slot_lines=per_slot) -> None:
-                cursor = t0
-                for ln, dur in slot_lines[slot]:
-                    writer.emit(
-                        PickEvent(
-                            t=to_ms(cursor),
-                            t1=to_ms(cursor + dur),
-                            agent=person.id,
-                            task=task.id,
-                            sku=ln.sku,
-                            node=slot,
-                        )
-                    )
-                    cursor += dur
-
-            yield from mover.traverse(
-                aisle,
-                stops,
-                on_stop,
-                on_enter=lambda a=aisle.id: check(a, +1),
-                on_exit=lambda a=aisle.id: check(a, -1),
-            )
-            remaining.remove(aisle.id)
-        yield from mover.walk_open(START_NODE)
-
-    def worker(person: PersonSpec) -> SimGen:
-        mover = movers[person.id]
-        kpi.set_free(env.now, person.id, True)
-        licences = frozenset(person.licences)
-        just_freed = True
-        while True:
-            view = PersonView(id=person.id, licences=licences, role=person.role, node=mover.node)
-            free_people[person.id] = view
-            if just_freed:
-                just_freed = False
-                free_since[person.id] = env.now
-                wake()
-            choice = policy.choose(observed_state(), view)
-            if choice is None:
-                open_assignment[person.id] = env.now
-                waiters[person.id] = env.event()
-                yield waiters[person.id]
-                mover.track.wait(mover.node, "assignment", open_assignment.pop(person.id), env.now)
-                continue
-            if choice.task_id not in views or choice.task_id in assigned:
-                raise ValueError(
-                    f"policy {policy.name} chose {choice.task_id}, which is not waiting"
-                )
-            task = by_id[choice.task_id]
-            assigned.add(task.id)
-            waiting_now[0] = None
-            del free_people[person.id]
-            kpi.task_waiting(env.now, task.cls, -1)
-            kpi.set_free(env.now, person.id, False)
-            now_ms = to_ms(env.now)
-            writer.emit(
-                AssignEvent(
-                    t=now_ms,
-                    task=task.id,
-                    agent=person.id,
-                    policy=policy.name,
-                    reason=choice.reason,
-                    scores=dict(choice.scores),
-                )
-            )
-            writer.emit(TaskStartEvent(t=now_ms, task=task.id, agent=person.id))
-            wake()
-            yield from do_pick_task(person, mover, task)
-            writer.emit(TaskDoneEvent(t=to_ms(env.now), task=task.id, agent=person.id))
-            kpi.task_done()
-            kpi.set_free(env.now, person.id, True)
-            just_freed = True
-
-    def kpi_ticks() -> SimGen:
-        while True:
-            yield env.timeout(assumptions.kpi_tick_s)
-            writer.emit(kpi.snapshot(env.now))
-
-    env.process(arrivals())
-    env.process(exports())
+    env.process(arrivals(world, tasks))
+    env.process(exports(world, tasks, shift_s))
     for person in people:
-        env.process(worker(person))
-    env.process(kpi_ticks())
+        env.process(worker(world, person, movers[person.id]))
+    env.process(kpi_ticks(world))
     env.run(until=shift_s)
 
     for person in people:
         mover = movers[person.id]
-        if person.id in open_assignment:
-            mover.track.wait(mover.node, "assignment", open_assignment.pop(person.id), shift_s)
+        if person.id in world.open_assignment:
+            mover.track.wait(
+                mover.node, "assignment", world.open_assignment.pop(person.id), shift_s
+            )
         mover.close(shift_s)
 
     created = sum(1 for t in tasks if t.created_s < shift_s)

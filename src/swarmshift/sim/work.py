@@ -67,3 +67,14 @@ def s_shape_order(lines: list[PickLine] | tuple[PickLine, ...], layout: Layout) 
         for pos, slot in enumerate(aisle.slots):
             rank[slot] = (aisle.index, pos)
     return sorted(lines, key=lambda ln: (rank[ln.slot], ln.sku))
+
+
+def group_by_aisle(lines: list[PickLine]) -> list[tuple[str, list[PickLine]]]:
+    """Consecutive lines in the same aisle, as (aisle, lines) in visiting order."""
+    groups: list[tuple[str, list[PickLine]]] = []
+    for ln in lines:
+        if groups and groups[-1][0] == ln.aisle:
+            groups[-1][1].append(ln)
+        else:
+            groups.append((ln.aisle, [ln]))
+    return groups
