@@ -100,3 +100,17 @@ test("currentRun starts the form from the run on screen", () => {
   const old = { run: header.run, params: { orders_pct: 100, policy: null } } as unknown as RunHeader;
   expect(currentRun(old)).toMatchObject({ orders_pct: 100, absent_pct: null, scans_missing_pct: null });
 });
+
+test("requestRun leaves out the shares it keeps from the scenario", async () => {
+  // An API from before 1.4.0 refuses fields it doesn't know, null or not.
+  const { calls, fetchFn } = scripted([() => job("queued", {})]);
+  const req = { scenario: "tiny", policy: "fifo", seed: 7, orders_pct: 100, absent_pct: null, scans_missing_pct: 20 };
+  await requestRun("https://api.test", req, fetchFn);
+  expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({
+    scenario: "tiny",
+    policy: "fifo",
+    seed: 7,
+    orders_pct: 100,
+    scans_missing_pct: 20,
+  });
+});

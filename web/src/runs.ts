@@ -70,10 +70,13 @@ async function reasonOf(response: Response): Promise<string> {
 }
 
 export async function requestRun(apiBase: string, req: RunRequest, fetchFn: FetchFn = fetch): Promise<Job> {
+  // A share kept from the scenario is left out, not sent as null: an API from before 1.4.0
+  // refuses fields it doesn't know.
+  const body = Object.fromEntries(Object.entries(req).filter(([, v]) => v != null));
   const response = await fetchFn(`${apiBase}/api/runs`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(req),
+    body: JSON.stringify(body),
   });
   if (!response.ok) throw new Error(await reasonOf(response));
   return (await response.json()) as Job;
