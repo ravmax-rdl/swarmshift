@@ -85,3 +85,9 @@ def test_run_takes_policy_params(tmp_path, capsys):
     assert "kstar" in capsys.readouterr().err
     assert main([*args, "--param", "k_star"]) == 2
     assert "NAME=VALUE" in capsys.readouterr().err
+
+
+def test_run_refuses_a_non_finite_param(tmp_path, capsys):
+    args = ["run", "--scenario", TINY, "--policy", "swarmshift", "-o", str(tmp_path / "x.gz")]
+    assert main([*args, "--param", "t_hold_s=inf"]) == 2
+    assert "t_hold_s" in capsys.readouterr().err

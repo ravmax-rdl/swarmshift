@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class SwarmshiftParams(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
     a: float = Field(1.0, ge=0)  # stimulus per waiting task
     b: float = Field(0.5, ge=0)  # stimulus per minute of the oldest task's age

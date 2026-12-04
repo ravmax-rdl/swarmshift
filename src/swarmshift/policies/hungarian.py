@@ -20,7 +20,7 @@ INFEASIBLE = 1e9
 
 
 class HungarianParams(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
     w_late_s_per_min: float = Field(60.0, ge=0)  # untuned default: seconds per minute late
 
