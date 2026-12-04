@@ -123,3 +123,18 @@ def test_peak_with_faults_runs_under_twenty_seconds(tmp_path):
     start = time.perf_counter()
     run(RunSpec(scenario=path, policy="hungarian"))  # the slowest policy
     assert time.perf_counter() - start < 20
+
+
+def test_large_runs_an_hour(tmp_path):
+    raw = {"name": "large-hour", "extends": str(Path("data/scenarios/large.yaml").resolve())}
+    raw["shift"] = {"start": "06:00", "length_s": 3600}
+    raw["breaks"] = None  # every break falls after the hour
+    raw["inbound"] = {"first": "06:30", "last": "06:30"}
+    raw["outbound"] = {"departures": [{"depart": "06:50", "orders_until": "06:40"}]}
+    p = tmp_path / "large-hour.yaml"
+    p.write_text(yaml.safe_dump(raw))
+    log = run(RunSpec(scenario=p, policy="swarmshift")).log
+    nodes = {n.id for n in log.header.layout.nodes}
+    assert len(log.header.layout.aisles) == 40
+    assert sum(1 for e in log.events if e.type == "task_done") > 50
+    assert all(e.path[-1] in nodes for e in log.events if e.type == "move")

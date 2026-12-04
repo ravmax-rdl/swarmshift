@@ -94,3 +94,10 @@ def test_log_layout_lists_overflow_slots():
 
     assert _log_layout(load_layout(TINY)).overflow is None
     assert _log_layout(load_layout(TINY_DOCKS)).overflow == ["A01.s02", "A02.s02"]
+
+
+def test_large_layout_has_8000_faces():
+    lay = load_layout(Path("data/layouts/large-40-aisle.yaml"))
+    assert len(lay.aisles) == 40 and len(lay.aisles[0].slots) == 25
+    assert len(lay.faces) == 8000 and len(lay.docks) == 6
+    assert len(lay.reserve) == 80 and len(lay.overflow) == 160
