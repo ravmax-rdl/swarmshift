@@ -75,15 +75,26 @@ class Storage:
     # --- pallets ---------------------------------------------------------------------------
 
     def put(self, location: str, sku: str) -> None:
+        self.claim(location)
+        self.store(location, sku)
+
+    def claim(self, location: str) -> None:
+        """Take a free position for a pallet on its way, so nobody else is sent there."""
         if location in self._overflow:
             if self._overflow[location] is not None:
                 raise ValueError(f"overflow slot {location} is taken")
-            self._overflow[location] = sku
+            self._overflow[location] = ""
             return
         if self._free.get(location, 0) <= 0:
             raise ValueError(f"reserve location {location} has no free position")
         self._free[location] -= 1
-        self._pallets[location].append(sku)
+
+    def store(self, location: str, sku: str) -> None:
+        """The pallet has arrived at a position claimed for it."""
+        if location in self._overflow:
+            self._overflow[location] = sku
+        else:
+            self._pallets[location].append(sku)
 
     def home(self, sku: str) -> str:
         """The reserve location that stands for a SKU's stock at shift start."""

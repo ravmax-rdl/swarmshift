@@ -76,6 +76,10 @@ class Policy(Protocol):
         """The aisle's gate as this policy sees it, or None if the policy has no gates."""
         ...
 
+    def place_overflow(self, state: ObservedState, sku: str, origin: str) -> str | None:
+        """An overflow slot for a pallet when bulk reserve is full, or None."""
+        ...
+
 
 class PolicyBase:
     """No aisle control: head for the next aisle on the list, always go in, no gates."""
@@ -103,6 +107,18 @@ class PolicyBase:
 
     def gate(self, state: ObservedState, aisle: str) -> GateState | None:
         return None
+
+    def place_overflow(self, state: ObservedState, sku: str, origin: str) -> str | None:
+        """Where a pallet goes when bulk reserve is full: the nearest free overflow slot to
+        its staging lane, by travel to the slot's aisle entry. Ties go to the lower slot id;
+        None when overflow is full too."""
+        est = self.ctx.estimator
+        if not state.free_overflow:
+            return None
+        return min(
+            state.free_overflow,
+            key=lambda slot: (est.travel_s(origin, est.entry(slot.split(".")[0])), slot),
+        )
 
 
 def _registry() -> dict[str, type[PolicyBase]]:

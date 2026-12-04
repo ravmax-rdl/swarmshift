@@ -31,8 +31,10 @@ from swarmshift.sim.vehicles import VehiclePool
 from swarmshift.sim.work import (
     PickLine,
     PickTask,
+    PutawayTask,
     ReplenishTask,
     Task,
+    UnloadTask,
     group_by_aisle,
     s_shape_order,
 )
@@ -67,6 +69,7 @@ class World:
         self.tasks: dict[str, Task] = {t.id: t for t in tasks}
         self._new: list[Task] = []  # created during the run, not yet visible
         self._ids: dict[str, int] = {}
+        self.cancelled = 0  # tasks that could not be done, each logged with its reason
         self.stops_by_aisle: dict[str, dict[str, list[PickLine]]] = {
             t.id: dict(group_by_aisle(s_shape_order(t.lines, layout))) for t in tasks
         }
@@ -129,6 +132,10 @@ class World:
                 start=task.source,
                 end=face_exit,
             )
+        if isinstance(task, UnloadTask):
+            return TaskView(**common, first_aisle="", start=task.dock, end=task.staging)
+        if isinstance(task, PutawayTask):
+            return TaskView(**common, first_aisle="", start=task.staging)
         raise TypeError(f"no view for {type(task).__name__}")
 
     def due_new(self, tick_s: float) -> list[Task]:

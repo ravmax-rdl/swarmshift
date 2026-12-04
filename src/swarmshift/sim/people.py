@@ -8,7 +8,12 @@ when it doesn't, or when there is nothing to do (spec §5.3).
 
 from __future__ import annotations
 
-from swarmshift.log.models import AssignEvent, TaskDoneEvent, TaskStartEvent
+from swarmshift.log.models import (
+    AssignEvent,
+    TaskCancelledEvent,
+    TaskDoneEvent,
+    TaskStartEvent,
+)
 from swarmshift.log.writer import to_ms
 from swarmshift.observe.state import TASK_VEHICLE, PersonView
 from swarmshift.sim.jobs import run_task
@@ -79,9 +84,13 @@ def worker(world: World, person: PersonSpec, foot: Mover) -> SimGen:
             riding = None
         if need is not None and riding is None:
             riding = yield from collect(world, person, foot, need, reserved)
-        yield from run_task(world, person, riding.mover if riding else foot, task)
-        writer.emit(TaskDoneEvent(t=to_ms(env.now), task=task.id, agent=person.id))
-        kpi.task_done()
+        gave_up = yield from run_task(world, person, riding.mover if riding else foot, task)
+        if gave_up is None:
+            writer.emit(TaskDoneEvent(t=to_ms(env.now), task=task.id, agent=person.id))
+            kpi.task_done()
+        else:
+            writer.emit(TaskCancelledEvent(t=to_ms(env.now), task=task.id, reason=gave_up))
+            world.cancelled += 1
         kpi.set_free(env.now, person.id, True)
         just_freed = True
 

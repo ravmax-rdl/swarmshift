@@ -40,7 +40,32 @@ class ReplenishTask:
     source: str
 
 
-Task = PickTask | ReplenishTask
+@dataclass(frozen=True)
+class UnloadTask:
+    """Take one inbound pallet off a truck at a dock and set it down in its staging lane."""
+
+    cls: ClassVar[str] = "unload"
+    id: str
+    created_s: float
+    dock: str
+    staging: str
+    pallet: str
+    sku: str
+
+
+@dataclass(frozen=True)
+class PutawayTask:
+    """Move one inbound pallet from staging to bulk reserve, or to overflow when it is full."""
+
+    cls: ClassVar[str] = "putaway"
+    id: str
+    created_s: float
+    staging: str
+    pallet: str
+    sku: str
+
+
+Task = PickTask | ReplenishTask | UnloadTask | PutawayTask
 
 
 def generate_pick_tasks(

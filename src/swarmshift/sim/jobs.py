@@ -9,18 +9,31 @@ from swarmshift.log.writer import to_ms
 from swarmshift.observe.state import PersonView
 from swarmshift.sim.motion import Mover, SimGen
 from swarmshift.sim.scenario import PersonSpec
-from swarmshift.sim.work import PickLine, PickTask, ReplenishTask, Task
+from swarmshift.sim.work import (
+    PickLine,
+    PickTask,
+    PutawayTask,
+    ReplenishTask,
+    Task,
+    UnloadTask,
+)
 from swarmshift.sim.world import START_NODE, World
 
 
 def run_task(world: World, person: PersonSpec, mover: Mover, task: Task) -> SimGen:
-    """Do a task with the mover the person is using: on foot, or the vehicle they ride."""
+    """Do a task with the mover the person is using: on foot, or the vehicle they ride.
+    Returns None when it is done, or the reason it had to be given up."""
     if isinstance(task, PickTask):
         yield from do_pick_task(world, person, mover, task)
     elif isinstance(task, ReplenishTask):
         yield from do_replenish(world, mover, task)
+    elif isinstance(task, UnloadTask):
+        yield from do_unload(world, mover, task)
+    elif isinstance(task, PutawayTask):
+        return (yield from do_putaway(world, mover, task))
     else:
         raise TypeError(f"no job for {type(task).__name__}")
+    return None
 
 
 def handle(world: World, mover: Mover, task: Task, action: str) -> SimGen:
@@ -78,6 +91,49 @@ def do_replenish(world: World, mover: Mover, task: ReplenishTask) -> SimGen:
     world.storage.take(task.source, task.sku)
     stock = world.stock
     yield from lane_handle(world, mover, task, task.slot, "lower", lambda: stock.refill(task.sku))
+
+
+def do_unload(world: World, mover: Mover, task: UnloadTask) -> SimGen:
+    """Take the pallet off the truck, set it down in staging, and raise its putaway."""
+    yield from mover.walk_open(task.dock)
+    yield from handle(world, mover, task, "unload")
+    yield from mover.walk_open(task.staging)
+    putaway = PutawayTask(
+        id=world.next_id("PA"),
+        created_s=world.env.now,
+        staging=task.staging,
+        pallet=task.pallet,
+        sku=task.sku,
+    )
+    world.add_task(putaway, node=task.staging, sku=task.sku)
+
+
+def do_putaway(world: World, mover: Mover, task: PutawayTask) -> SimGen:
+    """Lift the pallet at staging and put it in bulk reserve while reserve has a free
+    position (every policy), otherwise where the policy places overflow. With no space
+    anywhere the pallet stays in staging and the task is given up."""
+    storage = world.storage
+    assert storage is not None
+    yield from mover.walk_open(task.staging)
+    if storage.free_reserve() > 0:
+        dest = storage.nearest_free_reserve(task.staging)
+    else:
+        dest = world.policy.place_overflow(world.observed_state(), task.sku, task.staging)
+        if dest is None:
+            return "no free space"
+        if dest not in storage.free_overflow():
+            raise ValueError(f"policy {world.policy.name} placed overflow at {dest}, not free")
+    storage.claim(dest)
+    yield from handle(world, mover, task, "lift")
+    if dest in world.layout.overflow:
+        yield from lane_handle(
+            world, mover, task, dest, "lower", lambda: storage.store(dest, task.sku)
+        )
+    else:
+        yield from mover.walk_open(dest)
+        yield from handle(world, mover, task, "lower")
+        storage.store(dest, task.sku)
+    return None
 
 
 def do_pick_task(world: World, person: PersonSpec, mover: Mover, task: PickTask) -> SimGen:

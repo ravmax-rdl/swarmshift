@@ -34,7 +34,7 @@ from swarmshift.log.track import Track
 from swarmshift.log.writer import LogWriter
 from swarmshift.policies.base import PolicyContext, get_policy, policy_params
 from swarmshift.policies.estimate import Estimator
-from swarmshift.sim.flows import arrivals, exports, kpi_ticks
+from swarmshift.sim.flows import arrivals, exports, inbound, kpi_ticks
 from swarmshift.sim.motion import Mover
 from swarmshift.sim.people import worker
 from swarmshift.sim.rng import MAX_ORDERS_PCT, MAX_SEED, MIN_ORDERS_PCT, MIN_SEED, Streams
@@ -201,6 +201,8 @@ def run(spec: RunSpec) -> RunResult:
     }
 
     env.process(arrivals(world, tasks))
+    if scenario.inbound is not None:
+        env.process(inbound(world, scenario))
     env.process(exports(world, tasks, shift_s))
     for person in people:
         env.process(worker(world, person, movers[person.id]))
@@ -220,5 +222,6 @@ def run(spec: RunSpec) -> RunResult:
 
     created = sum(1 for t in world.tasks.values() if t.created_s < shift_s)
     summary = kpi.summary(shift_s, tasks_created=created, tasks_unfinished=0)
-    summary = summary.model_copy(update={"tasks_unfinished": created - summary.tasks_done})
+    unfinished = created - summary.tasks_done - world.cancelled
+    summary = summary.model_copy(update={"tasks_unfinished": unfinished})
     return RunResult(log=writer.finish(summary))
