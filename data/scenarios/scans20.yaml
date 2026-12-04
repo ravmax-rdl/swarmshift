@@ -1,0 +1,4 @@
+# Peak, with 20% of scans missing (spec §5.3, scenario table).
+name: scans20
+extends: peak.yaml
+scans_missing: 0.2

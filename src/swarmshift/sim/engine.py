@@ -55,7 +55,7 @@ from swarmshift.sim.rng import (
     MIN_SEED,
     Streams,
 )
-from swarmshift.sim.scenario import Override, load_scenario
+from swarmshift.sim.scenario import Override, load_scenario, scenario_sources
 from swarmshift.sim.scenario import fleet as fleet_of
 from swarmshift.sim.stock import Stock, Storage
 from swarmshift.sim.vehicles import Vehicle, VehiclePool
@@ -114,6 +114,8 @@ def params_hash(spec: RunSpec) -> str:
     digest = hashlib.sha256(json.dumps(key).encode())
     for path in (spec.scenario, scenario.layout, scenario.assumptions):
         digest.update(b"\0" + Path(path).read_bytes())
+    for path in scenario_sources(spec.scenario):  # none for a scenario that stands alone
+        digest.update(b"\0" + path.read_bytes())
     return digest.hexdigest()[:16]
 
 

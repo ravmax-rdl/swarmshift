@@ -1,0 +1,6 @@
+# Peak, with one reach truck out from 09:30 to 11:30, reported after 2 minutes
+# (spec §5.3, scenario table; the report delay is breakdown_report_s).
+name: breakdown
+extends: peak.yaml
+breakdowns:
+  - {vehicle: RT3, from: "09:30", until: "11:30"}

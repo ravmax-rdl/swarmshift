@@ -236,3 +236,75 @@ def test_breakdowns_of_one_vehicle_may_not_overlap(tmp_path):
         load_scenario(write(tmp_path, breakdowns=down))
     back_to_back = [down[0], {"vehicle": "RT1", "from": "06:40", "until": "06:50"}]
     assert len(load_scenario(write(tmp_path, breakdowns=back_to_back)).breakdowns) == 2
+
+
+PEAK = Path("data/scenarios/peak.yaml").resolve()
+
+
+def child(tmp_path, name="c", **fields):
+    p = tmp_path / f"{name}.yaml"
+    p.write_text(yaml.safe_dump({"name": name, **fields}))
+    return p
+
+
+def test_a_scenario_extends_its_base(tmp_path):
+    s = load_scenario(child(tmp_path, extends=str(PEAK), absent=0.15))
+    assert s.name == "c" and s.absent == 0.15
+    assert s.people == load_scenario(PEAK).people
+    assert s.layout == load_scenario(PEAK).layout
+
+
+def test_mappings_merge_and_lists_replace(tmp_path):
+    down = [{"vehicle": "RT1", "from": "07:00", "until": "07:30"}]
+    s = load_scenario(child(tmp_path, extends=str(PEAK), orders={"lines_per_hour": 10}))
+    base = load_scenario(PEAK)
+    assert s.orders.lines_per_hour == 10
+    assert s.orders.lines_per_order == base.orders.lines_per_order
+    base_file = child(tmp_path, "b", extends=str(PEAK), breakdowns=down)
+    s2 = load_scenario(
+        child(tmp_path, "c2", extends="b.yaml", breakdowns=[down[0] | {"vehicle": "RT2"}])
+    )
+    assert [b.vehicle for b in s2.breakdowns] == ["RT2"] and base_file.exists()
+
+
+def test_paths_resolve_against_each_file(tmp_path):
+    other = tmp_path / "elsewhere"
+    other.mkdir()
+    s = load_scenario(child(other, extends=str(PEAK), absent=0.1))
+    assert s.layout == Path("data/layouts/scenario-warehouse.yaml").resolve()
+    assert s.assumptions == Path("data/assumptions.yaml").resolve()
+
+
+def test_a_missing_base_is_named(tmp_path):
+    with pytest.raises(ValueError, match="c.yaml extends nowhere.yaml, which does not exist"):
+        load_scenario(child(tmp_path, extends="nowhere.yaml"))
+
+
+def test_a_cycle_is_named(tmp_path):
+    child(tmp_path, "a", extends="b.yaml")
+    child(tmp_path, "b", extends="a.yaml")
+    with pytest.raises(ValueError, match="a.yaml -> b.yaml -> a.yaml"):
+        load_scenario(tmp_path / "a.yaml")
+
+
+def test_a_child_must_name_itself(tmp_path):
+    p = tmp_path / "c.yaml"
+    p.write_text(yaml.safe_dump({"extends": str(PEAK), "absent": 0.1}))
+    with pytest.raises(ValueError, match="c.yaml extends peak.yaml and must give its own name"):
+        load_scenario(p)
+
+
+def test_a_child_that_drops_a_worker_its_base_overrides_name_is_refused(tmp_path):
+    override = [{"t": "07:00", "type": "reassign", "task": "T0001", "worker": "W34"}]
+    child(tmp_path, "b", extends=str(PEAK), overrides=override)
+    people = [p.model_dump() for p in load_scenario(PEAK).people if p.id != "W34"]
+    with pytest.raises(ValueError, match="overrides: worker W34 is not one of the people"):
+        load_scenario(child(tmp_path, extends="b.yaml", people=people))
+
+
+def test_scenario_sources_lists_the_bases(tmp_path):
+    from swarmshift.sim.scenario import scenario_sources
+
+    child(tmp_path, "b", extends=str(PEAK))
+    assert scenario_sources(child(tmp_path, extends="b.yaml")) == [tmp_path / "b.yaml", PEAK]
+    assert scenario_sources(TINY) == []
