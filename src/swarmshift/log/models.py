@@ -58,7 +58,7 @@ class AgentInfo(_Model):
     # "picker" means any person; vehicles ("reach_truck", "forklift") were added in 1.3.0.
     kind: Literal["picker", "reach_truck", "forklift"]
     licences: list[str]
-    group: Literal["permanent", "temporary"]
+    group: Literal["permanent", "temporary"] | None  # null for vehicles (1.3.0)
     start_node: str
 
 

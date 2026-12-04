@@ -4,11 +4,18 @@
       "additionalProperties": false,
       "properties": {
         "group": {
-          "enum": [
-            "permanent",
-            "temporary"
-          ],
-          "type": "string"
+          "anyOf": [
+            {
+              "enum": [
+                "permanent",
+                "temporary"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "id": {
           "type": "string"

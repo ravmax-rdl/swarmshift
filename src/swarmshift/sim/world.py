@@ -20,6 +20,7 @@ from swarmshift.observe.state import ObservedState, PersonView, TaskView
 from swarmshift.policies.base import Policy
 from swarmshift.sim.motion import Lanes
 from swarmshift.sim.rng import Streams
+from swarmshift.sim.vehicles import VehiclePool
 from swarmshift.sim.work import PickLine, PickTask, group_by_aisle, s_shape_order
 
 START_NODE = "depot"
@@ -69,6 +70,7 @@ class World:
         self.free_since: dict[str, float] = {}
         self.free_people: dict[str, PersonView] = {}
         self.open_assignment: dict[str, float] = {}
+        self.pool: VehiclePool | None = None  # set when the scenario has vehicles
 
     # --- time and KPIs -------------------------------------------------------------------
 

@@ -182,7 +182,7 @@ export interface RunHeader {
   shift_start: string;
 }
 export interface AgentInfo {
-  group: "permanent" | "temporary";
+  group: ("permanent" | "temporary") | null;
   id: string;
   kind: "picker" | "reach_truck" | "forklift";
   licences: string[];

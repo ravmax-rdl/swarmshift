@@ -38,7 +38,8 @@ from swarmshift.sim.flows import arrivals, exports, kpi_ticks
 from swarmshift.sim.motion import Mover
 from swarmshift.sim.people import worker
 from swarmshift.sim.rng import MAX_ORDERS_PCT, MAX_SEED, MIN_ORDERS_PCT, MIN_SEED, Streams
-from swarmshift.sim.scenario import load_scenario
+from swarmshift.sim.scenario import VehiclesSpec, load_scenario
+from swarmshift.sim.vehicles import Vehicle, VehiclePool
 from swarmshift.sim.work import generate_pick_tasks
 from swarmshift.sim.world import START_NODE, World
 
@@ -88,6 +89,46 @@ def params_hash(spec: RunSpec) -> str:
     return digest.hexdigest()[:16]
 
 
+def _fleet(vehicles: VehiclesSpec | None) -> list[tuple[str, str]]:
+    """(id, kind) of every vehicle, sorted by id: FL1… forklifts and RT1… reach trucks."""
+    if vehicles is None:
+        return []
+    fleet = [(f"RT{i + 1}", "reach_truck") for i in range(vehicles.reach_truck)]
+    fleet += [(f"FL{i + 1}", "forklift") for i in range(vehicles.forklift)]
+    return sorted(fleet)
+
+
+def _vehicle_pool(world: World, fleet: list[tuple[str, str]]) -> VehiclePool:
+    a, layout = world.assumptions, world.layout
+    if layout.parking is None:
+        raise ValueError(f"vehicles need a parking area, and layout {layout.name} has no docks")
+    vehicles = []
+    for vid, kind in fleet:
+        if kind == "reach_truck":
+            speed, aisle_speed, length = a.reach_speed_open_mps, a.reach_speed_aisle_mps, 2
+        else:
+            speed, aisle_speed, length = a.forklift_speed_mps, a.forklift_speed_mps, 1
+        mover = Mover(
+            world.env,
+            layout,
+            world.lanes,
+            Track(world.writer, vid),
+            speed_mps=speed,
+            start_node=layout.parking,
+            on_wait=world.on_wait,
+            aisle_speed_mps=aisle_speed,
+            length_slots=length,
+            kind=kind,
+        )
+        vehicles.append(Vehicle(vid, kind, mover))
+        world.kpi.set_vehicle_free(0, vid, True)
+
+    def changed(vid: str, free: bool) -> None:
+        world.kpi.set_vehicle_free(world.env.now, vid, free)
+
+    return VehiclePool(world.env, world.writer, vehicles, layout.parking, on_change=changed)
+
+
 def run(spec: RunSpec) -> RunResult:
     scenario = load_scenario(spec.scenario)
     layout = load_layout(scenario.layout)
@@ -100,6 +141,7 @@ def run(spec: RunSpec) -> RunResult:
     tasks = generate_pick_tasks(scenario, layout, streams, orders_pct=spec.orders_pct)
     shift_s = scenario.shift.length_s
     people = sorted(scenario.people, key=lambda p: p.id)
+    fleet = _fleet(scenario.vehicles)
 
     writer = LogWriter(
         RunHeader(
@@ -119,13 +161,19 @@ def run(spec: RunSpec) -> RunResult:
                     start_node=START_NODE,
                 )
                 for p in people
+            ]
+            + [
+                AgentInfo(id=vid, kind=kind, licences=[], group=None, start_node=layout.parking)
+                for vid, kind in fleet
             ],
             params=RunParams(orders_pct=spec.orders_pct, policy=policy.params),
         )
     )
     env = simpy.Environment()
-    kpi = KpiCounters({p.id: frozenset(p.licences) for p in people})
+    kpi = KpiCounters({p.id: frozenset(p.licences) for p in people}, vehicles=dict(fleet))
     world = World(env, layout, assumptions, streams, writer, kpi, policy, tasks)
+    if fleet:
+        world.pool = _vehicle_pool(world, fleet)
     movers = {
         p.id: Mover(
             env,
@@ -146,6 +194,9 @@ def run(spec: RunSpec) -> RunResult:
     env.process(kpi_ticks(world))
     env.run(until=shift_s)
 
+    if world.pool is not None:
+        for vehicle in world.pool.vehicles:
+            vehicle.mover.close(shift_s)
     for person in people:
         mover = movers[person.id]
         if person.id in world.open_assignment:
