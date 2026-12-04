@@ -17,6 +17,7 @@ import numpy as np
 from swarmshift.log.models import AssignEvent, TaskDoneEvent, TaskStartEvent
 from swarmshift.log.writer import to_ms
 from swarmshift.observe.state import TASK_VEHICLE, PersonView
+from swarmshift.policies.base import Choice
 from swarmshift.sim.jobs import run_task
 from swarmshift.sim.motion import Mover, SimGen
 from swarmshift.sim.scenario import BreaksSpec, PersonSpec
@@ -46,6 +47,11 @@ def worker(world: World, person: PersonSpec, foot: Mover) -> SimGen:
         if riding is not None and riding.failing:  # broken down: park it, report it
             yield from park(world, foot, riding)
             riding = None
+        target = world.sent.pop(person.id, None)  # a supervisor sent their vehicle somewhere
+        if target is not None and riding is not None:
+            kpi.set_free(env.now, person.id, False)
+            yield from riding.mover.walk_open(target)
+            kpi.set_free(env.now, person.id, True)
         if break_due is not None and env.now >= break_due:
             yield from take_break(world, person, foot, riding)
             riding, break_due, just_freed = None, None, True
@@ -63,7 +69,12 @@ def worker(world: World, person: PersonSpec, foot: Mover) -> SimGen:
             just_freed = False
             world.free_since[person.id] = env.now
             world.wake()
-        choice = policy.choose(world.observed_state(), view)
+        held = world.held.get(person.id)
+        if held:  # a supervisor's reassignment comes before the policy
+            choice: Choice | None = Choice(task_id=held.pop(0), reason="Supervisor override")
+            chosen_by = "override"
+        else:
+            choice, chosen_by = policy.choose(world.observed_state(), view), policy.name
         if choice is None:
             if riding is not None:  # nothing to do: park, so someone else can use it
                 yield from park(world, foot, riding)
@@ -79,7 +90,10 @@ def worker(world: World, person: PersonSpec, foot: Mover) -> SimGen:
                     del world.waiters[person.id]
             foot.track.wait(foot.node, "assignment", world.open_assignment.pop(person.id), env.now)
             continue
-        if choice.task_id not in world.views or choice.task_id in world.assigned:
+        overridden = chosen_by == "override"
+        if not overridden and (
+            choice.task_id not in world.views or choice.task_id in world.assigned
+        ):
             raise ValueError(f"policy {policy.name} chose {choice.task_id}, which is not waiting")
         task = world.tasks[choice.task_id]
         need = TASK_VEHICLE.get(task.cls)
@@ -87,9 +101,11 @@ def worker(world: World, person: PersonSpec, foot: Mover) -> SimGen:
         if need is not None and (riding is None or riding.kind != need):
             assert world.pool is not None, f"{task.id} needs a {need}, and there are none"
             reserved = world.pool.reserve(need)
-        world.mark_assigned(task.id)
+        if not overridden:  # a held task already left the queue
+            world.mark_assigned(task.id)
+            kpi.task_waiting(env.now, task.cls, -1)
+        world.assignee[task.id] = person.id
         del world.free_people[person.id]
-        kpi.task_waiting(env.now, task.cls, -1)
         kpi.set_free(env.now, person.id, False)
         now_ms = to_ms(env.now)
         writer.emit(
@@ -97,7 +113,7 @@ def worker(world: World, person: PersonSpec, foot: Mover) -> SimGen:
                 t=now_ms,
                 task=task.id,
                 agent=person.id,
-                policy=policy.name,
+                policy=chosen_by,
                 reason=choice.reason,
                 scores=dict(choice.scores),
             )
@@ -112,6 +128,7 @@ def worker(world: World, person: PersonSpec, foot: Mover) -> SimGen:
         gave_up = yield from run_task(world, person, riding.mover if riding else foot, task)
         if gave_up is None:
             writer.emit(TaskDoneEvent(t=to_ms(env.now), task=task.id, agent=person.id))
+            world.done.add(task.id)
             kpi.task_done()
         else:
             world.cancel(task.id, gave_up, waiting=False)

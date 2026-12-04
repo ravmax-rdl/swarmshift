@@ -96,6 +96,11 @@ class World:
         self.absent: frozenset[str] = frozenset()  # people absent all shift
         self.break_at: dict[str, float] = {}  # when each person's break is due
         self.break_s = 0.0
+        self.licences: dict[str, frozenset[str]] = {}  # each person's licences
+        self.done: set[str] = set()  # tasks finished
+        self.assignee: dict[str, str] = {}  # task -> the person it went to
+        self.held: dict[str, list[str]] = {}  # person -> tasks a supervisor gave them, in order
+        self.sent: dict[str, str] = {}  # driver -> where a supervisor sent them
         self.trucks = {a.id: 0 for a in layout.aisles}  # trucks at the entry or inside
         self.backout = {a.id: 0 for a in layout.aisles}  # people backing out
         self.gate_state: dict[str, GateState] = {}
@@ -265,6 +270,17 @@ class World:
         self._waiting = None
         if isinstance(self.tasks[task_id], CountTask):
             self.release_count()  # the sweep keeps its window of lists waiting
+
+    def hold(self, task_id: str, worker: str) -> None:
+        """A supervisor gives a waiting task to a worker: it leaves the queue now, and the
+        worker takes it as soon as they are free."""
+        self.mark_assigned(task_id)
+        self.kpi.task_waiting(self.env.now, self.tasks[task_id].cls, -1)
+        self.assignee[task_id] = worker
+        self.held.setdefault(worker, []).append(task_id)
+        waiting = self.waiters.pop(worker, None)
+        if waiting is not None:
+            waiting.succeed()
 
     def release_count(self) -> None:
         """Release the sweep's next count list."""

@@ -15,7 +15,7 @@ from typing import Annotated, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from swarmshift.floor.layout import load_layout
+from swarmshift.floor.layout import Layout, load_layout
 
 Clock = str  # "HH:MM"
 CLOCK = r"^\d{2}:\d{2}$"
@@ -251,7 +251,7 @@ def _check_floor(spec: ScenarioSpec) -> None:
             f"reserve positions on layout '{name}'"
         )
     if spec.overrides:
-        check_overrides(spec.overrides, spec, set(load_layout(spec.layout).nodes), name)
+        check_overrides(spec.overrides, spec, load_layout(spec.layout))
     for section in (spec.inbound, spec.outbound):
         if section is None:
             continue
@@ -263,9 +263,10 @@ def _check_floor(spec: ScenarioSpec) -> None:
                 )
 
 
-def check_overrides(overrides: list, spec: ScenarioSpec, nodes: set[str], layout: str) -> None:
+def check_overrides(overrides: list, spec: ScenarioSpec, layout: Layout) -> None:
     """Overrides must fit the scenario: at most 20, inside the shift, and naming its people,
-    its vehicles and nodes of its layout. Whether one can apply is decided when it is due."""
+    its vehicles and open-floor nodes of its layout. Whether one can apply is decided when
+    it is due."""
     if len(overrides) > MAX_OVERRIDES:
         raise ValueError(f"overrides: at most {MAX_OVERRIDES} overrides, got {len(overrides)}")
     people = {p.id for p in spec.people}
@@ -277,8 +278,12 @@ def check_overrides(overrides: list, spec: ScenarioSpec, nodes: set[str], layout
         if isinstance(o, SendVehicleOverride):
             if o.vehicle not in vehicles:
                 raise ValueError(f"overrides: vehicle {o.vehicle} is not in the fleet")
-            if o.to not in nodes:
-                raise ValueError(f"overrides: node {o.to} is not on layout '{layout}'")
+            if o.to not in layout.nodes:
+                raise ValueError(f"overrides: node {o.to} is not on layout '{layout.name}'")
+            if o.to not in layout.open_nodes:
+                raise ValueError(
+                    f"overrides: node {o.to} is inside an aisle; send vehicles to the open floor"
+                )
 
 
 def load_scenario(path: Path) -> ScenarioSpec:

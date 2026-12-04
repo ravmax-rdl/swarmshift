@@ -44,11 +44,12 @@ from swarmshift.sim.flows import (
 )
 from swarmshift.sim.motion import Mover
 from swarmshift.sim.outbound import Outbound
+from swarmshift.sim.overrides import as_strings, overrides, resolve
 from swarmshift.sim.people import absent_people, break_starts, worker
 from swarmshift.sim.records import Records
 from swarmshift.sim.rng import MAX_ORDERS_PCT, MAX_SEED, MIN_ORDERS_PCT, MIN_SEED, Streams
+from swarmshift.sim.scenario import Override, check_overrides, load_scenario
 from swarmshift.sim.scenario import fleet as fleet_of
-from swarmshift.sim.scenario import load_scenario
 from swarmshift.sim.stock import Stock, Storage
 from swarmshift.sim.vehicles import Vehicle, VehiclePool
 from swarmshift.sim.work import assign_routes, draw_units, generate_pick_tasks, sweep_lists
@@ -63,6 +64,7 @@ class RunSpec(BaseModel):
     seed: int = Field(default=0, ge=MIN_SEED, le=MAX_SEED)
     orders_pct: int = Field(default=100, ge=MIN_ORDERS_PCT, le=MAX_ORDERS_PCT)
     policy_params: dict[str, float] = Field(default_factory=dict)  # overrides of the defaults
+    overrides: tuple[Override, ...] = ()  # supervisor overrides, after the scenario's own
 
 
 @dataclass(frozen=True)
@@ -94,6 +96,9 @@ def params_hash(spec: RunSpec) -> str:
     }
     if resolved is not None:  # policies without parameters keep their thin-slice hashes
         key["policy_params"] = resolved
+    scripted = resolve(scenario, spec.overrides)
+    if scripted:  # runs without overrides keep their hashes
+        key["overrides"] = [as_strings(o) for o in scripted]
     digest = hashlib.sha256(json.dumps(key).encode())
     for path in (spec.scenario, scenario.layout, scenario.assumptions):
         digest.update(b"\0" + Path(path).read_bytes())
@@ -141,6 +146,8 @@ def _vehicle_pool(world: World, fleet: list[tuple[str, str]]) -> VehiclePool:
 def run(spec: RunSpec) -> RunResult:
     scenario = load_scenario(spec.scenario)
     layout = load_layout(scenario.layout)
+    scripted = resolve(scenario, spec.overrides)
+    check_overrides(scripted, scenario, layout)
     assumptions = load_assumptions(scenario.assumptions)
     streams = Streams(spec.seed)
     estimator = Estimator.from_assumptions(layout, assumptions)
@@ -186,7 +193,11 @@ def run(spec: RunSpec) -> RunResult:
                 AgentInfo(id=vid, kind=kind, licences=[], group=None, start_node=layout.parking)
                 for vid, kind in fleet
             ],
-            params=RunParams(orders_pct=spec.orders_pct, policy=policy.params),
+            params=RunParams(
+                orders_pct=spec.orders_pct,
+                policy=policy.params,
+                overrides=[as_strings(o) for o in scripted] or None,
+            ),
         )
     )
     env = simpy.Environment()
@@ -194,6 +205,7 @@ def run(spec: RunSpec) -> RunResult:
     world = World(env, layout, assumptions, streams, writer, kpi, policy, tasks)
     world.scans_missing = scenario.scans_missing
     world.absent = absent
+    world.licences = {p.id: frozenset(p.licences) for p in people}
     if scenario.breaks is not None:
         world.break_at = break_starts(people, scenario.breaks, scenario.at_s)
         world.break_s = scenario.breaks.length_min * 60.0
@@ -245,6 +257,8 @@ def run(spec: RunSpec) -> RunResult:
     for person in present:
         env.process(worker(world, person, movers[person.id]))
     env.process(kpi_ticks(world))
+    if scripted:
+        env.process(overrides(world, scripted, scenario.at_s))
     env.run(until=shift_s)
 
     if world.pool is not None:

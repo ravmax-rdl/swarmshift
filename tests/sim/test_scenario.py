@@ -182,8 +182,12 @@ def test_a_breakdown_ends_after_it_starts(tmp_path):
             {"t": "06:30", "type": "send_vehicle", "vehicle": "RT1", "to": "D7"},
             "overrides: node D7 is not on layout 'tiny-docks'",
         ),
+        (
+            {"t": "06:30", "type": "send_vehicle", "vehicle": "RT1", "to": "A01.s01"},
+            "overrides: node A01.s01 is inside an aisle; send vehicles to the open floor",
+        ),
     ],
-    ids=["worker", "vehicle", "node"],
+    ids=["worker", "vehicle", "node", "slot"],
 )
 def test_an_override_names_a_known_worker_vehicle_and_node(tmp_path, override, message):
     with pytest.raises(ValueError, match=message):
