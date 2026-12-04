@@ -106,8 +106,9 @@ def due_in(slack_min, tid="P01", created_ms=NOW):
 
 def test_urgency_rises_as_the_due_time_nears():
     d = disp()
-    urgency = [d.urgency(at_now(), [due_in(m)]) for m in (45, 30, 15, 0, -15)]
-    assert urgency == pytest.approx([0.0, 0.0, 0.5, 1.0, 1.5])
+    # -0.5: due 30 s sooner than the task can be done, but the truck is still here
+    urgency = [d.urgency(at_now(), [due_in(m)]) for m in (45, 30, 15, 0, -0.5)]
+    assert urgency == pytest.approx([0.0, 0.0, 0.5, 1.0, 1 + 0.5 / 30])
     two = [due_in(15, "P01"), due_in(0, "P02")]
     assert d.urgency(at_now(*two), two) == pytest.approx(1.5)
     assert d.stimulus(at_now(due_in(15)), "pick") == pytest.approx(1.0 + 0.5)  # a + c·0.5
@@ -123,3 +124,9 @@ def test_due_soon_shows_in_the_reason():
     st = at_now(due_in(15, "P01"), due_in(60, "P02"))
     reason = disp().choose(st, w07, everything_open).reason
     assert reason.startswith("Pick · 2 waiting · oldest 0 min · 1 due soon · P ")
+
+
+def test_a_task_whose_truck_has_left_adds_no_urgency():
+    gone = task("P01", ("A01",), created_ms=0, due_ms=NOW - 1)  # its truck left a moment ago
+    assert disp().urgency(at_now(gone), [gone]) == 0.0
+    assert "due soon" not in disp().choose(at_now(gone), w07, everything_open).reason

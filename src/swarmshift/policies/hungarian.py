@@ -42,7 +42,13 @@ class HungarianPolicy(PolicyBase):
         est = self.ctx.estimator
         work = np.array([est.task_s(t) for t in tasks])
         now_s = state.now_ms / 1000
-        due = np.array([np.inf if t.due_ms is None else t.due_ms / 1000 for t in tasks])
+        # A due time that has passed means the truck left: no lateness can be saved.
+        due = np.array(
+            [
+                np.inf if t.due_ms is None or t.due_ms <= state.now_ms else t.due_ms / 1000
+                for t in tasks
+            ]
+        )
         left_min = np.maximum(0.0, now_s + self._postpone_s + work - due) / 60
         late_min: dict[tuple[str, str | None], np.ndarray] = {}
         travel: dict[tuple[str, str | None], np.ndarray] = {}

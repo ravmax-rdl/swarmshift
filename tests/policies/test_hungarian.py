@@ -72,3 +72,10 @@ def test_hungarian_prefers_the_task_that_would_be_late():
 def test_a_task_due_later_than_the_horizon_changes_nothing():
     far = task("T0002", ("A02",), due_ms=3_600_000)
     assert HungarianPolicy(ctx()).choose(state(TA, far, free=(W01,)), W01).task_id == TA.id
+
+
+def test_a_task_whose_truck_has_left_is_not_favoured():
+    # TB's truck left at 60 s; at 120 s doing TB can no longer save it, so W01 takes TA.
+    gone = task("T0002", ("A02",), due_ms=60_000)
+    c = HungarianPolicy(ctx()).choose(state(TA, gone, free=(W01,), now_ms=120_000), W01)
+    assert c.task_id == TA.id

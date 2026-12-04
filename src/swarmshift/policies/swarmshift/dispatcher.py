@@ -2,8 +2,9 @@
 
 Each task class j has a stimulus s_j = a·(waiting) + b·(oldest age, min) + c·(urgency) +
 d·(forecast); the forecast is 0 until the forecaster exists. Urgency sums, over the class's
-waiting tasks with a due time, max(0, 1 - slack/30 min), where slack is the time to the due
-time less the task's standard time: 0 with half an hour to spare, 1 with none. Person i takes
+waiting tasks with a due time still ahead, max(0, 1 - slack/30 min), where slack is the time
+to the due time less the task's standard time: 0 with half an hour to spare, 1 with none.
+Once the truck has left, doing the task sooner can't save it, so it adds nothing. Person i takes
 class j with P_ij = s_j² / (s_j² + θ_ij²), and the dispatcher offers the licensed class
 with the highest P that has waiting work. Doing a class lowers that threshold by ξ and
 raises the person's others by φ, within bounds, so people drift toward the work that
@@ -64,8 +65,8 @@ class Dispatcher:
         return (state.now_ms - min(t.created_ms for t in tasks)) / 60_000
 
     def _urgent(self, state: ObservedState, task: TaskView) -> float:
-        if task.due_ms is None:
-            return 0.0
+        if task.due_ms is None or task.due_ms <= state.now_ms:
+            return 0.0  # no due time, or its truck has already left
         slack_min = (task.due_ms - state.now_ms) / 60_000 - self.est.task_s(task) / 60
         return max(0.0, 1.0 - slack_min / URGENCY_HORIZON_MIN)
 
