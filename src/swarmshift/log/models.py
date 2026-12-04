@@ -1,0 +1,285 @@
+"""The event log: the one contract between the simulation and the viewer.
+
+A run produces one self-contained `RunLog`: a header (run spec, resolved layout, agents),
+a time-ordered list of events, and a summary. Every time is an integer number of
+milliseconds since shift start. TypeScript types for the viewer are generated from
+`RunLog.model_json_schema()`, so change these models, not the generated files.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+SCHEMA_VERSION = "1.3.0"
+
+# "vehicle" (waiting for a free vehicle) was added in 1.3.0; it is not blocked time.
+WaitReason = Literal["slot", "entry", "truck", "gate", "assignment", "vehicle"]
+# "truck" (a truck waits at or works in the aisle) and "backout" were added in 1.3.0.
+GateState = Literal["open", "closed", "truck", "backout"]
+TaskClass = Literal["pick", "replenish", "putaway", "unload", "load", "count"]
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid", frozen=True, json_schema_serialization_defaults_required=True
+    )
+
+
+# --- header -------------------------------------------------------------------------------
+
+
+class LayoutNode(_Model):
+    id: str
+    x: float
+    y: float
+    # "dock", "staging", "parking" and "reserve" were added in 1.3.0.
+    kind: Literal["slot", "end", "corridor", "depot", "dock", "staging", "parking", "reserve"]
+
+
+class LayoutAisle(_Model):
+    id: str
+    entry: str
+    exit: str
+    slots: list[str]
+
+
+class LogLayout(_Model):
+    name: str
+    bay_width_m: float
+    nodes: list[LayoutNode]
+    aisles: list[LayoutAisle]
+    overflow: list[str] | None = None  # added in 1.3.0: slots with an overflow pallet position
+
+
+class AgentInfo(_Model):
+    id: str
+    # "picker" means any person; vehicles ("reach_truck", "forklift") were added in 1.3.0.
+    kind: Literal["picker", "reach_truck", "forklift"]
+    licences: list[str]
+    group: Literal["permanent", "temporary"] | None  # null for vehicles (1.3.0)
+    start_node: str
+
+
+class RunSpecInfo(_Model):
+    scenario: str
+    policy: str
+    seed: int
+
+
+class RunParams(_Model):
+    orders_pct: int  # order volume as a percentage of the scenario's lines per hour
+    # Added in 1.2.0: the policy's resolved parameters; null when the policy has none.
+    policy: dict[str, float] | None = None
+
+
+class RunHeader(_Model):
+    schema_version: str
+    shift_start: str
+    shift_ms: int
+    run: RunSpecInfo
+    params_hash: str  # policy, seed, params and the exact scenario/layout/assumptions files
+    assumptions: dict[str, float]  # the labelled assumptions in force for this run
+    layout: LogLayout
+    agents: list[AgentInfo]
+    params: RunParams | None = None  # added in 1.1.0; 1.0.0 logs lack it, so null means default
+
+
+# --- events -------------------------------------------------------------------------------
+
+
+class MoveEvent(_Model):
+    type: Literal["move"] = "move"
+    t: int
+    t1: int
+    agent: str
+    path: list[str]
+
+
+class WaitEvent(_Model):
+    type: Literal["wait"] = "wait"
+    t: int
+    t1: int
+    agent: str
+    reason: WaitReason
+    node: str
+
+
+class TaskCreatedEvent(_Model):
+    type: Literal["task_created"] = "task_created"
+    t: int
+    task: str
+    cls: TaskClass  # every class from 1.3.0; "pick" only before
+    lines: int
+    # Added in 1.3.0; null where they do not apply.
+    node: str | None = None  # where the task starts
+    sku: str | None = None
+    due: int | None = None  # ms: the departure the work must make
+    dock: str | None = None
+
+
+class TaskVisibleEvent(_Model):
+    type: Literal["task_visible"] = "task_visible"
+    t: int
+    task: str
+
+
+class AssignEvent(_Model):
+    type: Literal["assign"] = "assign"
+    t: int
+    task: str
+    agent: str
+    policy: str
+    reason: str
+    scores: dict[str, float]
+
+
+class TaskStartEvent(_Model):
+    type: Literal["task_start"] = "task_start"
+    t: int
+    task: str
+    agent: str
+
+
+class TaskDoneEvent(_Model):
+    type: Literal["task_done"] = "task_done"
+    t: int
+    task: str
+    agent: str
+
+
+class PickEvent(_Model):
+    type: Literal["pick"] = "pick"
+    t: int
+    t1: int
+    agent: str
+    task: str
+    sku: str
+    node: str
+
+
+class GateEvent(_Model):
+    type: Literal["gate"] = "gate"
+    t: int
+    aisle: str
+    state: GateState
+
+
+class HandleEvent(_Model):
+    """Added in 1.3.0: a person or vehicle handling a pallet or counting, in place."""
+
+    type: Literal["handle"] = "handle"
+    t: int
+    t1: int
+    agent: str
+    task: str
+    node: str
+    action: Literal["lift", "lower", "count", "load", "unload"]
+
+
+class VehicleEvent(_Model):
+    """Added in 1.3.0. A driver rides the vehicle between `taken` and `parked`."""
+
+    type: Literal["vehicle"] = "vehicle"
+    t: int
+    vehicle: str
+    state: Literal["taken", "parked", "up", "down", "reported_down"]
+    driver: str | None = None
+
+
+class SafetyCheckEvent(_Model):
+    """Added in 1.3.0: the driver's look down the aisle found pickers the data missed."""
+
+    type: Literal["safety_check"] = "safety_check"
+    t: int
+    aisle: str
+    truck: str
+    unseen: list[str]
+
+
+class TruckArriveEvent(_Model):
+    """Added in 1.3.0: an inbound truck at a dock."""
+
+    type: Literal["truck_arrive"] = "truck_arrive"
+    t: int
+    dock: str
+    pallets: int
+
+
+class TruckDepartEvent(_Model):
+    """Added in 1.3.0: an outbound truck leaves; its orders are on time or late."""
+
+    type: Literal["truck_depart"] = "truck_depart"
+    t: int
+    dock: str
+    orders_on_time: int
+    orders_late: int
+
+
+class TaskCancelledEvent(_Model):
+    """Added in 1.3.0: a task that can no longer be done, and why."""
+
+    type: Literal["task_cancelled"] = "task_cancelled"
+    t: int
+    task: str
+    reason: str
+
+
+class KpiEvent(_Model):
+    type: Literal["kpi"] = "kpi"
+    t: int
+    idle_while_queued_ms: int
+    blocked_ms: int
+    tasks_done: int
+    tasks_waiting: int
+    # Added in 1.3.0. idle_while_queued_ms is people plus vehicles.
+    idle_people_ms: int | None = None
+    idle_vehicles_ms: int | None = None
+    orders_on_time: int | None = None
+    orders_late: int | None = None
+
+
+Event = Annotated[
+    MoveEvent
+    | WaitEvent
+    | TaskCreatedEvent
+    | TaskVisibleEvent
+    | AssignEvent
+    | TaskStartEvent
+    | TaskDoneEvent
+    | PickEvent
+    | GateEvent
+    | HandleEvent
+    | VehicleEvent
+    | SafetyCheckEvent
+    | TruckArriveEvent
+    | TruckDepartEvent
+    | TaskCancelledEvent
+    | KpiEvent,
+    Field(discriminator="type"),
+]
+
+
+# --- summary and the whole log ------------------------------------------------------------
+
+
+class RunSummary(_Model):
+    idle_while_queued_ms: int
+    blocked_ms: int
+    tasks_created: int
+    tasks_done: int
+    tasks_unfinished: int
+    # Added in 1.3.0. idle_while_queued_ms is people plus vehicles; orders_due counts the
+    # orders with a truck that shift.
+    idle_people_ms: int | None = None
+    idle_vehicles_ms: int | None = None
+    orders_due: int | None = None
+    orders_on_time: int | None = None
+    orders_late: int | None = None
+
+
+class RunLog(_Model):
+    header: RunHeader
+    events: list[Event]
+    summary: RunSummary

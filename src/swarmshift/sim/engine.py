@@ -1,0 +1,248 @@
+"""The run engine: one shift of one scenario under one policy, written as an event log.
+
+Processes: order arrivals, WMS export ticks, one process per person, and KPI ticks. The
+policy only ever sees an `ObservedState` built from export ticks; KPIs are measured on
+the true state. `env.run(until=shift end)` means nothing scheduled exactly at shift end
+runs; open waits are closed at shift end afterwards.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+import simpy
+from pydantic import BaseModel, ConfigDict, Field
+
+from swarmshift.assumptions import load_assumptions
+from swarmshift.floor.layout import Layout, load_layout
+from swarmshift.kpi.counters import KpiCounters
+from swarmshift.log.models import (
+    SCHEMA_VERSION,
+    AgentInfo,
+    LayoutAisle,
+    LayoutNode,
+    LogLayout,
+    RunHeader,
+    RunLog,
+    RunParams,
+    RunSpecInfo,
+)
+from swarmshift.log.track import Track
+from swarmshift.log.writer import LogWriter
+from swarmshift.policies.base import PolicyContext, get_policy, policy_params
+from swarmshift.policies.estimate import Estimator
+from swarmshift.sim.flows import arrivals, departures, exports, inbound, kpi_ticks
+from swarmshift.sim.motion import Mover
+from swarmshift.sim.outbound import Outbound
+from swarmshift.sim.people import worker
+from swarmshift.sim.rng import MAX_ORDERS_PCT, MAX_SEED, MIN_ORDERS_PCT, MIN_SEED, Streams
+from swarmshift.sim.scenario import VehiclesSpec, load_scenario
+from swarmshift.sim.stock import Stock, Storage
+from swarmshift.sim.vehicles import Vehicle, VehiclePool
+from swarmshift.sim.work import assign_routes, draw_units, generate_pick_tasks, sweep_lists
+from swarmshift.sim.world import START_NODE, World
+
+
+class RunSpec(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    scenario: Path
+    policy: str = "fifo"
+    seed: int = Field(default=0, ge=MIN_SEED, le=MAX_SEED)
+    orders_pct: int = Field(default=100, ge=MIN_ORDERS_PCT, le=MAX_ORDERS_PCT)
+    policy_params: dict[str, float] = Field(default_factory=dict)  # overrides of the defaults
+
+
+@dataclass(frozen=True)
+class RunResult:
+    log: RunLog
+
+
+def _log_layout(layout: Layout) -> LogLayout:
+    return LogLayout(
+        name=layout.name,
+        bay_width_m=layout.bay_width_m,
+        nodes=[LayoutNode(id=n.id, x=n.x_m, y=n.y_m, kind=n.kind) for n in layout.nodes.values()],
+        aisles=[
+            LayoutAisle(id=a.id, entry=a.entry, exit=a.exit, slots=list(a.slots))
+            for a in layout.aisles
+        ],
+        overflow=list(layout.overflow) or None,
+    )
+
+
+def params_hash(spec: RunSpec) -> str:
+    """Short, stable hash of what determines a run: policy, seed, params and the input files."""
+    scenario = load_scenario(spec.scenario)
+    resolved = policy_params(spec.policy, spec.policy_params)
+    key: dict[str, object] = {
+        "policy": spec.policy,
+        "seed": spec.seed,
+        "orders_pct": spec.orders_pct,
+    }
+    if resolved is not None:  # policies without parameters keep their thin-slice hashes
+        key["policy_params"] = resolved
+    digest = hashlib.sha256(json.dumps(key).encode())
+    for path in (spec.scenario, scenario.layout, scenario.assumptions):
+        digest.update(b"\0" + Path(path).read_bytes())
+    return digest.hexdigest()[:16]
+
+
+def _fleet(vehicles: VehiclesSpec | None) -> list[tuple[str, str]]:
+    """(id, kind) of every vehicle, sorted by id: FL1… forklifts and RT1… reach trucks."""
+    if vehicles is None:
+        return []
+    fleet = [(f"RT{i + 1}", "reach_truck") for i in range(vehicles.reach_truck)]
+    fleet += [(f"FL{i + 1}", "forklift") for i in range(vehicles.forklift)]
+    return sorted(fleet)
+
+
+def _vehicle_pool(world: World, fleet: list[tuple[str, str]]) -> VehiclePool:
+    a, layout = world.assumptions, world.layout
+    if layout.parking is None:
+        raise ValueError(f"vehicles need a parking area, and layout {layout.name} has no docks")
+    vehicles = []
+    for vid, kind in fleet:
+        if kind == "reach_truck":
+            speed, aisle_speed, length = a.reach_speed_open_mps, a.reach_speed_aisle_mps, 2
+        else:
+            speed, aisle_speed, length = a.forklift_speed_mps, a.forklift_speed_mps, 1
+        mover = Mover(
+            world.env,
+            layout,
+            world.lanes,
+            Track(world.writer, vid),
+            speed_mps=speed,
+            start_node=layout.parking,
+            on_wait=world.on_wait,
+            aisle_speed_mps=aisle_speed,
+            length_slots=length,
+            kind=kind,
+        )
+        vehicles.append(Vehicle(vid, kind, mover))
+        world.kpi.set_vehicle_free(0, vid, True)
+
+    def changed(vid: str, free: bool) -> None:
+        world.kpi.set_vehicle_free(world.env.now, vid, free)
+
+    return VehiclePool(world.env, world.writer, vehicles, layout.parking, on_change=changed)
+
+
+def run(spec: RunSpec) -> RunResult:
+    scenario = load_scenario(spec.scenario)
+    layout = load_layout(scenario.layout)
+    assumptions = load_assumptions(scenario.assumptions)
+    streams = Streams(spec.seed)
+    estimator = Estimator.from_assumptions(layout, assumptions)
+    policy = get_policy(
+        spec.policy, PolicyContext(layout, estimator, streams.ties), spec.policy_params
+    )
+    tasks = generate_pick_tasks(scenario, layout, streams, orders_pct=spec.orders_pct)
+    if scenario.replenish is not None:
+        tasks = draw_units(tasks, *scenario.replenish.line_units, streams.quantities)
+    if scenario.outbound is not None:
+        trucks = [
+            (scenario.at_s(d.orders_until), scenario.at_s(d.depart))
+            for d in scenario.outbound.departures
+        ]
+        tasks = assign_routes(tasks, scenario.outbound.docks, trucks, streams.routes)
+    shift_s = scenario.shift.length_s
+    people = sorted(scenario.people, key=lambda p: p.id)
+    fleet = _fleet(scenario.vehicles)
+
+    writer = LogWriter(
+        RunHeader(
+            schema_version=SCHEMA_VERSION,
+            shift_start=scenario.shift.start,
+            shift_ms=shift_s * 1000,
+            run=RunSpecInfo(scenario=scenario.name, policy=policy.name, seed=spec.seed),
+            params_hash=params_hash(spec),
+            assumptions=assumptions.model_dump(),
+            layout=_log_layout(layout),
+            agents=[
+                AgentInfo(
+                    id=p.id,
+                    kind="picker",
+                    licences=list(p.licences),
+                    group=p.group,
+                    start_node=START_NODE,
+                )
+                for p in people
+            ]
+            + [
+                AgentInfo(id=vid, kind=kind, licences=[], group=None, start_node=layout.parking)
+                for vid, kind in fleet
+            ],
+            params=RunParams(orders_pct=spec.orders_pct, policy=policy.params),
+        )
+    )
+    env = simpy.Environment()
+    kpi = KpiCounters({p.id: frozenset(p.licences) for p in people}, vehicles=dict(fleet))
+    world = World(env, layout, assumptions, streams, writer, kpi, policy, tasks)
+    if fleet:
+        world.pool = _vehicle_pool(world, fleet)
+    if layout.reserve:
+        reserve_free = scenario.inbound.reserve_free if scenario.inbound else 0
+        world.storage = Storage(layout, reserve_free, estimator.metres)
+    if scenario.replenish is not None:
+        if world.storage is None:
+            raise ValueError(f"replenishment needs bulk reserve, and {layout.name} has none")
+        r = scenario.replenish
+        world.stock = Stock(
+            sorted(layout.faces), r.face_capacity_units, r.replenish_at_units, streams.stock
+        )
+    movers = {
+        p.id: Mover(
+            env,
+            layout,
+            world.lanes,
+            Track(writer, p.id),
+            speed_mps=assumptions.picker_speed_mps,
+            start_node=START_NODE,
+            on_wait=world.on_wait,
+        )
+        for p in people
+    }
+
+    env.process(arrivals(world, tasks))
+    if scenario.inbound is not None:
+        env.process(inbound(world, scenario))
+    if scenario.counts is not None and scenario.counts.sweep:
+        world.sweep = sweep_lists(layout, assumptions.count_list_locations)
+        for _ in range(assumptions.count_sweep_window):
+            world.release_count()
+    if scenario.outbound is not None:
+        world.outbound = Outbound(
+            assumptions.outbound_pallet_orders, assumptions.outbound_close_lead_s
+        )
+        for task in tasks:
+            if task.dock is not None and task.due_s is not None and task.created_s < shift_s:
+                world.outbound.expect(task.id, task.dock, task.due_s)
+        kpi.track_orders()
+        env.process(departures(world, scenario))
+    env.process(exports(world, tasks, shift_s))
+    for person in people:
+        env.process(worker(world, person, movers[person.id]))
+    env.process(kpi_ticks(world))
+    env.run(until=shift_s)
+
+    if world.pool is not None:
+        for vehicle in world.pool.vehicles:
+            vehicle.mover.close(shift_s)
+    for person in people:
+        mover = movers[person.id]
+        if person.id in world.open_assignment:
+            mover.track.wait(
+                mover.node, "assignment", world.open_assignment.pop(person.id), shift_s
+            )
+        mover.close(shift_s)
+
+    created = sum(1 for t in world.tasks.values() if t.created_s < shift_s)
+    orders_due = world.outbound.due() if world.outbound else None
+    summary = kpi.summary(shift_s, created, tasks_unfinished=0, orders_due=orders_due)
+    unfinished = created - summary.tasks_done - len(world.cancelled)
+    summary = summary.model_copy(update={"tasks_unfinished": unfinished})
+    return RunResult(log=writer.finish(summary))
