@@ -21,6 +21,7 @@ class SwarmshiftParams(BaseModel):
     travel_weight: float = Field(0.0, ge=0)  # lambda: seconds of age one second of travel costs
     k_star: int = Field(3, ge=1)  # soft cap on pickers checked in to an aisle
     t_hold_s: float = Field(60.0, ge=0)  # longest hold at a closed gate
+    t_backout_s: float = Field(90.0, ge=0)  # blocked this long in an aisle, back out
 
     @model_validator(mode="after")
     def _thresholds_within_bounds(self) -> SwarmshiftParams:

@@ -80,12 +80,22 @@ class Policy(Protocol):
         """An overflow slot for a pallet when bulk reserve is full, or None."""
         ...
 
+    # Trucks and pickers kept apart, and back-out (spec §5.5).
+    separates_trucks: bool  # whether drivers look down the aisle before going in
+    backout_after_s: float | None  # a picker blocked in an aisle this long backs out
+
+    def admit_truck(self, state: ObservedState, aisle: str, held_ms: int) -> int:
+        """Like `admit`, for a truck at an aisle's entry."""
+        ...
+
 
 class PolicyBase:
     """No aisle control: head for the next aisle on the list, always go in, no gates."""
 
     name: ClassVar[str]
     params_model: ClassVar[type[BaseModel] | None] = None
+    separates_trucks: ClassVar[bool] = False
+    backout_after_s: float | None = None
 
     def __init__(self, ctx: PolicyContext, config: BaseModel | None = None) -> None:
         self.ctx = ctx
@@ -103,6 +113,9 @@ class PolicyBase:
         return Route(remaining[0])
 
     def admit(self, state: ObservedState, person: PersonView, aisle: str, held_ms: int) -> int:
+        return 0
+
+    def admit_truck(self, state: ObservedState, aisle: str, held_ms: int) -> int:
         return 0
 
     def gate(self, state: ObservedState, aisle: str) -> GateState | None:

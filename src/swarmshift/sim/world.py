@@ -82,7 +82,11 @@ class World:
         }
         self.aisle_order = {tid: tuple(groups) for tid, groups in self.stops_by_aisle.items()}
 
-        self.occupancy = {a.id: 0 for a in layout.aisles}  # check-ins minus check-outs, per aisle
+        self.occupancy = {a.id: 0 for a in layout.aisles}  # observed: checked-in people
+        self.inside: dict[str, set[str]] = {a.id: set() for a in layout.aisles}  # true
+        self.seen: dict[str, set[str]] = {a.id: set() for a in layout.aisles}  # by scans
+        self.trucks = {a.id: 0 for a in layout.aisles}  # trucks at the entry or inside
+        self.backout = {a.id: 0 for a in layout.aisles}  # people backing out
         self.gate_state: dict[str, GateState] = {}
         self._floor_changed = env.event()
 
@@ -262,6 +266,8 @@ class World:
             waiting=self._waiting,
             free=free,
             occupancy=dict(self.occupancy),
+            trucks={a: n for a, n in self.trucks.items() if n},
+            backout=frozenset(a for a, n in self.backout.items() if n),
             vehicles_free={k: pool.free_count(k) for k in pool.kinds()} if pool else {},
             free_reserve=storage.free_reserve() if storage else 0,
             free_overflow=storage.free_overflow() if storage else (),
@@ -283,11 +289,36 @@ class World:
         """Fires at the next change of aisle occupancy or gates."""
         return self._floor_changed
 
-    def check(self, aisle_id: str, delta: int) -> None:
-        """A check-in (+1) or check-out (-1) scan. Every scan arrives in this model, so the
-        observed occupancy is the true one. Logs the aisle's gate if the policy's view of it
-        changed, and wakes anyone held at a gate."""
-        self.occupancy[aisle_id] += delta
+    def check(self, aisle_id: str, delta: int, who: str) -> None:
+        """A person checks in (+1) to an aisle or out (-1). They are truly inside from
+        check-in to check-out; the system sees them by the scans that arrive, which in this
+        model is every one, so the observed occupants are the true ones."""
+        if delta > 0:
+            self.inside[aisle_id].add(who)
+        else:
+            self.inside[aisle_id].discard(who)
+        self._scan(aisle_id, who, delta)
+        self.occupancy[aisle_id] = len(self.seen[aisle_id])
+        self.refresh_gate(aisle_id)
+
+    def _scan(self, aisle_id: str, who: str, delta: int) -> None:
+        if delta > 0:
+            self.seen[aisle_id].add(who)
+        else:
+            self.seen[aisle_id].discard(who)
+
+    def truck_at(self, aisle_id: str, delta: int) -> None:
+        """A truck arrives at an aisle's entry (+1), or leaves the aisle (-1)."""
+        self.trucks[aisle_id] += delta
+        self.refresh_gate(aisle_id)
+
+    def set_backout(self, aisle_id: str, backing_out: bool) -> None:
+        self.backout[aisle_id] += 1 if backing_out else -1
+        self.refresh_gate(aisle_id)
+
+    def refresh_gate(self, aisle_id: str) -> None:
+        """Something changed on the floor: log the aisle's gate if the policy's view of it
+        changed, and wake anyone held at a gate."""
         state = self.policy.gate(self.observed_state(), aisle_id)
         if state is not None and state != self.gate_state.get(aisle_id, "open"):
             self.gate_state[aisle_id] = state

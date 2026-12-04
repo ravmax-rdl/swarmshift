@@ -67,4 +67,3 @@ def test_count_stop_takes_ninety_seconds_per_location(counted):
         same = list(same)
         assert all(a.t1 == b.t for a, b in itertools.pairwise(same))  # back to back
     assert [e.node for e in handles] == sorted(e.node for e in handles)
-

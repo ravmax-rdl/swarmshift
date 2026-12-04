@@ -66,11 +66,15 @@ def task(
     )
 
 
-def state(*tasks, now_ms=0, free=(), occupancy=None, vehicles_free=None) -> ObservedState:
+def state(
+    *tasks, now_ms=0, free=(), occupancy=None, vehicles_free=None, trucks=None, backout=()
+) -> ObservedState:
     return ObservedState(
         now_ms=now_ms,
         waiting=tuple(tasks),
         free=tuple(free),
         occupancy=dict(occupancy or {}),
         vehicles_free=dict(vehicles_free or {}),
+        trucks=dict(trucks or {}),
+        backout=frozenset(backout),
     )

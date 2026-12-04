@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 
 from swarmshift.floor.layout import Aisle
-from swarmshift.log.models import HandleEvent, PickEvent
+from swarmshift.log.models import HandleEvent, PickEvent, SafetyCheckEvent
 from swarmshift.log.writer import to_ms
 from swarmshift.observe.state import PersonView
 from swarmshift.sim.motion import Mover, SimGen
@@ -78,13 +78,44 @@ def lane_handle(
     """Drive an aisle's lane end to end, handling at one slot on the way."""
     aisle = world.layout.aisle(slot.split(".")[0])
     yield from mover.walk_open(aisle.entry)
+    world.truck_at(aisle.id, +1)
+    yield from truck_admitted(world, mover, aisle)
 
     def on_stop(at: str, t0: float, t1: float) -> None:
         _emit_handle(world, mover, task, at, action, t0, t1)
         if then is not None:
             then()
 
-    yield from mover.traverse(aisle, {slot: _handle_s(world, mover, action)}, on_stop)
+    yield from mover.traverse(
+        aisle,
+        {slot: _handle_s(world, mover, action)},
+        on_stop,
+        on_exit=lambda: world.truck_at(aisle.id, -1),
+    )
+
+
+def truck_admitted(world: World, mover: Mover, aisle: Aisle) -> SimGen:
+    """Hold a truck at an aisle's entry while the policy says so. A policy that keeps
+    trucks and pickers apart has the driver look down the aisle first: anyone truly inside
+    (seen by the data or not) is reported, and the driver waits until the aisle is empty."""
+    env = world.env
+    arrived_ms = world.now_ms()
+    while hold_ms := world.policy.admit_truck(
+        world.observed_state(), aisle.id, world.now_ms() - arrived_ms
+    ):
+        mover.start_wait("gate")
+        yield env.any_of([world.floor_changed(), env.timeout(hold_ms / 1000)])
+    if world.policy.separates_trucks and world.inside[aisle.id]:
+        unseen = sorted(world.inside[aisle.id] - world.seen[aisle.id])
+        world.writer.emit(
+            SafetyCheckEvent(
+                t=world.now_ms(), aisle=aisle.id, truck=mover.track.agent, unseen=unseen
+            )
+        )
+        while world.inside[aisle.id]:
+            mover.start_wait("gate")
+            yield world.floor_changed()
+    mover.end_wait()
 
 
 def do_replenish(world: World, mover: Mover, task: ReplenishTask) -> SimGen:
@@ -186,8 +217,8 @@ def do_count(world: World, person: PersonSpec, mover: Mover, task: CountTask) ->
         aisle,
         {slot: count_s * len(skus) for slot, skus in per_slot.items()},
         on_stop,
-        on_enter=lambda: world.check(aisle.id, +1),
-        on_exit=lambda: world.check(aisle.id, -1),
+        on_enter=lambda: world.check(aisle.id, +1, person.id),
+        on_exit=lambda: world.check(aisle.id, -1, person.id),
     )
     yield from mover.walk_open(START_NODE)
 
@@ -202,6 +233,7 @@ def do_pick_task(world: World, person: PersonSpec, mover: Mover, task: PickTask)
         return PersonView(id=person.id, licences=licences, role=person.role, node=mover.node)
 
     remaining = list(world.aisle_order[task.id])
+    owed = {a: list(world.stops_by_aisle[task.id][a]) for a in remaining}
     while remaining:
         route = policy.next_aisle(world.observed_state(), view(), tuple(remaining))
         if route.aisle not in remaining:
@@ -211,7 +243,7 @@ def do_pick_task(world: World, person: PersonSpec, mover: Mover, task: PickTask)
             )
         aisle = layout.aisle(route.aisle)
         yield from enter_aisle(world, person, mover, aisle)
-        lines = world.stops_by_aisle[task.id][aisle.id]
+        lines = owed[aisle.id]
         per_slot: dict[str, list[tuple[PickLine, float]]] = defaultdict(list)
         for ln in lines:
             dur = world.streams.task_times.lognormal(
@@ -237,14 +269,20 @@ def do_pick_task(world: World, person: PersonSpec, mover: Mover, task: PickTask)
                 if world.stock is not None and world.stock.pick(ln.sku, ln.units):
                     world.raise_replenish(ln.sku)
 
-        yield from mover.traverse(
+        left = yield from mover.traverse(
             aisle,
             stops,
             on_stop,
-            on_enter=lambda a=aisle.id: world.check(a, +1),
-            on_exit=lambda a=aisle.id: world.check(a, -1),
+            on_enter=lambda a=aisle.id: world.check(a, +1, person.id),
+            on_exit=lambda a=aisle.id: world.check(a, -1, person.id),
+            backout_after_s=policy.backout_after_s,
+            recheck_s=world.assumptions.backout_recheck_s,
+            on_backout=lambda on, a=aisle.id: world.set_backout(a, on),
         )
         remaining.remove(aisle.id)
+        if left:  # backed out: the lines still owed here go to the end of the list
+            owed[aisle.id] = [ln for ln in lines if ln.slot in left]
+            remaining.append(aisle.id)
     if task.dock is None:
         yield from mover.walk_open(START_NODE)
     else:  # the order goes to its dock's staging lane
