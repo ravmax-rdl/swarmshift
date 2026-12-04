@@ -10,7 +10,7 @@ class SwarmshiftParams(BaseModel):
 
     a: float = Field(1.0, ge=0)  # stimulus per waiting task
     b: float = Field(0.5, ge=0)  # stimulus per minute of the oldest task's age
-    c: float = Field(0.0, ge=0)  # deadline urgency weight; no due times yet
+    c: float = Field(1.0, ge=0)  # deadline urgency weight
     d: float = Field(0.0, ge=0)  # forecast weight; the forecaster is off
     theta_primary: float = 5.0  # starting threshold for the classes of the person's role
     theta_other: float = 15.0  # starting threshold for their other licensed classes

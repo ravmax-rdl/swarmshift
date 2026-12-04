@@ -1,7 +1,9 @@
 """The threshold dispatcher: who does what next, by the response-threshold rule.
 
 Each task class j has a stimulus s_j = a·(waiting) + b·(oldest age, min) + c·(urgency) +
-d·(forecast); the last two are 0 until due times and the forecaster exist. Person i takes
+d·(forecast); the forecast is 0 until the forecaster exists. Urgency sums, over the class's
+waiting tasks with a due time, max(0, 1 - slack/30 min), where slack is the time to the due
+time less the task's standard time: 0 with half an hour to spare, 1 with none. Person i takes
 class j with P_ij = s_j² / (s_j² + θ_ij²), and the dispatcher offers the licensed class
 with the highest P that has waiting work. Doing a class lowers that threshold by ξ and
 raises the person's others by φ, within bounds, so people drift toward the work that
@@ -19,6 +21,8 @@ from swarmshift.observe.state import ObservedState, PersonView, TaskView, classe
 from swarmshift.policies.base import ROLE_CLASSES, Choice, can_take
 from swarmshift.policies.estimate import Estimator
 from swarmshift.policies.swarmshift.params import SwarmshiftParams
+
+URGENCY_HORIZON_MIN = 30.0  # slack at which a task starts to count as urgent
 
 CLASS_LABELS = {
     "pick": "Pick",
@@ -59,10 +63,23 @@ class Dispatcher:
     def _oldest_min(state: ObservedState, tasks: list[TaskView]) -> float:
         return (state.now_ms - min(t.created_ms for t in tasks)) / 60_000
 
+    def _urgent(self, state: ObservedState, task: TaskView) -> float:
+        if task.due_ms is None:
+            return 0.0
+        slack_min = (task.due_ms - state.now_ms) / 60_000 - self.est.task_s(task) / 60
+        return max(0.0, 1.0 - slack_min / URGENCY_HORIZON_MIN)
+
+    def urgency(self, state: ObservedState, tasks: list[TaskView]) -> float:
+        return sum(self._urgent(state, t) for t in tasks)
+
     def _stimulus(self, state: ObservedState, tasks: list[TaskView]) -> float:
         if not tasks:
             return 0.0
-        return self.p.a * len(tasks) + self.p.b * self._oldest_min(state, tasks)
+        return (
+            self.p.a * len(tasks)
+            + self.p.b * self._oldest_min(state, tasks)
+            + self.p.c * self.urgency(state, tasks)
+        )
 
     def stimulus(self, state: ObservedState, cls: str) -> float:
         return self._stimulus(state, [t for t in state.waiting if t.cls == cls])
@@ -98,7 +115,11 @@ class Dispatcher:
         task = min(candidates, key=lambda t: (-self._score(state, person, t), t.created_ms, t.id))
 
         n, age = len(by_class[cls]), self._oldest_min(state, by_class[cls])
-        reason = f"{_label(cls)} · {n} waiting · oldest {age:.0f} min · P {rows[cls][0]:.2f}"
+        reason = f"{_label(cls)} · {n} waiting · oldest {age:.0f} min"
+        due_soon = sum(1 for t in by_class[cls] if self._urgent(state, t) > 0)
+        if due_soon:
+            reason += f" · {due_soon} due soon"
+        reason += f" · P {rows[cls][0]:.2f}"
         others = [(p, c) for c, (p, _, _) in rows.items() if c != cls]
         if others:
             p2, c2 = min(others, key=lambda pc: (-pc[0], pc[1]))  # highest P, then name

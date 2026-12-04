@@ -94,3 +94,32 @@ def test_dispatcher_offers_only_classes_it_can_take():
     c = disp().choose(st, w07, everything_open)
     assert c.task_id == "T0001"
     assert not any(k.endswith(".replenish") for k in c.scores)
+
+
+def due_in(slack_min, tid="P01", created_ms=NOW):
+    """A one-line A01 pick due `slack_min` minutes after it could be finished from now."""
+    work_s = estimator().task_s(task("X", ("A01",)))
+    return task(
+        tid, ("A01",), created_ms=created_ms, due_ms=NOW + round((slack_min * 60 + work_s) * 1000)
+    )
+
+
+def test_urgency_rises_as_the_due_time_nears():
+    d = disp()
+    urgency = [d.urgency(at_now(), [due_in(m)]) for m in (45, 30, 15, 0, -15)]
+    assert urgency == pytest.approx([0.0, 0.0, 0.5, 1.0, 1.5])
+    two = [due_in(15, "P01"), due_in(0, "P02")]
+    assert d.urgency(at_now(*two), two) == pytest.approx(1.5)
+    assert d.stimulus(at_now(due_in(15)), "pick") == pytest.approx(1.0 + 0.5)  # a + c·0.5
+
+
+def test_tasks_without_due_times_add_no_urgency():
+    st = at_now(*waiting("pick", 3, 6, "P"))
+    assert disp().urgency(st, list(st.waiting)) == 0.0
+    assert "due soon" not in disp().choose(st, w07, everything_open).reason
+
+
+def test_due_soon_shows_in_the_reason():
+    st = at_now(due_in(15, "P01"), due_in(60, "P02"))
+    reason = disp().choose(st, w07, everything_open).reason
+    assert reason.startswith("Pick · 2 waiting · oldest 0 min · 1 due soon · P ")
