@@ -218,6 +218,12 @@ class ScenarioSpec(_Model):
                 raise ValueError(f"breakdowns: {b.vehicle} is not in the fleet")
             if self.at_s(b.until) <= self.at_s(b.from_):
                 raise ValueError(f"breakdowns: {b.vehicle} must be repaired after {b.from_}")
+        spans = sorted(
+            (b.vehicle, self.at_s(b.from_), self.at_s(b.until), b.from_) for b in self.breakdowns
+        )
+        for (v1, _, until, _), (v2, start, _, clock) in zip(spans, spans[1:], strict=False):
+            if v1 == v2 and start < until:  # back to back is fine
+                raise ValueError(f"breakdowns: {v2} is already down at {clock}")
         return self
 
     @model_validator(mode="after")

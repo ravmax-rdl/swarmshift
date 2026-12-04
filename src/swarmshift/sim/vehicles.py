@@ -106,6 +106,8 @@ class VehiclePool:
 
     def strike(self, vehicle: Vehicle) -> None:
         """A breakdown: down now if parked, else when its driver next parks it."""
+        if not vehicle.up:  # already down
+            return
         if vehicle.parked:
             self._down(vehicle)
         else:

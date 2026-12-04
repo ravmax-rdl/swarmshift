@@ -225,3 +225,14 @@ def test_new_streams_come_last_so_old_ones_stay_put():
 
     assert STREAM_NAMES[-2:] == ("duplicates", "mismatches")
     assert Streams(3).arrivals.random() == Streams(3).arrivals.random()
+
+
+def test_breakdowns_of_one_vehicle_may_not_overlap(tmp_path):
+    down = [
+        {"vehicle": "RT1", "from": "06:10", "until": "06:40"},
+        {"vehicle": "RT1", "from": "06:20", "until": "06:30"},
+    ]
+    with pytest.raises(ValueError, match="breakdowns: RT1 is already down at 06:20"):
+        load_scenario(write(tmp_path, breakdowns=down))
+    back_to_back = [down[0], {"vehicle": "RT1", "from": "06:40", "until": "06:50"}]
+    assert len(load_scenario(write(tmp_path, breakdowns=back_to_back)).breakdowns) == 2

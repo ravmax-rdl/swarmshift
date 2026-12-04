@@ -157,3 +157,12 @@ def test_with_no_other_vehicle_the_driver_waits_for_the_repair():
     assert taken.id == "RT1" and taken.up
     waits = [e for e in w.writer._events if e.type == "wait" and e.agent == "W02"]
     assert [(e.reason, e.t1) for e in waits] == [("vehicle", 600_000)]
+
+
+def test_striking_a_vehicle_that_is_already_down_changes_nothing():
+    env, w, p = pool(("RT1", "reach_truck"))
+    p.strike(p.vehicles[0])
+    env.run(until=10)
+    p.strike(p.vehicles[0])
+    env.run(until=200)
+    assert states(w) == [(0, "down"), (120_000, "reported_down")]
