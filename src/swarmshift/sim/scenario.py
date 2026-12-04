@@ -68,6 +68,7 @@ class VehiclesSpec(_Model):
 class ReplenishSpec(_Model):
     face_capacity_units: int = Field(gt=0)
     replenish_at_units: int = Field(ge=0)  # a replenishment is raised at or below this
+    line_units: tuple[int, int] = (1, 3)  # units one pick line takes, uniform in [lo, hi]
 
     @model_validator(mode="after")
     def _below_capacity(self) -> ReplenishSpec:

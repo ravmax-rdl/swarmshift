@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import ClassVar
 
 from swarmshift.floor.layout import Layout
@@ -15,6 +15,7 @@ class PickLine:
     sku: str
     slot: str
     aisle: str
+    units: int = 1  # drawn from its own stream when the scenario tracks stock
 
 
 @dataclass(frozen=True)
@@ -23,6 +24,23 @@ class PickTask:
     id: str
     created_s: float
     lines: tuple[PickLine, ...]
+
+
+@dataclass(frozen=True)
+class ReplenishTask:
+    """Bring one pallet of a SKU from `source` (a reserve location or an overflow slot)
+    to its forward face, and fill the face."""
+
+    cls: ClassVar[str] = "replenish"
+    id: str
+    created_s: float
+    sku: str
+    slot: str  # the face's slot
+    aisle: str  # the face's aisle
+    source: str
+
+
+Task = PickTask | ReplenishTask
 
 
 def generate_pick_tasks(
@@ -58,6 +76,16 @@ def generate_pick_tasks(
             for i in sorted(int(i) for i in picked)
         )
         tasks.append(PickTask(id=f"T{len(tasks) + 1:04d}", created_s=now, lines=lines))
+
+
+def draw_units(tasks: list[PickTask], low: int, high: int, rng) -> list[PickTask]:
+    """Give every pick line a quantity in [low, high], in task and line order."""
+    out = []
+    for t in tasks:
+        units = rng.integers(low, high + 1, size=len(t.lines))
+        lines = tuple(replace(ln, units=int(u)) for ln, u in zip(t.lines, units, strict=True))
+        out.append(replace(t, lines=lines))
+    return out
 
 
 def s_shape_order(lines: list[PickLine] | tuple[PickLine, ...], layout: Layout) -> list[PickLine]:

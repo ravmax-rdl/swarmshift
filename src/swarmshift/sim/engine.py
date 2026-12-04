@@ -39,8 +39,9 @@ from swarmshift.sim.motion import Mover
 from swarmshift.sim.people import worker
 from swarmshift.sim.rng import MAX_ORDERS_PCT, MAX_SEED, MIN_ORDERS_PCT, MIN_SEED, Streams
 from swarmshift.sim.scenario import VehiclesSpec, load_scenario
+from swarmshift.sim.stock import Stock, Storage
 from swarmshift.sim.vehicles import Vehicle, VehiclePool
-from swarmshift.sim.work import generate_pick_tasks
+from swarmshift.sim.work import draw_units, generate_pick_tasks
 from swarmshift.sim.world import START_NODE, World
 
 
@@ -134,11 +135,13 @@ def run(spec: RunSpec) -> RunResult:
     layout = load_layout(scenario.layout)
     assumptions = load_assumptions(scenario.assumptions)
     streams = Streams(spec.seed)
-    estimator = Estimator(layout, assumptions.picker_speed_mps, assumptions.pick_time_mean_s)
+    estimator = Estimator.from_assumptions(layout, assumptions)
     policy = get_policy(
         spec.policy, PolicyContext(layout, estimator, streams.ties), spec.policy_params
     )
     tasks = generate_pick_tasks(scenario, layout, streams, orders_pct=spec.orders_pct)
+    if scenario.replenish is not None:
+        tasks = draw_units(tasks, *scenario.replenish.line_units, streams.quantities)
     shift_s = scenario.shift.length_s
     people = sorted(scenario.people, key=lambda p: p.id)
     fleet = _fleet(scenario.vehicles)
@@ -174,6 +177,16 @@ def run(spec: RunSpec) -> RunResult:
     world = World(env, layout, assumptions, streams, writer, kpi, policy, tasks)
     if fleet:
         world.pool = _vehicle_pool(world, fleet)
+    if layout.reserve:
+        reserve_free = scenario.inbound.reserve_free if scenario.inbound else 0
+        world.storage = Storage(layout, reserve_free, estimator.metres)
+    if scenario.replenish is not None:
+        if world.storage is None:
+            raise ValueError(f"replenishment needs bulk reserve, and {layout.name} has none")
+        r = scenario.replenish
+        world.stock = Stock(
+            sorted(layout.faces), r.face_capacity_units, r.replenish_at_units, streams.stock
+        )
     movers = {
         p.id: Mover(
             env,
@@ -205,7 +218,7 @@ def run(spec: RunSpec) -> RunResult:
             )
         mover.close(shift_s)
 
-    created = sum(1 for t in tasks if t.created_s < shift_s)
+    created = sum(1 for t in world.tasks.values() if t.created_s < shift_s)
     summary = kpi.summary(shift_s, tasks_created=created, tasks_unfinished=0)
     summary = summary.model_copy(update={"tasks_unfinished": created - summary.tasks_done})
     return RunResult(log=writer.finish(summary))

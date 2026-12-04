@@ -35,6 +35,10 @@ class Track:
         self._agent = agent
         self._pending: _Leg | _Wait | None = None
 
+    @property
+    def agent(self) -> str:
+        return self._agent
+
     def hop(self, frm: str, to: str, t0_s: float, t1_s: float, speed: float | None = None) -> None:
         """One hop. It joins the pending leg if it continues it at the same speed, so a
         replay that moves along a leg at constant speed shows a speed change as a new leg."""

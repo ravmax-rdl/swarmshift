@@ -36,6 +36,8 @@ def exports(world: World, tasks: list[PickTask], shift_s: int) -> SimGen:
         yield env.timeout(tick - env.now)
         for task in due.get(tick, []):
             world.show(task, tick)
+        for task in world.due_new(tick):
+            world.show(task, tick)
         world.wake()
         tick += interval_s
 

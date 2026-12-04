@@ -4,13 +4,80 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from swarmshift.log.models import PickEvent
+from swarmshift.log.models import HandleEvent, PickEvent
 from swarmshift.log.writer import to_ms
 from swarmshift.observe.state import PersonView
 from swarmshift.sim.motion import Mover, SimGen
 from swarmshift.sim.scenario import PersonSpec
-from swarmshift.sim.work import PickLine, PickTask
+from swarmshift.sim.work import PickLine, PickTask, ReplenishTask, Task
 from swarmshift.sim.world import START_NODE, World
+
+
+def run_task(world: World, person: PersonSpec, mover: Mover, task: Task) -> SimGen:
+    """Do a task with the mover the person is using: on foot, or the vehicle they ride."""
+    if isinstance(task, PickTask):
+        yield from do_pick_task(world, person, mover, task)
+    elif isinstance(task, ReplenishTask):
+        yield from do_replenish(world, mover, task)
+    else:
+        raise TypeError(f"no job for {type(task).__name__}")
+
+
+def handle(world: World, mover: Mover, task: Task, action: str) -> SimGen:
+    """Handle in place for the action's time, then log it."""
+    t0 = world.env.now
+    yield world.env.timeout(_handle_s(world, mover, action))
+    _emit_handle(world, mover, task, mover.node, action, t0, world.env.now)
+
+
+def _handle_s(world: World, mover: Mover, action: str) -> float:
+    a = world.assumptions
+    if action == "count":
+        return a.count_time_s
+    return a.reach_handle_s if mover.kind == "reach_truck" else a.forklift_handle_s
+
+
+def _emit_handle(
+    world: World, mover: Mover, task: Task, node: str, action: str, t0: float, t1: float
+) -> None:
+    world.writer.emit(
+        HandleEvent(
+            t=to_ms(t0),
+            t1=to_ms(t1),
+            agent=mover.track.agent,
+            task=task.id,
+            node=node,
+            action=action,  # type: ignore[arg-type]
+        )
+    )
+
+
+def lane_handle(
+    world: World, mover: Mover, task: Task, slot: str, action: str, then=None
+) -> SimGen:
+    """Drive an aisle's lane end to end, handling at one slot on the way."""
+    aisle = world.layout.aisle(slot.split(".")[0])
+    yield from mover.walk_open(aisle.entry)
+
+    def on_stop(at: str, t0: float, t1: float) -> None:
+        _emit_handle(world, mover, task, at, action, t0, t1)
+        if then is not None:
+            then()
+
+    yield from mover.traverse(aisle, {slot: _handle_s(world, mover, action)}, on_stop)
+
+
+def do_replenish(world: World, mover: Mover, task: ReplenishTask) -> SimGen:
+    """Lift a pallet at its source, then lower it at the face and fill the face."""
+    assert world.storage is not None and world.stock is not None
+    if task.source in world.layout.overflow:
+        yield from lane_handle(world, mover, task, task.source, "lift")
+    else:
+        yield from mover.walk_open(task.source)
+        yield from handle(world, mover, task, "lift")
+    world.storage.take(task.source, task.sku)
+    stock = world.stock
+    yield from lane_handle(world, mover, task, task.slot, "lower", lambda: stock.refill(task.sku))
 
 
 def do_pick_task(world: World, person: PersonSpec, mover: Mover, task: PickTask) -> SimGen:
@@ -61,6 +128,8 @@ def do_pick_task(world: World, person: PersonSpec, mover: Mover, task: PickTask)
                     )
                 )
                 cursor += dur
+                if world.stock is not None and world.stock.pick(ln.sku, ln.units):
+                    world.raise_replenish(ln.sku)
 
         yield from mover.traverse(
             aisle,
