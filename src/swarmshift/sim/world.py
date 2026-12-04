@@ -93,6 +93,7 @@ class World:
         self.seen: dict[str, set[str]] = {a.id: set() for a in layout.aisles}  # by scans
         self.seen_at: dict[str, str | None] = {}  # the aisle each person's last seen scan put them
         self.scans_missing = 0.0  # share of scans the system never receives
+        self.absent: frozenset[str] = frozenset()  # people absent all shift
         self.trucks = {a.id: 0 for a in layout.aisles}  # trucks at the entry or inside
         self.backout = {a.id: 0 for a in layout.aisles}  # people backing out
         self.gate_state: dict[str, GateState] = {}

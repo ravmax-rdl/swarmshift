@@ -9,6 +9,10 @@ same kind, and park it first when it doesn't, or when there is nothing to do (sp
 
 from __future__ import annotations
 
+import math
+
+import numpy as np
+
 from swarmshift.log.models import AssignEvent, TaskDoneEvent, TaskStartEvent
 from swarmshift.log.writer import to_ms
 from swarmshift.observe.state import TASK_VEHICLE, PersonView
@@ -17,6 +21,17 @@ from swarmshift.sim.motion import Mover, SimGen
 from swarmshift.sim.scenario import PersonSpec
 from swarmshift.sim.vehicles import Vehicle
 from swarmshift.sim.world import World
+
+
+def absent_people(
+    people: list[PersonSpec], share: float, rng: np.random.Generator
+) -> frozenset[str]:
+    """floor(share × n) people, drawn per seed from the id-sorted list, absent all shift."""
+    k = math.floor(share * len(people))
+    if k == 0:
+        return frozenset()
+    ids = sorted(p.id for p in people)
+    return frozenset(str(i) for i in rng.choice(ids, size=k, replace=False))
 
 
 def worker(world: World, person: PersonSpec, foot: Mover) -> SimGen:

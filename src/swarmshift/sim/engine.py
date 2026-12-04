@@ -44,7 +44,7 @@ from swarmshift.sim.flows import (
 )
 from swarmshift.sim.motion import Mover
 from swarmshift.sim.outbound import Outbound
-from swarmshift.sim.people import worker
+from swarmshift.sim.people import absent_people, worker
 from swarmshift.sim.records import Records
 from swarmshift.sim.rng import MAX_ORDERS_PCT, MAX_SEED, MIN_ORDERS_PCT, MIN_SEED, Streams
 from swarmshift.sim.scenario import fleet as fleet_of
@@ -158,6 +158,8 @@ def run(spec: RunSpec) -> RunResult:
         tasks = assign_routes(tasks, scenario.outbound.docks, trucks, streams.routes)
     shift_s = scenario.shift.length_s
     people = sorted(scenario.people, key=lambda p: p.id)
+    absent = absent_people(people, scenario.absent, streams.absences)
+    present = [p for p in people if p.id not in absent]
     fleet = fleet_of(scenario.vehicles)
 
     writer = LogWriter(
@@ -176,6 +178,7 @@ def run(spec: RunSpec) -> RunResult:
                     licences=list(p.licences),
                     group=p.group,
                     start_node=START_NODE,
+                    absent=True if p.id in absent else None,
                 )
                 for p in people
             ]
@@ -190,6 +193,7 @@ def run(spec: RunSpec) -> RunResult:
     kpi = KpiCounters({p.id: frozenset(p.licences) for p in people}, vehicles=dict(fleet))
     world = World(env, layout, assumptions, streams, writer, kpi, policy, tasks)
     world.scans_missing = scenario.scans_missing
+    world.absent = absent
     world.records = Records(layout, assumptions.wrong_location_share, streams.wrong_locations)
     if fleet:
         world.pool = _vehicle_pool(world, fleet)
@@ -213,7 +217,7 @@ def run(spec: RunSpec) -> RunResult:
             start_node=START_NODE,
             on_wait=world.on_wait,
         )
-        for p in people
+        for p in present
     }
 
     env.process(arrivals(world, tasks))
@@ -235,7 +239,7 @@ def run(spec: RunSpec) -> RunResult:
         kpi.track_orders()
         env.process(departures(world, scenario))
     env.process(exports(world, tasks, shift_s))
-    for person in people:
+    for person in present:
         env.process(worker(world, person, movers[person.id]))
     env.process(kpi_ticks(world))
     env.run(until=shift_s)
@@ -243,7 +247,7 @@ def run(spec: RunSpec) -> RunResult:
     if world.pool is not None:
         for vehicle in world.pool.vehicles:
             vehicle.mover.close(shift_s)
-    for person in people:
+    for person in present:
         mover = movers[person.id]
         if person.id in world.open_assignment:
             mover.track.wait(
