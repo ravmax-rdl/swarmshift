@@ -10,6 +10,7 @@ same kind, and park it first when it doesn't, or when there is nothing to do (sp
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 
 import numpy as np
 
@@ -18,9 +19,9 @@ from swarmshift.log.writer import to_ms
 from swarmshift.observe.state import TASK_VEHICLE, PersonView
 from swarmshift.sim.jobs import run_task
 from swarmshift.sim.motion import Mover, SimGen
-from swarmshift.sim.scenario import PersonSpec
+from swarmshift.sim.scenario import BreaksSpec, PersonSpec
 from swarmshift.sim.vehicles import Vehicle
-from swarmshift.sim.world import World
+from swarmshift.sim.world import START_NODE, World
 
 
 def absent_people(
@@ -40,10 +41,15 @@ def worker(world: World, person: PersonSpec, foot: Mover) -> SimGen:
     licences = frozenset(person.licences)
     riding: Vehicle | None = None
     just_freed = True
+    break_due = world.break_at.get(person.id)  # None once taken, or with no breaks
     while True:
         if riding is not None and riding.failing:  # broken down: park it, report it
             yield from park(world, foot, riding)
             riding = None
+        if break_due is not None and env.now >= break_due:
+            yield from take_break(world, person, foot, riding)
+            riding, break_due, just_freed = None, None, True
+            continue
         node = riding.mover.node if riding else foot.node
         view = PersonView(
             id=person.id,
@@ -64,8 +70,13 @@ def worker(world: World, person: PersonSpec, foot: Mover) -> SimGen:
                 riding = None
                 continue
             world.open_assignment[person.id] = env.now
-            world.waiters[person.id] = env.event()
-            yield world.waiters[person.id]
+            waiter = world.waiters[person.id] = env.event()
+            if break_due is None:
+                yield waiter
+            else:  # wait for work, or for the break, whichever comes first
+                yield env.any_of([waiter, env.timeout(break_due - env.now)])
+                if not waiter.triggered:
+                    del world.waiters[person.id]
             foot.track.wait(foot.node, "assignment", world.open_assignment.pop(person.id), env.now)
             continue
         if choice.task_id not in world.views or choice.task_id in world.assigned:
@@ -109,6 +120,30 @@ def worker(world: World, person: PersonSpec, foot: Mover) -> SimGen:
         if not world.scan(person.id, "done", mover.node, task=task.id):
             yield from radio_in(world, mover)
         just_freed = True
+
+
+def take_break(world: World, person: PersonSpec, foot: Mover, riding: Vehicle | None) -> SimGen:
+    """A break of `length` from now: park any vehicle, walk to the depot, rest there. The
+    system knows the schedule, so the person is not free, and not idle in KPI 1."""
+    env = world.env
+    ends = env.now + world.break_s
+    world.free_people.pop(person.id, None)
+    world.kpi.set_free(env.now, person.id, False)
+    if riding is not None:
+        yield from park(world, foot, riding)
+    yield from foot.walk_open(START_NODE)
+    foot.start_wait("break")
+    yield env.timeout(max(0.0, ends - env.now))
+    foot.end_wait()
+    world.kpi.set_free(env.now, person.id, True)
+
+
+def break_starts(
+    people: list[PersonSpec], spec: BreaksSpec, at_s: Callable[[str], int]
+) -> dict[str, float]:
+    """Person k in id order, absent or not, starts their break at starts[k mod len(starts)]."""
+    ids = sorted(p.id for p in people)
+    return {pid: float(at_s(spec.starts[k % len(spec.starts)])) for k, pid in enumerate(ids)}
 
 
 def radio_in(world: World, mover: Mover) -> SimGen:

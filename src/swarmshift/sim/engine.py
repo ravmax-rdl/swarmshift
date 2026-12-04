@@ -44,7 +44,7 @@ from swarmshift.sim.flows import (
 )
 from swarmshift.sim.motion import Mover
 from swarmshift.sim.outbound import Outbound
-from swarmshift.sim.people import absent_people, worker
+from swarmshift.sim.people import absent_people, break_starts, worker
 from swarmshift.sim.records import Records
 from swarmshift.sim.rng import MAX_ORDERS_PCT, MAX_SEED, MIN_ORDERS_PCT, MIN_SEED, Streams
 from swarmshift.sim.scenario import fleet as fleet_of
@@ -194,6 +194,9 @@ def run(spec: RunSpec) -> RunResult:
     world = World(env, layout, assumptions, streams, writer, kpi, policy, tasks)
     world.scans_missing = scenario.scans_missing
     world.absent = absent
+    if scenario.breaks is not None:
+        world.break_at = break_starts(people, scenario.breaks, scenario.at_s)
+        world.break_s = scenario.breaks.length_min * 60.0
     world.records = Records(layout, assumptions.wrong_location_share, streams.wrong_locations)
     if fleet:
         world.pool = _vehicle_pool(world, fleet)
