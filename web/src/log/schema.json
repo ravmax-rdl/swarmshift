@@ -135,6 +135,24 @@
       "title": "GateEvent",
       "type": "object"
     },
+    "GroupTasks": {
+      "additionalProperties": false,
+      "description": "Added in 1.5.0: tasks one worker group finished, and how many were heavy.",
+      "properties": {
+        "heavy_done": {
+          "type": "integer"
+        },
+        "tasks_done": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "tasks_done",
+        "heavy_done"
+      ],
+      "title": "GroupTasks",
+      "type": "object"
+    },
     "HandleEvent": {
       "additionalProperties": false,
       "description": "Added in 1.3.0: a person or vehicle handling a pallet or counting, in place.",
@@ -518,6 +536,54 @@
       "title": "PickEvent",
       "type": "object"
     },
+    "PlaceEvent": {
+      "additionalProperties": false,
+      "description": "Added in 1.5.0: where an overflow pallet goes. `nearest` is the baselines' slot;\nSwarmshift keeps it in one `larder` slot near its face or splits it (`scatter`).",
+      "properties": {
+        "reason": {
+          "type": "string"
+        },
+        "rule": {
+          "enum": [
+            "nearest",
+            "larder",
+            "scatter"
+          ],
+          "type": "string"
+        },
+        "sku": {
+          "type": "string"
+        },
+        "slots": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "task": {
+          "type": "string"
+        },
+        "type": {
+          "const": "place",
+          "default": "place",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "task",
+        "sku",
+        "slots",
+        "rule",
+        "reason"
+      ],
+      "title": "PlaceEvent",
+      "type": "object"
+    },
     "RunHeader": {
       "additionalProperties": false,
       "properties": {
@@ -591,6 +657,17 @@
           ],
           "default": null
         },
+        "orders_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "orders_pct": {
           "type": "integer"
         },
@@ -642,7 +719,8 @@
         "policy",
         "absent_pct",
         "scans_missing_pct",
-        "overrides"
+        "overrides",
+        "orders_file"
       ],
       "title": "RunParams",
       "type": "object"
@@ -673,6 +751,20 @@
       "properties": {
         "blocked_ms": {
           "type": "integer"
+        },
+        "groups": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/GroupTasks"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "idle_people_ms": {
           "anyOf": [
@@ -776,7 +868,8 @@
         "orders_on_time",
         "orders_late",
         "wrong_location_picks",
-        "unseen_picker_catches"
+        "unseen_picker_catches",
+        "groups"
       ],
       "title": "RunSummary",
       "type": "object"
@@ -1273,6 +1366,7 @@
             "move": "#/$defs/MoveEvent",
             "override": "#/$defs/OverrideEvent",
             "pick": "#/$defs/PickEvent",
+            "place": "#/$defs/PlaceEvent",
             "safety_check": "#/$defs/SafetyCheckEvent",
             "scan": "#/$defs/ScanEvent",
             "task_cancelled": "#/$defs/TaskCancelledEvent",
@@ -1317,6 +1411,9 @@
           },
           {
             "$ref": "#/$defs/OverrideEvent"
+          },
+          {
+            "$ref": "#/$defs/PlaceEvent"
           },
           {
             "$ref": "#/$defs/GateEvent"

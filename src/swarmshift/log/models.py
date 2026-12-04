@@ -12,7 +12,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-SCHEMA_VERSION = "1.4.0"
+SCHEMA_VERSION = "1.5.0"
 
 # "vehicle" (waiting for a free vehicle) was added in 1.3.0; it is not blocked time.
 # "break" and "radio" were added in 1.4.0: a person on break, and a free person the system
@@ -80,6 +80,8 @@ class RunParams(_Model):
     absent_pct: int | None = None
     scans_missing_pct: int | None = None
     overrides: list[dict[str, str]] | None = None
+    # Added in 1.5.0: an imported order file, as "name#<8 hex digits of its SHA-256>".
+    orders_file: str | None = None
 
 
 class RunHeader(_Model):
@@ -201,6 +203,19 @@ class OverrideEvent(_Model):
     reason: str
 
 
+class PlaceEvent(_Model):
+    """Added in 1.5.0: where an overflow pallet goes. `nearest` is the baselines' slot;
+    Swarmshift keeps it in one `larder` slot near its face or splits it (`scatter`)."""
+
+    type: Literal["place"] = "place"
+    t: int
+    task: str
+    sku: str
+    slots: list[str]
+    rule: Literal["nearest", "larder", "scatter"]
+    reason: str
+
+
 class GateEvent(_Model):
     type: Literal["gate"] = "gate"
     t: int
@@ -294,6 +309,7 @@ Event = Annotated[
     | PickEvent
     | ScanEvent
     | OverrideEvent
+    | PlaceEvent
     | GateEvent
     | HandleEvent
     | VehicleEvent
@@ -307,6 +323,13 @@ Event = Annotated[
 
 
 # --- summary and the whole log ------------------------------------------------------------
+
+
+class GroupTasks(_Model):
+    """Added in 1.5.0: tasks one worker group finished, and how many were heavy."""
+
+    tasks_done: int
+    heavy_done: int
 
 
 class RunSummary(_Model):
@@ -326,6 +349,8 @@ class RunSummary(_Model):
     # state missed.
     wrong_location_picks: int | None = None
     unseen_picker_catches: int | None = None
+    # Added in 1.5.0: tasks done and heavy tasks done by worker group (the fairness check).
+    groups: dict[str, GroupTasks] | None = None
 
 
 class RunLog(_Model):

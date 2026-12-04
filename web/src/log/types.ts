@@ -17,6 +17,7 @@ export interface RunLog {
     | PickEvent
     | ScanEvent
     | OverrideEvent
+    | PlaceEvent
     | GateEvent
     | HandleEvent
     | VehicleEvent
@@ -121,6 +122,19 @@ export interface OverrideEvent {
   };
   t: number;
   type: "override";
+}
+/**
+ * Added in 1.5.0: where an overflow pallet goes. `nearest` is the baselines' slot;
+ * Swarmshift keeps it in one `larder` slot near its face or splits it (`scatter`).
+ */
+export interface PlaceEvent {
+  reason: string;
+  rule: "nearest" | "larder" | "scatter";
+  sku: string;
+  slots: string[];
+  t: number;
+  task: string;
+  type: "place";
 }
 export interface GateEvent {
   aisle: string;
@@ -243,6 +257,7 @@ export interface LayoutNode {
 }
 export interface RunParams {
   absent_pct: number | null;
+  orders_file: string | null;
   orders_pct: number;
   overrides:
     | {
@@ -261,6 +276,9 @@ export interface RunSpecInfo {
 }
 export interface RunSummary {
   blocked_ms: number;
+  groups: {
+    [k: string]: GroupTasks;
+  } | null;
   idle_people_ms: number | null;
   idle_vehicles_ms: number | null;
   idle_while_queued_ms: number;
@@ -272,4 +290,11 @@ export interface RunSummary {
   tasks_unfinished: number;
   unseen_picker_catches: number | null;
   wrong_location_picks: number | null;
+}
+/**
+ * Added in 1.5.0: tasks one worker group finished, and how many were heavy.
+ */
+export interface GroupTasks {
+  heavy_done: number;
+  tasks_done: number;
 }
