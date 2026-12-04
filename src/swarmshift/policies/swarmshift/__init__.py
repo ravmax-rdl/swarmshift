@@ -20,7 +20,7 @@ class SwarmshiftPolicy(PolicyBase):
     def __init__(self, ctx: PolicyContext, config: BaseModel | None = None) -> None:
         super().__init__(ctx, config)
         assert isinstance(self.config, SwarmshiftParams)
-        self.dispatcher = Dispatcher(self.config, ctx.ties, ctx.estimator)
+        self.dispatcher = Dispatcher(self.config, ctx.ties, ctx.estimator, ctx.roster)
         self.aisles = AisleController(self.config.k_star, self.config.t_hold_s)
         self.backout_after_s = self.config.t_backout_s
 

@@ -32,6 +32,7 @@ from swarmshift.log.models import (
 )
 from swarmshift.log.track import Track
 from swarmshift.log.writer import LogWriter
+from swarmshift.observe.state import PersonView
 from swarmshift.policies.base import PolicyContext, get_policy, policy_params
 from swarmshift.policies.estimate import Estimator
 from swarmshift.sim.flows import (
@@ -55,7 +56,7 @@ from swarmshift.sim.rng import (
     MIN_SEED,
     Streams,
 )
-from swarmshift.sim.scenario import Override, load_scenario, scenario_sources
+from swarmshift.sim.scenario import Override, PersonSpec, load_scenario, scenario_sources
 from swarmshift.sim.scenario import fleet as fleet_of
 from swarmshift.sim.stock import Stock, Storage
 from swarmshift.sim.vehicles import Vehicle, VehiclePool
@@ -119,6 +120,15 @@ def params_hash(spec: RunSpec) -> str:
     return digest.hexdigest()[:16]
 
 
+def roster(people: list[PersonSpec], absent: frozenset[str]) -> tuple[PersonView, ...]:
+    """The people present at shift start, as the WMS lists them to a policy."""
+    return tuple(
+        PersonView(id=p.id, licences=frozenset(p.licences), role=p.role, node=START_NODE)
+        for p in people
+        if p.id not in absent
+    )
+
+
 def _vehicle_pool(world: World, fleet: list[tuple[str, str]]) -> VehiclePool:
     a, layout = world.assumptions, world.layout
     if layout.parking is None:
@@ -164,9 +174,12 @@ def run(spec: RunSpec) -> RunResult:
     assumptions = load_assumptions(scenario.assumptions)
     streams = Streams(spec.seed)
     estimator = Estimator.from_assumptions(layout, assumptions)
-    policy = get_policy(
-        spec.policy, PolicyContext(layout, estimator, streams.ties), spec.policy_params
-    )
+    people = sorted(scenario.people, key=lambda p: p.id)
+    absent_share = scenario.absent if spec.absent_pct is None else spec.absent_pct / 100
+    absent = absent_people(people, absent_share, streams.absences)
+    present = [p for p in people if p.id not in absent]
+    context = PolicyContext(layout, estimator, streams.ties, roster(people, absent))
+    policy = get_policy(spec.policy, context, spec.policy_params)
     tasks = generate_pick_tasks(scenario, layout, streams, orders_pct=spec.orders_pct)
     if scenario.replenish is not None:
         tasks = draw_units(tasks, *scenario.replenish.line_units, streams.quantities)
@@ -177,10 +190,6 @@ def run(spec: RunSpec) -> RunResult:
         ]
         tasks = assign_routes(tasks, scenario.outbound.docks, trucks, streams.routes)
     shift_s = scenario.shift.length_s
-    people = sorted(scenario.people, key=lambda p: p.id)
-    absent_share = scenario.absent if spec.absent_pct is None else spec.absent_pct / 100
-    absent = absent_people(people, absent_share, streams.absences)
-    present = [p for p in people if p.id not in absent]
     fleet = fleet_of(scenario.vehicles)
 
     writer = LogWriter(

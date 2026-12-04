@@ -23,6 +23,8 @@ class SwarmshiftParams(BaseModel):
     t_hold_s: float = Field(60.0, ge=0)  # longest hold at a closed gate
     t_backout_s: float = Field(90.0, ge=0)  # blocked this long in an aisle, back out
     heavy_cap: int = Field(3, ge=1)  # heavy tasks in a row before light work comes first
+    reserve_size: int = Field(2, ge=0)  # R: counters kept counting while the floor is calm
+    reserve_release: float = Field(40.0, gt=0)  # Ŝ: total stimulus that releases them
 
     @model_validator(mode="after")
     def _thresholds_within_bounds(self) -> SwarmshiftParams:

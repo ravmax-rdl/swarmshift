@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import numpy as np
 import pytest
 from support import estimator, person, state, task
@@ -130,3 +132,67 @@ def test_a_task_whose_truck_has_left_adds_no_urgency():
     gone = task("P01", ("A01",), created_ms=0, due_ms=NOW - 1)  # its truck left a moment ago
     assert disp().urgency(at_now(gone), [gone]) == 0.0
     assert "due soon" not in disp().choose(at_now(gone), w07, everything_open).reason
+
+
+# --- the reserve pool -------------------------------------------------------------------
+
+W17 = person("W17", role="count", licences=("pick", "count"))
+W18 = person("W18", role="count", licences=("pick", "count"))
+W31 = person("W31", role="forklift", licences=("forklift", "reach", "count"))
+ROSTER = (person("W01"), W18, W17, W31, person("W40", role="count", licences=("count",)))
+
+
+def pool_disp(roster=ROSTER, **params):
+    return Dispatcher(SwarmshiftParams(**params), np.random.default_rng(0), estimator(), roster)
+
+
+def counts_and_picks(n_picks):
+    return at_now(*waiting("count", 2, 1, "C"), *waiting("pick", n_picks, 2, "P"))
+
+
+def test_pool_is_the_most_licensed_counters():
+    assert pool_disp().pool == frozenset({"W31", "W17"})  # W31 has three licences; then by id
+    assert pool_disp(reserve_size=9).pool == frozenset({"W31", "W17", "W18"})
+    assert pool_disp(reserve_size=0).pool == frozenset()
+
+
+def test_pool_counts_while_stimulus_is_low():
+    d = pool_disp(reserve_size=3)
+    c = d.choose(counts_and_picks(5), W18, everything_open)  # S = 2.5 + 6 = 8.5 < 40
+    assert c.task_id == "C01" and d.counting
+    assert c.reason == "Cycle count · reserve pool · total stimulus 8 below 40"
+
+
+def test_pool_is_released_above_s_hat():
+    d = pool_disp(reserve_size=3)
+    c = d.choose(counts_and_picks(40), W18, everything_open)  # S = 2.5 + 41 > 40
+    assert c.task_id.startswith("P") and not d.counting
+
+
+def test_pool_returns_below_08_s_hat():
+    d = pool_disp(reserve_size=3)
+    d.choose(counts_and_picks(40), W18, everything_open)
+    d.choose(counts_and_picks(30), W18, everything_open)  # S = 33.5: between 32 and 40
+    assert not d.counting
+    c = d.choose(counts_and_picks(25), W18, everything_open)  # S = 28.5 < 32
+    assert d.counting and c.task_id == "C01"
+
+
+def test_pool_member_with_no_count_waiting_takes_other_work():
+    c = pool_disp(reserve_size=3).choose(at_now(*waiting("pick", 2, 2, "P")), W18, everything_open)
+    assert c.task_id == "P01"
+
+
+def test_people_outside_the_pool_work_as_before():
+    d = pool_disp()  # W18 is not in a pool of two
+    assert "reserve pool" not in d.choose(counts_and_picks(5), W18, everything_open).reason
+
+
+def test_absent_people_are_not_in_the_pool():
+    from swarmshift.sim.engine import roster
+    from swarmshift.sim.scenario import load_scenario
+
+    people = load_scenario(Path("data/scenarios/peak.yaml")).people
+    present = roster(people, frozenset({"W17"}))
+    assert "W17" not in {p.id for p in present} and "W18" in {p.id for p in present}
+    assert pool_disp(roster=present).pool == frozenset({"W18"})  # peak's other counter

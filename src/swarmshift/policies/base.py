@@ -56,6 +56,7 @@ class PolicyContext:
     layout: Layout
     estimator: Estimator
     ties: np.random.Generator  # the run's tie-break stream; the only randomness a policy may use
+    roster: tuple[PersonView, ...] = ()  # the people present at shift start, as the WMS lists them
 
 
 class Policy(Protocol):
