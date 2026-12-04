@@ -1,8 +1,19 @@
 // Replay index: where each agent is, and what it is doing, at any time in a log.
 // Move legs run at constant speed along their path; between legs an agent stays put.
-import type { GateEvent, MoveEvent, PickEvent, RunLog, WaitEvent } from "../log/types";
+// Vehicles are agents of their own; a person riding one is where the vehicle is.
+import type {
+  AgentInfo,
+  GateEvent,
+  HandleEvent,
+  MoveEvent,
+  PickEvent,
+  RunLog,
+  VehicleEvent,
+  WaitEvent,
+} from "../log/types";
 
-export type AgentState = "moving" | "waiting" | "picking" | "idle";
+export type AgentState = "moving" | "waiting" | "picking" | "handling" | "idle";
+export type AgentKind = AgentInfo["kind"];
 export type GateState = GateEvent["state"];
 export interface Point {
   x: number;
@@ -14,6 +25,12 @@ export interface Timeline {
   agents: string[];
   positionAt(agent: string, tMs: number): Point;
   stateAt(agent: string, tMs: number): AgentState;
+  kindOf(agent: string): AgentKind;
+  // The vehicle a person is riding at a time, or null (always null for a vehicle).
+  ridingAt(agent: string, tMs: number): string | null;
+  // Direction of travel in world coordinates (radians from +x): along the current leg, or
+  // the last one when stopped; 0 before the first.
+  headingAt(agent: string, tMs: number): number;
   // An aisle's gate at a time. Open before its first gate event, and in logs without any.
   gateAt(aisle: string, tMs: number): GateState;
 }
@@ -30,11 +47,18 @@ interface Span {
   t1: number;
 }
 
+interface Ride extends Span {
+  vehicle: string;
+}
+
 interface Track {
+  kind: AgentKind;
   start: Point;
   legs: Leg[];
   waits: Span[];
   picks: Span[];
+  handles: Span[];
+  rides: Ride[];
 }
 
 // Index of the last item whose start time is <= t, or -1.
@@ -75,6 +99,21 @@ function pointAlong(leg: Leg, tMs: number): Point {
   return leg.points[leg.points.length - 1]!;
 }
 
+// Direction of the segment the leg is on at a time (the last segment with length at its end).
+function headingAlong(leg: Leg, tMs: number): number {
+  const total = leg.cumulative[leg.cumulative.length - 1]!;
+  const share = leg.t1 > leg.t ? Math.min(1, Math.max(0, (tMs - leg.t) / (leg.t1 - leg.t))) : 1;
+  const distance = share * total;
+  let heading = 0;
+  for (let i = 1; i < leg.points.length; i++) {
+    const from = leg.points[i - 1]!;
+    const to = leg.points[i]!;
+    if (to.x !== from.x || to.y !== from.y) heading = Math.atan2(to.y - from.y, to.x - from.x);
+    if (distance < leg.cumulative[i]!) break;
+  }
+  return heading;
+}
+
 export function buildTimeline(log: RunLog): Timeline {
   const nodes = new Map(log.header.layout.nodes.map((n) => [n.id, { x: n.x, y: n.y }]));
   const node = (id: string): Point => {
@@ -85,8 +124,9 @@ export function buildTimeline(log: RunLog): Timeline {
   const tracks = new Map<string, Track>();
   const gates = new Map<string, { t: number; state: GateState }[]>();
   for (const a of log.header.agents) {
-    tracks.set(a.id, { start: node(a.start_node), legs: [], waits: [], picks: [] });
+    tracks.set(a.id, { kind: a.kind, start: node(a.start_node), legs: [], waits: [], picks: [], handles: [], rides: [] });
   }
+  const openRides = new Map<string, Ride>(); // vehicle id -> the ride under way
   for (const e of log.events) {
     if (e.type === "move") {
       const move = e as MoveEvent;
@@ -102,6 +142,20 @@ export function buildTimeline(log: RunLog): Timeline {
     } else if (e.type === "pick") {
       const pick = e as PickEvent;
       tracks.get(pick.agent)?.picks.push({ t: pick.t, t1: pick.t1 });
+    } else if (e.type === "handle") {
+      const handle = e as HandleEvent;
+      tracks.get(handle.agent)?.handles.push({ t: handle.t, t1: handle.t1 });
+    } else if (e.type === "vehicle") {
+      const v = e as VehicleEvent;
+      if (v.state === "taken" && v.driver) {
+        const ride: Ride = { t: v.t, t1: Infinity, vehicle: v.vehicle };
+        tracks.get(v.driver)?.rides.push(ride);
+        openRides.set(v.vehicle, ride);
+      } else if (v.state === "parked") {
+        const ride = openRides.get(v.vehicle);
+        if (ride) ride.t1 = v.t;
+        openRides.delete(v.vehicle);
+      }
     } else if (e.type === "gate") {
       const gate = e as GateEvent;
       const list = gates.get(gate.aisle) ?? [];
@@ -111,7 +165,9 @@ export function buildTimeline(log: RunLog): Timeline {
   }
   for (const list of gates.values()) list.sort((a, b) => a.t - b.t);
   for (const track of tracks.values()) {
-    for (const list of [track.legs, track.waits, track.picks]) list.sort((a, b) => a.t - b.t);
+    for (const list of [track.legs, track.waits, track.picks, track.handles, track.rides]) {
+      list.sort((a, b) => a.t - b.t);
+    }
   }
   const trackOf = (agent: string): Track => {
     const track = tracks.get(agent);
@@ -135,7 +191,22 @@ export function buildTimeline(log: RunLog): Timeline {
       if (i >= 0 && tMs < track.legs[i]!.t1) return "moving";
       if (inside(track.waits, tMs)) return "waiting";
       if (inside(track.picks, tMs)) return "picking";
+      if (inside(track.handles, tMs)) return "handling";
       return "idle";
+    },
+    kindOf(agent) {
+      return trackOf(agent).kind;
+    },
+    ridingAt(agent, tMs) {
+      const rides = trackOf(agent).rides;
+      const i = lastStartingBy(rides, tMs);
+      return i >= 0 && tMs < rides[i]!.t1 ? rides[i]!.vehicle : null;
+    },
+    headingAt(agent, tMs) {
+      const track = trackOf(agent);
+      const i = lastStartingBy(track.legs, tMs);
+      if (i < 0) return 0;
+      return headingAlong(track.legs[i]!, Math.min(tMs, track.legs[i]!.t1));
     },
     gateAt(aisle, tMs) {
       const list = gates.get(aisle);

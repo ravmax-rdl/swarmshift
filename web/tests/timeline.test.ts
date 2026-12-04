@@ -101,3 +101,86 @@ test("a 1.1.0 log without gate events shows every gate open", async () => {
   const loaded = await loadLogFromBytes(new TextEncoder().encode(JSON.stringify(log)));
   expect(buildTimeline(loaded).gateAt("A01", 30_000)).toBe("open");
 });
+
+// P1 takes RT1 at s at 10 s, rides it a→b→c from 12 s to 32 s, lowers at c, parks at 50 s.
+function ridingLog(): RunLog {
+  const log = syntheticLog();
+  log.header.agents.push({ id: "RT1", kind: "reach_truck", licences: [], group: null, start_node: "s" });
+  log.events = [
+    { type: "move", t: 0, t1: 5_000, agent: "P1", path: ["s", "a"] },
+    { type: "vehicle", t: 10_000, vehicle: "RT1", state: "taken", driver: "P1" },
+    { type: "move", t: 12_000, t1: 32_000, agent: "RT1", path: ["a", "b", "c"] },
+    { type: "handle", t: 33_000, t1: 73_000, agent: "RT1", task: "RP0001", node: "c", action: "lower" },
+    { type: "vehicle", t: 80_000, vehicle: "RT1", state: "parked", driver: null },
+  ];
+  return log;
+}
+
+test("riding person is hidden between taken and parked", () => {
+  const tl = buildTimeline(ridingLog());
+  expect([5_000, 10_000, 40_000, 79_999, 80_000].map((t) => tl.ridingAt("P1", t))).toEqual([
+    null,
+    "RT1",
+    "RT1",
+    "RT1",
+    null,
+  ]);
+  expect(tl.ridingAt("RT1", 40_000)).toBeNull();
+});
+
+test("vehicles are listed with their kind", () => {
+  const tl = buildTimeline(ridingLog());
+  expect(tl.agents).toEqual(["P1", "RT1"]);
+  expect(tl.agents.map((a) => tl.kindOf(a))).toEqual(["picker", "reach_truck"]);
+});
+
+test("handling is a state of its own", () => {
+  const tl = buildTimeline(ridingLog());
+  expect(tl.stateAt("RT1", 50_000)).toBe("handling");
+  expect(tl.stateAt("RT1", 75_000)).toBe("idle");
+});
+
+test("a vehicle faces along its leg, and keeps the last heading when it stops", () => {
+  const tl = buildTimeline(ridingLog());
+  expect(tl.headingAt("RT1", 15_000)).toBeCloseTo(0, 6); // a→b runs along +x
+  expect(tl.headingAt("RT1", 30_000)).toBeCloseTo(Math.PI / 2, 6); // b→c runs along +y
+  expect(tl.headingAt("RT1", 50_000)).toBeCloseTo(Math.PI / 2, 6);
+  expect(tl.headingAt("RT1", 0)).toBe(0);
+});
+
+test("gate states include truck and backout", () => {
+  const log = syntheticLog();
+  log.events.push(
+    { type: "gate", t: 10_000, aisle: "A01", state: "truck" },
+    { type: "gate", t: 20_000, aisle: "A01", state: "backout" },
+  );
+  const tl = buildTimeline(log);
+  expect([tl.gateAt("A01", 15_000), tl.gateAt("A01", 25_000)]).toEqual(["truck", "backout"]);
+});
+
+test("a 1.2.0 log still replays", async () => {
+  const bytes = new Uint8Array(await Bun.file("../tests/fixtures/log-1.2.0.json.gz").arrayBuffer());
+  const log = await loadLogFromBytes(bytes);
+  expect(log.header.schema_version).toBe("1.2.0");
+  const tl = buildTimeline(log);
+  for (const agent of tl.agents) {
+    expect(tl.kindOf(agent)).toBe("picker");
+    expect(tl.ridingAt(agent, 600_000)).toBeNull();
+    const p = tl.positionAt(agent, 600_000);
+    expect(Number.isFinite(p.x) && Number.isFinite(p.y)).toBe(true);
+  }
+});
+
+test("the full-floor golden replays every agent, vehicles included", async () => {
+  const bytes = new Uint8Array(await Bun.file("../tests/golden/tiny-full-swarmshift-0.json.gz").arrayBuffer());
+  const tl = buildTimeline(await loadLogFromBytes(bytes));
+  expect(tl.agents.filter((a) => tl.kindOf(a) !== "picker")).toEqual(["FL1", "RT1"]);
+  const riders = new Set<string>();
+  for (let t = 0; t <= tl.durationMs; t += 30_000) {
+    for (const agent of tl.agents) {
+      const v = tl.ridingAt(agent, t);
+      if (v) riders.add(`${agent}:${v}`);
+    }
+  }
+  expect([...riders].sort()).toEqual(["W04:RT1", "W05:FL1"]);
+});
