@@ -17,6 +17,7 @@ from swarmshift.kpi.counters import KpiCounters
 from swarmshift.log.models import (
     GateEvent,
     GateState,
+    TaskCancelledEvent,
     TaskCreatedEvent,
     TaskVisibleEvent,
     WaitReason,
@@ -25,10 +26,12 @@ from swarmshift.log.writer import LogWriter, to_ms
 from swarmshift.observe.state import TASK_VEHICLE, ObservedState, PersonView, TaskView
 from swarmshift.policies.base import Policy
 from swarmshift.sim.motion import Lanes
+from swarmshift.sim.outbound import Outbound
 from swarmshift.sim.rng import Streams
 from swarmshift.sim.stock import Stock, Storage
 from swarmshift.sim.vehicles import VehiclePool
 from swarmshift.sim.work import (
+    LoadTask,
     PickLine,
     PickTask,
     PutawayTask,
@@ -69,7 +72,8 @@ class World:
         self.tasks: dict[str, Task] = {t.id: t for t in tasks}
         self._new: list[Task] = []  # created during the run, not yet visible
         self._ids: dict[str, int] = {}
-        self.cancelled = 0  # tasks that could not be done, each logged with its reason
+        self.cancelled: set[str] = set()  # tasks that could not be done, each logged
+        self.outbound: Outbound | None = None  # set when the scenario has outbound trucks
         self.stops_by_aisle: dict[str, dict[str, list[PickLine]]] = {
             t.id: dict(group_by_aisle(s_shape_order(t.lines, layout))) for t in tasks
         }
@@ -119,7 +123,14 @@ class World:
         }
         if isinstance(task, PickTask):
             order = self.aisle_order[task.id]
-            return TaskView(**common, first_aisle=order[0], aisles=order, lines=len(task.lines))
+            return TaskView(
+                **common,
+                first_aisle=order[0],
+                aisles=order,
+                lines=len(task.lines),
+                end=self.layout.staging[task.dock] if task.dock else "",
+                due_ms=to_ms(task.due_s) if task.due_s is not None else None,
+            )
         if isinstance(task, ReplenishTask):
             face_exit = self.layout.aisle(task.aisle).exit
             if task.source in self.layout.overflow:
@@ -136,6 +147,14 @@ class World:
             return TaskView(**common, first_aisle="", start=task.dock, end=task.staging)
         if isinstance(task, PutawayTask):
             return TaskView(**common, first_aisle="", start=task.staging)
+        if isinstance(task, LoadTask):
+            return TaskView(
+                **common,
+                first_aisle="",
+                start=task.staging,
+                end=task.dock,
+                due_ms=to_ms(task.depart_s),
+            )
         raise TypeError(f"no view for {type(task).__name__}")
 
     def due_new(self, tick_s: float) -> list[Task]:
@@ -159,6 +178,36 @@ class World:
             TaskCreatedEvent(t=self.now_ms(), task=task.id, cls=task.cls, lines=lines, **created)
         )
         self.kpi.task_waiting(self.env.now, task.cls, +1)
+
+    def cancel(self, task_id: str, reason: str, *, waiting: bool) -> None:
+        """Give up a task, with its reason. A waiting task leaves the queue unassigned."""
+        task = self.tasks[task_id]
+        self.cancelled.add(task_id)
+        if waiting:
+            self.assigned.add(task_id)  # never offered again
+            self._new = [t for t in self._new if t.id != task_id]
+            self._waiting = None
+            self.kpi.task_waiting(self.env.now, task.cls, -1)
+        self.writer.emit(TaskCancelledEvent(t=self.now_ms(), task=task_id, reason=reason))
+
+    def stage_order(self, task: PickTask) -> None:
+        """A finished pick list reaches its staging lane."""
+        if self.outbound is None or task.dock is None or task.due_s is None:
+            return
+        orders = self.outbound.stage(task.id, task.dock, task.due_s, self.env.now)
+        if orders is not None:
+            self.add_load(task.dock, task.due_s, orders)
+
+    def add_load(self, dock: str, depart_s: int, orders: tuple[str, ...]) -> None:
+        load = LoadTask(
+            id=self.next_id("LD"),
+            created_s=self.env.now,
+            dock=dock,
+            staging=self.layout.staging[dock],
+            depart_s=depart_s,
+            orders=orders,
+        )
+        self.add_task(load, node=load.staging, due=to_ms(depart_s), dock=dock)
 
     def raise_replenish(self, sku: str) -> None:
         assert self.storage is not None

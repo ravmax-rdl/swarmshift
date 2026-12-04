@@ -10,6 +10,7 @@ from swarmshift.observe.state import PersonView
 from swarmshift.sim.motion import Mover, SimGen
 from swarmshift.sim.scenario import PersonSpec
 from swarmshift.sim.work import (
+    LoadTask,
     PickLine,
     PickTask,
     PutawayTask,
@@ -31,6 +32,8 @@ def run_task(world: World, person: PersonSpec, mover: Mover, task: Task) -> SimG
         yield from do_unload(world, mover, task)
     elif isinstance(task, PutawayTask):
         return (yield from do_putaway(world, mover, task))
+    elif isinstance(task, LoadTask):
+        yield from do_load(world, mover, task)
     else:
         raise TypeError(f"no job for {type(task).__name__}")
     return None
@@ -136,8 +139,18 @@ def do_putaway(world: World, mover: Mover, task: PutawayTask) -> SimGen:
     return None
 
 
+def do_load(world: World, mover: Mover, task: LoadTask) -> SimGen:
+    """Take a closed pallet from its staging lane onto its truck at the dock."""
+    yield from mover.walk_open(task.staging)
+    yield from mover.walk_open(task.dock)
+    yield from handle(world, mover, task, "load")
+    assert world.outbound is not None
+    world.outbound.loaded(task.orders, world.env.now)
+
+
 def do_pick_task(world: World, person: PersonSpec, mover: Mover, task: PickTask) -> SimGen:
-    """Walk the pick list aisle by aisle, in the order the policy routes it, then go back."""
+    """Walk the pick list aisle by aisle, in the order the policy routes it, then take the
+    order to its staging lane, or back to the depot when there is no outbound."""
     env, policy, layout = world.env, world.policy, world.layout
     licences = frozenset(person.licences)
 
@@ -195,4 +208,8 @@ def do_pick_task(world: World, person: PersonSpec, mover: Mover, task: PickTask)
             on_exit=lambda a=aisle.id: world.check(a, -1),
         )
         remaining.remove(aisle.id)
-    yield from mover.walk_open(START_NODE)
+    if task.dock is None:
+        yield from mover.walk_open(START_NODE)
+    else:  # the order goes to its dock's staging lane
+        yield from mover.walk_open(layout.staging[task.dock])
+        world.stage_order(task)

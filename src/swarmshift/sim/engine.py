@@ -34,14 +34,15 @@ from swarmshift.log.track import Track
 from swarmshift.log.writer import LogWriter
 from swarmshift.policies.base import PolicyContext, get_policy, policy_params
 from swarmshift.policies.estimate import Estimator
-from swarmshift.sim.flows import arrivals, exports, inbound, kpi_ticks
+from swarmshift.sim.flows import arrivals, departures, exports, inbound, kpi_ticks
 from swarmshift.sim.motion import Mover
+from swarmshift.sim.outbound import Outbound
 from swarmshift.sim.people import worker
 from swarmshift.sim.rng import MAX_ORDERS_PCT, MAX_SEED, MIN_ORDERS_PCT, MIN_SEED, Streams
 from swarmshift.sim.scenario import VehiclesSpec, load_scenario
 from swarmshift.sim.stock import Stock, Storage
 from swarmshift.sim.vehicles import Vehicle, VehiclePool
-from swarmshift.sim.work import draw_units, generate_pick_tasks
+from swarmshift.sim.work import assign_routes, draw_units, generate_pick_tasks
 from swarmshift.sim.world import START_NODE, World
 
 
@@ -142,6 +143,12 @@ def run(spec: RunSpec) -> RunResult:
     tasks = generate_pick_tasks(scenario, layout, streams, orders_pct=spec.orders_pct)
     if scenario.replenish is not None:
         tasks = draw_units(tasks, *scenario.replenish.line_units, streams.quantities)
+    if scenario.outbound is not None:
+        trucks = [
+            (scenario.at_s(d.orders_until), scenario.at_s(d.depart))
+            for d in scenario.outbound.departures
+        ]
+        tasks = assign_routes(tasks, scenario.outbound.docks, trucks, streams.routes)
     shift_s = scenario.shift.length_s
     people = sorted(scenario.people, key=lambda p: p.id)
     fleet = _fleet(scenario.vehicles)
@@ -203,6 +210,15 @@ def run(spec: RunSpec) -> RunResult:
     env.process(arrivals(world, tasks))
     if scenario.inbound is not None:
         env.process(inbound(world, scenario))
+    if scenario.outbound is not None:
+        world.outbound = Outbound(
+            assumptions.outbound_pallet_orders, assumptions.outbound_close_lead_s
+        )
+        for task in tasks:
+            if task.dock is not None and task.due_s is not None and task.created_s < shift_s:
+                world.outbound.expect(task.id, task.dock, task.due_s)
+        kpi.track_orders()
+        env.process(departures(world, scenario))
     env.process(exports(world, tasks, shift_s))
     for person in people:
         env.process(worker(world, person, movers[person.id]))
@@ -221,7 +237,8 @@ def run(spec: RunSpec) -> RunResult:
         mover.close(shift_s)
 
     created = sum(1 for t in world.tasks.values() if t.created_s < shift_s)
-    summary = kpi.summary(shift_s, tasks_created=created, tasks_unfinished=0)
-    unfinished = created - summary.tasks_done - world.cancelled
+    orders_due = world.outbound.due() if world.outbound else None
+    summary = kpi.summary(shift_s, created, tasks_unfinished=0, orders_due=orders_due)
+    unfinished = created - summary.tasks_done - len(world.cancelled)
     summary = summary.model_copy(update={"tasks_unfinished": unfinished})
     return RunResult(log=writer.finish(summary))

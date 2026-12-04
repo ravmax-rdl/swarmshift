@@ -24,6 +24,8 @@ class PickTask:
     id: str
     created_s: float
     lines: tuple[PickLine, ...]
+    dock: str | None = None  # the outbound dock whose staging lane the order goes to
+    due_s: int | None = None  # its truck's departure, if it has one this shift
 
 
 @dataclass(frozen=True)
@@ -65,7 +67,20 @@ class PutawayTask:
     sku: str
 
 
-Task = PickTask | ReplenishTask | UnloadTask | PutawayTask
+@dataclass(frozen=True)
+class LoadTask:
+    """Take one closed outbound pallet from its staging lane onto its truck."""
+
+    cls: ClassVar[str] = "load"
+    id: str
+    created_s: float
+    dock: str
+    staging: str
+    depart_s: int
+    orders: tuple[str, ...]
+
+
+Task = PickTask | ReplenishTask | UnloadTask | PutawayTask | LoadTask
 
 
 def generate_pick_tasks(
@@ -131,3 +146,17 @@ def group_by_aisle(lines: list[PickLine]) -> list[tuple[str, list[PickLine]]]:
         else:
             groups.append((ln.aisle, [ln]))
     return groups
+
+
+def assign_routes(
+    tasks: list[PickTask], docks: list[str], departures: list[tuple[int, int]], rng
+) -> list[PickTask]:
+    """Give every order an outbound dock (from the routes stream, in task order) and the
+    departure of the first truck whose cut-off is later than the order."""
+    from swarmshift.sim.outbound import departure_for
+
+    picks = rng.integers(len(docks), size=len(tasks))
+    return [
+        replace(t, dock=docks[int(k)], due_s=departure_for(t.created_s, departures))
+        for t, k in zip(tasks, picks, strict=True)
+    ]
