@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import itertools
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from typing import ClassVar
 
@@ -80,7 +82,18 @@ class LoadTask:
     orders: tuple[str, ...]
 
 
-Task = PickTask | ReplenishTask | UnloadTask | PutawayTask | LoadTask
+@dataclass(frozen=True)
+class CountTask:
+    """Count the stock at a list of forward faces in one aisle, front to back."""
+
+    cls: ClassVar[str] = "count"
+    id: str
+    created_s: float
+    aisle: str
+    faces: tuple[str, ...]  # the SKUs whose faces are counted
+
+
+Task = PickTask | ReplenishTask | UnloadTask | PutawayTask | LoadTask | CountTask
 
 
 def generate_pick_tasks(
@@ -160,3 +173,20 @@ def assign_routes(
         replace(t, dock=docks[int(k)], due_s=departure_for(t.created_s, departures))
         for t, k in zip(tasks, picks, strict=True)
     ]
+
+
+def sweep_lists(layout: Layout, per_list: int) -> Iterator[tuple[str, tuple[str, ...]]]:
+    """The blanket count sweep: every face, aisle by aisle in floor order and front to back,
+    cut into lists of up to `per_list` faces that never span two aisles. It starts again
+    at the first aisle when it reaches the end."""
+    lists = []
+    for aisle in layout.aisles:
+        rank = {slot: i for i, slot in enumerate(aisle.slots)}
+        faces = sorted(
+            (f for f in layout.faces.values() if f.aisle == aisle.id),
+            key=lambda f: (rank[f.slot], f.side, f.level, f.sku),
+        )
+        skus = [f.sku for f in faces]
+        lists += [(aisle.id, tuple(skus[i : i + per_list])) for i in range(0, len(skus), per_list)]
+    if lists:
+        yield from itertools.cycle(lists)

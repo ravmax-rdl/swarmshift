@@ -8,6 +8,7 @@ builds the `ObservedState` snapshot that is all a policy ever sees.
 from __future__ import annotations
 
 import math
+from collections.abc import Iterator
 
 import simpy
 
@@ -31,6 +32,7 @@ from swarmshift.sim.rng import Streams
 from swarmshift.sim.stock import Stock, Storage
 from swarmshift.sim.vehicles import VehiclePool
 from swarmshift.sim.work import (
+    CountTask,
     LoadTask,
     PickLine,
     PickTask,
@@ -74,6 +76,7 @@ class World:
         self._ids: dict[str, int] = {}
         self.cancelled: set[str] = set()  # tasks that could not be done, each logged
         self.outbound: Outbound | None = None  # set when the scenario has outbound trucks
+        self.sweep: Iterator[tuple[str, tuple[str, ...]]] | None = None  # the count sweep
         self.stops_by_aisle: dict[str, dict[str, list[PickLine]]] = {
             t.id: dict(group_by_aisle(s_shape_order(t.lines, layout))) for t in tasks
         }
@@ -147,6 +150,10 @@ class World:
             return TaskView(**common, first_aisle="", start=task.dock, end=task.staging)
         if isinstance(task, PutawayTask):
             return TaskView(**common, first_aisle="", start=task.staging)
+        if isinstance(task, CountTask):
+            return TaskView(
+                **common, first_aisle=task.aisle, aisles=(task.aisle,), lines=len(task.faces)
+            )
         if isinstance(task, LoadTask):
             return TaskView(
                 **common,
@@ -173,7 +180,10 @@ class World:
         """A task created during the run: logged now, visible at the next export tick."""
         self.tasks[task.id] = task
         self._new.append(task)
-        lines = len(task.lines) if isinstance(task, PickTask) else 0
+        if isinstance(task, PickTask):
+            lines = len(task.lines)
+        else:
+            lines = len(task.faces) if isinstance(task, CountTask) else 0
         self.writer.emit(
             TaskCreatedEvent(t=self.now_ms(), task=task.id, cls=task.cls, lines=lines, **created)
         )
@@ -226,6 +236,16 @@ class World:
     def mark_assigned(self, task_id: str) -> None:
         self.assigned.add(task_id)
         self._waiting = None
+        if isinstance(self.tasks[task_id], CountTask):
+            self.release_count()  # the sweep keeps its window of lists waiting
+
+    def release_count(self) -> None:
+        """Release the sweep's next count list."""
+        if self.sweep is None:
+            return
+        aisle, faces = next(self.sweep)
+        task = CountTask(id=self.next_id("CC"), created_s=self.env.now, aisle=aisle, faces=faces)
+        self.add_task(task, node=self.layout.aisle(aisle).entry)
 
     def observed_state(self) -> ObservedState:
         if self._waiting is None:  # rebuilt only after a task becomes visible or is assigned

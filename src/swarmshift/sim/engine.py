@@ -42,7 +42,7 @@ from swarmshift.sim.rng import MAX_ORDERS_PCT, MAX_SEED, MIN_ORDERS_PCT, MIN_SEE
 from swarmshift.sim.scenario import VehiclesSpec, load_scenario
 from swarmshift.sim.stock import Stock, Storage
 from swarmshift.sim.vehicles import Vehicle, VehiclePool
-from swarmshift.sim.work import assign_routes, draw_units, generate_pick_tasks
+from swarmshift.sim.work import assign_routes, draw_units, generate_pick_tasks, sweep_lists
 from swarmshift.sim.world import START_NODE, World
 
 
@@ -210,6 +210,10 @@ def run(spec: RunSpec) -> RunResult:
     env.process(arrivals(world, tasks))
     if scenario.inbound is not None:
         env.process(inbound(world, scenario))
+    if scenario.counts is not None and scenario.counts.sweep:
+        world.sweep = sweep_lists(layout, assumptions.count_list_locations)
+        for _ in range(assumptions.count_sweep_window):
+            world.release_count()
     if scenario.outbound is not None:
         world.outbound = Outbound(
             assumptions.outbound_pallet_orders, assumptions.outbound_close_lead_s

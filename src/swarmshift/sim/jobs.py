@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from collections import defaultdict
 
+from swarmshift.floor.layout import Aisle
 from swarmshift.log.models import HandleEvent, PickEvent
 from swarmshift.log.writer import to_ms
 from swarmshift.observe.state import PersonView
 from swarmshift.sim.motion import Mover, SimGen
 from swarmshift.sim.scenario import PersonSpec
 from swarmshift.sim.work import (
+    CountTask,
     LoadTask,
     PickLine,
     PickTask,
@@ -34,6 +36,8 @@ def run_task(world: World, person: PersonSpec, mover: Mover, task: Task) -> SimG
         return (yield from do_putaway(world, mover, task))
     elif isinstance(task, LoadTask):
         yield from do_load(world, mover, task)
+    elif isinstance(task, CountTask):
+        yield from do_count(world, person, mover, task)
     else:
         raise TypeError(f"no job for {type(task).__name__}")
     return None
@@ -148,10 +152,50 @@ def do_load(world: World, mover: Mover, task: LoadTask) -> SimGen:
     world.outbound.loaded(task.orders, world.env.now)
 
 
+def enter_aisle(world: World, person: PersonSpec, mover: Mover, aisle: Aisle) -> SimGen:
+    """Walk to an aisle's entry and wait there until the policy admits the person."""
+    env = world.env
+    yield from mover.walk_open(aisle.entry)
+    arrived_ms = world.now_ms()
+    view = PersonView(
+        id=person.id, licences=frozenset(person.licences), role=person.role, node=mover.node
+    )
+    while hold_ms := world.policy.admit(
+        world.observed_state(), view, aisle.id, world.now_ms() - arrived_ms
+    ):
+        mover.start_wait("gate")
+        yield env.any_of([world.floor_changed(), env.timeout(hold_ms / 1000)])
+    mover.end_wait()
+
+
+def do_count(world: World, person: PersonSpec, mover: Mover, task: CountTask) -> SimGen:
+    """Count a list's faces front to back in one pass of the aisle, then go back."""
+    layout, count_s = world.layout, world.assumptions.count_time_s
+    aisle = layout.aisle(task.aisle)
+    yield from enter_aisle(world, person, mover, aisle)
+    per_slot: dict[str, list[str]] = defaultdict(list)
+    for sku in task.faces:
+        per_slot[layout.faces[sku].slot].append(sku)
+
+    def on_stop(slot: str, t0: float, _t1: float) -> None:
+        for k, _ in enumerate(per_slot[slot]):
+            start = t0 + k * count_s
+            _emit_handle(world, mover, task, slot, "count", start, start + count_s)
+
+    yield from mover.traverse(
+        aisle,
+        {slot: count_s * len(skus) for slot, skus in per_slot.items()},
+        on_stop,
+        on_enter=lambda: world.check(aisle.id, +1),
+        on_exit=lambda: world.check(aisle.id, -1),
+    )
+    yield from mover.walk_open(START_NODE)
+
+
 def do_pick_task(world: World, person: PersonSpec, mover: Mover, task: PickTask) -> SimGen:
     """Walk the pick list aisle by aisle, in the order the policy routes it, then take the
     order to its staging lane, or back to the depot when there is no outbound."""
-    env, policy, layout = world.env, world.policy, world.layout
+    policy, layout = world.policy, world.layout
     licences = frozenset(person.licences)
 
     def view() -> PersonView:
@@ -166,14 +210,7 @@ def do_pick_task(world: World, person: PersonSpec, mover: Mover, task: PickTask)
                 f"which is not on its list {tuple(remaining)}"
             )
         aisle = layout.aisle(route.aisle)
-        yield from mover.walk_open(aisle.entry)
-        arrived_ms = world.now_ms()
-        while hold_ms := policy.admit(
-            world.observed_state(), view(), aisle.id, world.now_ms() - arrived_ms
-        ):
-            mover.start_wait("gate")
-            yield env.any_of([world.floor_changed(), env.timeout(hold_ms / 1000)])
-        mover.end_wait()
+        yield from enter_aisle(world, person, mover, aisle)
         lines = world.stops_by_aisle[task.id][aisle.id]
         per_slot: dict[str, list[tuple[PickLine, float]]] = defaultdict(list)
         for ln in lines:
