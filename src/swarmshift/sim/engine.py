@@ -174,6 +174,7 @@ def run(spec: RunSpec) -> RunResult:
     env = simpy.Environment()
     kpi = KpiCounters({p.id: frozenset(p.licences) for p in people}, vehicles=dict(fleet))
     world = World(env, layout, assumptions, streams, writer, kpi, policy, tasks)
+    world.scans_missing = scenario.scans_missing
     if fleet:
         world.pool = _vehicle_pool(world, fleet)
     if layout.reserve:

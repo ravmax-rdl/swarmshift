@@ -1,9 +1,10 @@
 """One process per person: become free, ask the policy for work, do it, repeat.
 
-A task that needs a vehicle is done on one. The engine reserves the vehicle when the task
-is assigned; the person walks to the parking area, waits there if none is free after all,
-and rides it. They keep it while their next task needs the same kind, and park it first
-when it doesn't, or when there is nothing to do (spec §5.3).
+A finished task sends a done scan. If it is lost, the system learns the person is free
+only when they radio in. A task that needs a vehicle is done on one. The engine reserves
+the vehicle when the task is assigned; the person walks to the parking area, waits there
+if none is free after all, and rides it. They keep it while their next task needs the
+same kind, and park it first when it doesn't, or when there is nothing to do (spec §5.3).
 """
 
 from __future__ import annotations
@@ -86,7 +87,18 @@ def worker(world: World, person: PersonSpec, foot: Mover) -> SimGen:
         else:
             world.cancel(task.id, gave_up, waiting=False)
         kpi.set_free(env.now, person.id, True)
+        mover = riding.mover if riding else foot
+        if not world.scan(person.id, "done", mover.node, task=task.id):
+            yield from radio_in(world, mover)
         just_freed = True
+
+
+def radio_in(world: World, mover: Mover) -> SimGen:
+    """The done scan was lost, so the system doesn't know the person is free. They wait
+    for work that never comes, then radio in (spec §5.4)."""
+    mover.start_wait("radio")
+    yield world.env.timeout(world.assumptions.radio_in_s)
+    mover.end_wait()
 
 
 def collect(

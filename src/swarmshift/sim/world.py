@@ -18,6 +18,7 @@ from swarmshift.kpi.counters import KpiCounters
 from swarmshift.log.models import (
     GateEvent,
     GateState,
+    ScanEvent,
     TaskCancelledEvent,
     TaskCreatedEvent,
     TaskVisibleEvent,
@@ -46,6 +47,9 @@ from swarmshift.sim.work import (
 
 START_NODE = "depot"
 BLOCKED_REASONS: frozenset[WaitReason] = frozenset({"slot", "entry", "truck", "gate"})
+SEEN_INSIDE = frozenset({"check_in", "pick", "count"})  # scans that place a person in an aisle
+SKU_SCANS = frozenset({"pick", "count"})  # the scans that can arrive twice
+DUPLICATE_DELAY_MS = 1000
 
 
 class World:
@@ -82,9 +86,11 @@ class World:
         }
         self.aisle_order = {tid: tuple(groups) for tid, groups in self.stops_by_aisle.items()}
 
-        self.occupancy = {a.id: 0 for a in layout.aisles}  # observed: checked-in people
+        self.occupancy = {a.id: 0 for a in layout.aisles}  # observed: people seen inside
         self.inside: dict[str, set[str]] = {a.id: set() for a in layout.aisles}  # true
         self.seen: dict[str, set[str]] = {a.id: set() for a in layout.aisles}  # by scans
+        self.seen_at: dict[str, str | None] = {}  # the aisle each person's last seen scan put them
+        self.scans_missing = 0.0  # share of scans the system never receives
         self.trucks = {a.id: 0 for a in layout.aisles}  # trucks at the entry or inside
         self.backout = {a.id: 0 for a in layout.aisles}  # people backing out
         self.gate_state: dict[str, GateState] = {}
@@ -291,21 +297,86 @@ class World:
 
     def check(self, aisle_id: str, delta: int, who: str) -> None:
         """A person checks in (+1) to an aisle or out (-1). They are truly inside from
-        check-in to check-out; the system sees them by the scans that arrive, which in this
-        model is every one, so the observed occupants are the true ones."""
+        check-in to check-out, and the system sees them by the scans that arrive. The gate
+        is refreshed either way, because the driver's check waits on the true state."""
         if delta > 0:
             self.inside[aisle_id].add(who)
         else:
             self.inside[aisle_id].discard(who)
-        self._scan(aisle_id, who, delta)
-        self.occupancy[aisle_id] = len(self.seen[aisle_id])
-        self.refresh_gate(aisle_id)
+        kind = "check_in" if delta > 0 else "check_out"
+        changed = self._place(who, kind, aisle_id) if self._log_scan(who, kind, aisle_id) else []
+        for aisle in sorted({*changed, aisle_id}):
+            self.refresh_gate(aisle)
 
-    def _scan(self, aisle_id: str, who: str, delta: int) -> None:
-        if delta > 0:
-            self.seen[aisle_id].add(who)
-        else:
-            self.seen[aisle_id].discard(who)
+    # --- scans ---------------------------------------------------------------------------
+
+    def scan(
+        self,
+        agent: str,
+        kind: str,
+        location: str,
+        *,
+        aisle: str | None = None,
+        task: str | None = None,
+        sku: str | None = None,
+        qty: int | None = None,
+        truth: list[str] | None = None,
+        at_ms: int | None = None,
+    ) -> bool:
+        """A scan, logged whether or not it arrives; True if the system received it.
+        A scan that arrives moves the person's seen aisle: a check-in, pick or count scan
+        puts them in `aisle`, and any other scan takes them out (spec §5.4)."""
+        arrived = self._log_scan(agent, kind, location, task, sku, qty, truth, at_ms)
+        if arrived:
+            for changed in self._place(agent, kind, aisle):
+                self.refresh_gate(changed)
+        return arrived
+
+    def _log_scan(
+        self,
+        agent: str,
+        kind: str,
+        location: str,
+        task: str | None = None,
+        sku: str | None = None,
+        qty: int | None = None,
+        truth: list[str] | None = None,
+        at_ms: int | None = None,
+    ) -> bool:
+        # Both draws are made every time, so one rate never shifts the other stream.
+        lost = bool(self.streams.scans.random() < self.scans_missing)
+        twice = kind in SKU_SCANS and bool(
+            self.streams.duplicates.random() < self.assumptions.duplicate_scan_share
+        )
+        t = self.now_ms() if at_ms is None else at_ms
+        fields = {"agent": agent, "kind": kind, "location": location, "task": task, "sku": sku}
+        self.writer.emit(
+            ScanEvent(t=t, missing=lost, qty=qty, truth=list(truth) if truth else None, **fields)
+        )
+        if twice and not lost:
+            copy = [*(truth or []), "duplicate"]
+            self.writer.emit(
+                ScanEvent(t=t + DUPLICATE_DELAY_MS, missing=False, qty=qty, truth=copy, **fields)
+            )
+        return not lost
+
+    def _place(self, who: str, kind: str, aisle: str | None) -> list[str]:
+        """Move a person's seen aisle after a scan that arrived; the aisles that changed."""
+        now = aisle if kind in SEEN_INSIDE else None
+        before = self.seen_at.get(who)
+        if now == before:
+            return []
+        self.seen_at[who] = now
+        changed = []
+        if before is not None:
+            self.seen[before].discard(who)
+            self.occupancy[before] = len(self.seen[before])
+            changed.append(before)
+        if now is not None:
+            self.seen[now].add(who)
+            self.occupancy[now] = len(self.seen[now])
+            changed.append(now)
+        return changed
 
     def truck_at(self, aisle_id: str, delta: int) -> None:
         """A truck arrives at an aisle's entry (+1), or leaves the aisle (-1)."""

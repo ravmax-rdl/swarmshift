@@ -78,3 +78,46 @@ def state(
         trucks=dict(trucks or {}),
         backout=frozenset(backout),
     )
+
+
+ASSUMPTIONS = Path("data/assumptions.yaml")
+
+
+def assumptions_with(tmp_path: Path, **values: float) -> Path:
+    """A copy of the repo's assumptions with some plain values replaced."""
+    import re
+
+    text = ASSUMPTIONS.read_text()
+    for key, value in values.items():
+        text, n = re.subn(rf"^{key}: \{{value: [^,]+", f"{key}: {{value: {value}", text, flags=re.M)
+        assert n == 1, f"no plain assumption {key}"
+    path = tmp_path / "assumptions.yaml"
+    path.write_text(text)
+    return path
+
+
+def bare_world(layout: Layout | None = None, policy: str = "fifo"):
+    """A World with no processes running, to drive its bookkeeping by hand."""
+    import simpy
+
+    from swarmshift.assumptions import load_assumptions
+    from swarmshift.kpi.counters import KpiCounters
+    from swarmshift.log.writer import LogWriter
+    from swarmshift.policies.base import get_policy
+    from swarmshift.sim.rng import Streams
+    from swarmshift.sim.world import World
+
+    layout = layout or docks_layout()
+    context = PolicyContext(
+        layout=layout, estimator=estimator(layout), ties=np.random.default_rng(0)
+    )
+    return World(
+        simpy.Environment(),
+        layout,
+        load_assumptions(ASSUMPTIONS),
+        Streams(0),
+        LogWriter(None),  # type: ignore[arg-type]  # the header is only read by finish()
+        KpiCounters({}),
+        get_policy(policy, context),
+        [],
+    )

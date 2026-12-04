@@ -112,6 +112,7 @@ def truck_admitted(world: World, mover: Mover, aisle: Aisle) -> SimGen:
                 t=world.now_ms(), aisle=aisle.id, truck=mover.track.agent, unseen=unseen
             )
         )
+        world.kpi.catch()
         while world.inside[aisle.id]:
             mover.start_wait("gate")
             yield world.floor_changed()
@@ -209,9 +210,18 @@ def do_count(world: World, person: PersonSpec, mover: Mover, task: CountTask) ->
         per_slot[layout.faces[sku].slot].append(sku)
 
     def on_stop(slot: str, t0: float, _t1: float) -> None:
-        for k, _ in enumerate(per_slot[slot]):
+        for k, sku in enumerate(per_slot[slot]):
             start = t0 + k * count_s
             _emit_handle(world, mover, task, slot, "count", start, start + count_s)
+            world.scan(
+                person.id,
+                "count",
+                layout.faces[sku].id,
+                aisle=aisle.id,
+                task=task.id,
+                sku=sku,
+                at_ms=to_ms(start + count_s),
+            )
 
     yield from mover.traverse(
         aisle,
@@ -252,7 +262,7 @@ def do_pick_task(world: World, person: PersonSpec, mover: Mover, task: PickTask)
             per_slot[ln.slot].append((ln, round(float(dur), 3)))
         stops = {slot: round(sum(d for _, d in items), 3) for slot, items in per_slot.items()}
 
-        def on_stop(slot: str, t0: float, _t1: float, slot_lines=per_slot) -> None:
+        def on_stop(slot: str, t0: float, _t1: float, slot_lines=per_slot, a=aisle.id) -> None:
             cursor = t0
             for ln, dur in slot_lines[slot]:
                 world.writer.emit(
@@ -266,6 +276,15 @@ def do_pick_task(world: World, person: PersonSpec, mover: Mover, task: PickTask)
                     )
                 )
                 cursor += dur
+                world.scan(
+                    person.id,
+                    "pick",
+                    layout.faces[ln.sku].id,
+                    aisle=a,
+                    task=task.id,
+                    sku=ln.sku,
+                    at_ms=to_ms(cursor),
+                )
                 if world.stock is not None and world.stock.pick(ln.sku, ln.units):
                     world.raise_replenish(ln.sku)
 

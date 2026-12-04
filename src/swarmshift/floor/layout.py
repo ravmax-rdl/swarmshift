@@ -70,6 +70,11 @@ class Face:
     side: Literal["L", "R"]
     level: int
 
+    @property
+    def id(self) -> str:
+        """The face's location as scans name it: slot, side and level, e.g. A03.s07.L2."""
+        return f"{self.slot}.{self.side}{self.level}"
+
 
 @dataclass
 class Layout:

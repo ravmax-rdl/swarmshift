@@ -36,6 +36,7 @@ class KpiCounters:
         self._on_time = 0
         self._late = 0
         self._orders = False  # whether this run has outbound cut-offs at all
+        self._catches = 0  # driver's checks that found pickers the observed state missed
 
     def _advance(self, now_s: float) -> None:
         now_ms = to_ms(now_s)
@@ -67,6 +68,9 @@ class KpiCounters:
 
     def task_done(self) -> None:
         self._done += 1
+
+    def catch(self) -> None:
+        self._catches += 1
 
     def track_orders(self) -> None:
         """This run has outbound trucks, so KPI 3 is reported (0 until a truck leaves)."""
@@ -109,4 +113,5 @@ class KpiCounters:
             orders_due=orders_due,
             orders_on_time=self._on_time if self._orders else None,
             orders_late=self._late if self._orders else None,
+            unseen_picker_catches=self._catches,
         )
