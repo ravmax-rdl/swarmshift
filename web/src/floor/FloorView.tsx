@@ -39,8 +39,9 @@ export function FloorView({ layout, timeline, clock }: Props) {
         const t = clock.tMs;
         for (const id of timeline.agents) {
           const at = fit.toScreen(timeline.positionAt(id, t));
-          // A person riding a vehicle is drawn as the vehicle.
-          agents.update(id, at, timeline.stateAt(id, t), timeline.headingAt(id, t), !timeline.ridingAt(id, t));
+          // A person riding a vehicle is drawn as the vehicle; people absent all shift aren't drawn.
+          const shown = !timeline.absent(id) && !timeline.ridingAt(id, t);
+          agents.update(id, at, timeline.stateAt(id, t), timeline.headingAt(id, t), shown);
         }
       };
       app.ticker.add((ticker) => {

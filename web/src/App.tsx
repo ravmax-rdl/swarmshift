@@ -5,8 +5,9 @@ import { RunForm } from "./controls/RunForm";
 import { loadLogFromBytes, loadLogFromUrl } from "./log/load";
 import type { RunLog } from "./log/types";
 import { formatClock, PlaybackClock } from "./replay/clock";
+import { agentCount, runNotes } from "./replay/label";
 import { buildTimeline } from "./replay/timeline";
-import { waitForApi } from "./runs";
+import { currentRun, waitForApi } from "./runs";
 import { type RunInfo, resolveSource } from "./source";
 import "./app.css";
 
@@ -31,15 +32,14 @@ function Replay({ log, startMs }: { log: RunLog; startMs: number }) {
     return () => clearInterval(id);
   }, [clock]);
   const { run, params } = log.header;
-  const orders = params != null && params.orders_pct !== 100 ? ` · orders ${params.orders_pct}%` : "";
   return (
     <section className="replay">
       <header>
         <span data-testid="run-label">
           {run.scenario} · {run.policy} · seed {run.seed}
-          {orders}
+          {runNotes(params)}
         </span>
-        <span data-testid="agent-count">{timeline.agents.length} agents</span>
+        <span data-testid="agent-count">{agentCount(timeline)}</span>
         <span data-testid="clock">{formatClock(log.header.shift_start, view.tMs)}</span>
       </header>
       <FloorView layout={log.header.layout} timeline={timeline} clock={clock} />
@@ -111,7 +111,7 @@ export function App() {
         <RunForm
           key={log?.header.params_hash ?? "none"}
           apiBase={API_BASE}
-          current={log ? { ...log.header.run, orders_pct: log.header.params?.orders_pct ?? 100 } : undefined}
+          current={log ? currentRun(log.header) : undefined}
         />
       )}
       {api === "waking" && (

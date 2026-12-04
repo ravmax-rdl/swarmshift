@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { fetchOptions, requestRun, waitForApi, waitForRun } from "../src/runs";
+import type { RunHeader } from "../src/log/types";
+import { currentRun, fetchOptions, requestRun, waitForApi, waitForRun } from "../src/runs";
 
 type Call = { url: string; init?: RequestInit };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -81,4 +82,21 @@ test("waitForApi stops after its attempts", async () => {
 test("fetchOptions returns null when the API has no run options", async () => {
   const { fetchFn } = scripted([() => json({}, 404)]);
   expect(await fetchOptions("", fetchFn)).toBeNull();
+});
+
+test("currentRun starts the form from the run on screen", () => {
+  const header = {
+    run: { scenario: "tiny", policy: "greedy", seed: 3 },
+    params: { orders_pct: 130, policy: null, absent_pct: 15, scans_missing_pct: null, overrides: null },
+  } as unknown as RunHeader;
+  expect(currentRun(header)).toEqual({
+    scenario: "tiny",
+    policy: "greedy",
+    seed: 3,
+    orders_pct: 130,
+    absent_pct: 15,
+    scans_missing_pct: null,
+  });
+  const old = { run: header.run, params: { orders_pct: 100, policy: null } } as unknown as RunHeader;
+  expect(currentRun(old)).toMatchObject({ orders_pct: 100, absent_pct: null, scans_missing_pct: null });
 });

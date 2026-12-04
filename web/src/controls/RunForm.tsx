@@ -28,6 +28,8 @@ export function RunForm({ apiBase, current }: Props) {
   const [policy, setPolicy] = useState(current?.policy ?? "fifo");
   const [seed, setSeed] = useState(String(current?.seed ?? 0));
   const [ordersPct, setOrdersPct] = useState(String(current?.orders_pct ?? 100));
+  const [absentPct, setAbsentPct] = useState(current?.absent_pct?.toString() ?? "");
+  const [missingPct, setMissingPct] = useState(current?.scans_missing_pct?.toString() ?? "");
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -41,13 +43,22 @@ export function RunForm({ apiBase, current }: Props) {
   if (!options) return null;
   const [seedMin, seedMax] = options.bounds.seed;
   const [ordersMin, ordersMax] = options.bounds.orders_pct;
+  const { absent_pct: absentBounds, scans_missing_pct: missingBounds } = options.bounds;
+  const share = (value: string) => (value.trim() === "" ? null : Number(value)); // "": the scenario's
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
     setStatus("Queued");
     try {
-      const req = { scenario, policy, seed: Number(seed), orders_pct: Number(ordersPct) };
+      const req = {
+        scenario,
+        policy,
+        seed: Number(seed),
+        orders_pct: Number(ordersPct),
+        absent_pct: share(absentPct),
+        scans_missing_pct: share(missingPct),
+      };
       const job = await requestRun(apiBase, req);
       setStatus("Simulating the shift");
       const runId = job.status === "done" ? job.run_id : await waitForRun(apiBase, job.id);
@@ -103,6 +114,36 @@ export function RunForm({ apiBase, current }: Props) {
           />
         )}
       </Field>
+      {absentBounds && (
+        <Field label="Staff absent (%)">
+          {(id) => (
+            <input
+              id={id}
+              type="number"
+              min={absentBounds[0]}
+              max={absentBounds[1]}
+              placeholder="scenario's"
+              value={absentPct}
+              onChange={(e) => setAbsentPct(e.target.value)}
+            />
+          )}
+        </Field>
+      )}
+      {missingBounds && (
+        <Field label="Scans missing (%)">
+          {(id) => (
+            <input
+              id={id}
+              type="number"
+              min={missingBounds[0]}
+              max={missingBounds[1]}
+              placeholder="scenario's"
+              value={missingPct}
+              onChange={(e) => setMissingPct(e.target.value)}
+            />
+          )}
+        </Field>
+      )}
       <button type="submit" disabled={status !== null}>
         Run
       </button>

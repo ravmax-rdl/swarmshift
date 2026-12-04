@@ -1,12 +1,38 @@
 // Asking the API for a new run: the hosted prototype's input step (spec §5.9). The API
 // queues one simulation at a time; the viewer polls the job and then plays its log.
+import type { RunHeader } from "./log/types";
 
 export type RunOptions = {
   scenarios: string[];
   policies: string[];
-  bounds: { seed: [number, number]; orders_pct: [number, number] };
+  bounds: {
+    seed: [number, number];
+    orders_pct: [number, number];
+    // Shares a run may set in place of the scenario's (servers before 1.4.0 have neither).
+    absent_pct?: [number, number];
+    scans_missing_pct?: [number, number];
+  };
 };
-export type RunRequest = { scenario: string; policy: string; seed: number; orders_pct: number };
+// absent_pct and scans_missing_pct: null keeps the scenario's own share.
+export type RunRequest = {
+  scenario: string;
+  policy: string;
+  seed: number;
+  orders_pct: number;
+  absent_pct?: number | null;
+  scans_missing_pct?: number | null;
+};
+
+// The run on screen as a request: the form's starting values.
+export function currentRun(header: RunHeader): RunRequest {
+  const params = header.params;
+  return {
+    ...header.run,
+    orders_pct: params?.orders_pct ?? 100,
+    absent_pct: params?.absent_pct ?? null,
+    scans_missing_pct: params?.scans_missing_pct ?? null,
+  };
+}
 export type Job = {
   id: string;
   run_id: string;

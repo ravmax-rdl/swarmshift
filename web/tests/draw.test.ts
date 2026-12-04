@@ -30,7 +30,16 @@ test("fit keeps the layout inside the canvas and puts the front at the bottom", 
 test("gate colours cover truck and backout", async () => {
   const { COLORS } = await import("../src/floor/draw");
   expect(COLORS.gate).toEqual({ open: 0x6be0a0, closed: 0xff5a4f, truck: 0xf5a623, backout: 0x8ab4ff });
-  expect(Object.keys(COLORS.state).sort()).toEqual(["handling", "idle", "moving", "picking", "waiting"]);
+  expect(Object.keys(COLORS.state).sort()).toEqual([
+    "break",
+    "down",
+    "handling",
+    "idle",
+    "moving",
+    "picking",
+    "searching",
+    "waiting",
+  ]);
 });
 
 test("floor marks place docks, staging, parking, reserve and overflow", async () => {
