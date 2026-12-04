@@ -78,3 +78,21 @@ def test_idle_total_is_people_plus_vehicles():
         100_000,
         200_000,
     )
+
+
+def test_summary_counts_tasks_by_group():
+    from swarmshift.log.models import GroupTasks
+
+    k = KpiCounters(
+        {"W01": frozenset({"pick"}), "W02": frozenset({"pick"})},
+        groups={"W01": "permanent", "W02": "temporary"},
+    )
+    k.task_done("W01", heavy=True)
+    k.task_done("W02")
+    k.task_done("W02")
+    groups = k.summary(60, tasks_created=3, tasks_unfinished=0).groups
+    assert groups == {
+        "permanent": GroupTasks(tasks_done=1, heavy_done=1),
+        "temporary": GroupTasks(tasks_done=2, heavy_done=0),
+    }
+    assert KpiCounters({}).summary(60, 0, 0).groups is None

@@ -40,6 +40,7 @@ class TaskView:
     end: str = ""  # where it ends; "" means the depot for work on foot
     due_ms: int | None = None  # the departure the work must make, if any
     vehicle: str | None = None  # the vehicle kind the task needs, if any
+    heavy: bool = False  # pallet work, or a pick list over the weight threshold
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,7 @@ class PersonView:
     role: str
     node: str
     riding: str | None = None  # the kind of vehicle they are on, if any
+    heavy_in_row: int = 0  # heavy tasks taken since their last light task or break
 
     def can_do(self, cls: str) -> bool:
         return TASK_LICENCE.get(cls) in self.licences
@@ -65,3 +67,4 @@ class ObservedState:
     backout: frozenset[str] = frozenset()  # aisles where someone is backing out
     free_reserve: int = 0  # free bulk reserve positions
     free_overflow: tuple[str, ...] = ()  # free overflow slots
+    shift_end_ms: int | None = None  # when the shift ends, if the run has one

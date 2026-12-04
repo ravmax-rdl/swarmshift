@@ -25,3 +25,7 @@ temporary_search_factor: {value: 1.5, source: assumption}  # temporary staff sea
 temporary_pick_factor: {value: 1.15, source: assumption}  # and pick 15% slower
 radio_in_s: {value: 180, source: assumption}  # a free person whose done scan was lost
 breakdown_report_s: {value: 120, source: assumption}  # until the system hears of a breakdown
+# Demand and fairness (spec §5.3, §5.5). All assumptions until checked on a site.
+trolley_lines: {value: 20, source: assumption}  # most lines one pick list can hold
+sku_unit_kg: {values: [0.5, 2.0, 8.0], shares: [0.6, 0.3, 0.1], source: assumption}
+heavy_list_kg: {value: 25, source: assumption}  # a pick list heavier than this is heavy work

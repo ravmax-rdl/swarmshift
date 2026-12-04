@@ -9,6 +9,10 @@ class j with P_ij = s_j² / (s_j² + θ_ij²), and the dispatcher offers the lic
 with the highest P that has waiting work. Doing a class lowers that threshold by ξ and
 raises the person's others by φ, within bounds, so people drift toward the work that
 needs them. Equal P is settled by the run's seeded tie-break stream.
+
+Fairness limits come first (spec §5.5): after `heavy_cap` heavy tasks in a row a person
+is offered light work if any waits, and a heavy task that would end after the shift is
+not offered while other work waits. Both are soft, so nobody idles while work waits.
 """
 
 from __future__ import annotations
@@ -96,12 +100,13 @@ class Dispatcher:
     def choose(
         self, state: ObservedState, person: PersonView, is_open: Callable[[str], bool]
     ) -> Choice | None:
-        by_class: dict[str, list[TaskView]] = defaultdict(list)
-        for t in state.waiting:
-            if can_take(state, person, t):
-                by_class[t.cls].append(t)
-        if not by_class:
+        offered = [t for t in state.waiting if can_take(state, person, t)]
+        if not offered:
             return None
+        offered, note = self._fair(state, person, offered)
+        by_class: dict[str, list[TaskView]] = defaultdict(list)
+        for t in offered:
+            by_class[t.cls].append(t)
         rows: dict[str, tuple[float, float, float]] = {}  # cls -> (P, s, theta)
         for cls in sorted(by_class):
             s, theta = self._stimulus(state, by_class[cls]), self.threshold(person, cls)
@@ -125,10 +130,30 @@ class Dispatcher:
         if others:
             p2, c2 = min(others, key=lambda pc: (-pc[0], pc[1]))  # highest P, then name
             reason += f" (next: {_label(c2)} {p2:.2f})"
+        reason += note
         scores: dict[str, float] = {}
         for c, (p, s, theta) in rows.items():
             scores |= {f"P.{c}": p, f"s.{c}": s, f"theta.{c}": theta}
         return Choice(task_id=task.id, reason=reason, scores=scores)
+
+    def _fair(
+        self, state: ObservedState, person: PersonView, tasks: list[TaskView]
+    ) -> tuple[list[TaskView], str]:
+        """The tasks the fairness limits leave, and the note for the reason line."""
+        note = ""
+        light = [t for t in tasks if not t.heavy]
+        if person.heavy_in_row >= self.p.heavy_cap and light and len(light) < len(tasks):
+            tasks, note = light, f" · fairness: {person.heavy_in_row} heavy in a row"
+        if state.shift_end_ms is not None:
+            in_time = [t for t in tasks if not (t.heavy and self._ends_late(state, person, t))]
+            if in_time and len(in_time) < len(tasks):
+                tasks, note = in_time, " · fairness: shift ends soon"
+        return tasks, note
+
+    def _ends_late(self, state: ObservedState, person: PersonView, task: TaskView) -> bool:
+        assert state.shift_end_ms is not None
+        busy_s = self.est.to_start_s(person.node, task) + self.est.task_s(task)
+        return state.now_ms + busy_s * 1000 > state.shift_end_ms
 
     def _score(self, state: ObservedState, person: PersonView, task: TaskView) -> float:
         """Age in seconds, less λ times the travel to the task's start."""

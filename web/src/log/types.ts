@@ -218,7 +218,7 @@ export interface KpiEvent {
 export interface RunHeader {
   agents: AgentInfo[];
   assumptions: {
-    [k: string]: number;
+    [k: string]: number | number[];
   };
   layout: LogLayout;
   params: RunParams | null;

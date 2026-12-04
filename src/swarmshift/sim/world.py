@@ -34,6 +34,7 @@ from swarmshift.sim.records import Records
 from swarmshift.sim.rng import Streams
 from swarmshift.sim.stock import Stock, Storage
 from swarmshift.sim.vehicles import VehiclePool
+from swarmshift.sim.weights import is_heavy, unit_weights
 from swarmshift.sim.work import (
     CountTask,
     LoadTask,
@@ -101,6 +102,11 @@ class World:
         self.assignee: dict[str, str] = {}  # task -> the person it went to
         self.held: dict[str, list[str]] = {}  # person -> tasks a supervisor gave them, in order
         self.sent: dict[str, str] = {}  # driver -> where a supervisor sent them
+        self.shift_s: float | None = None  # the shift's length, set by the engine
+        self.unit_kg = unit_weights(
+            layout.faces, assumptions.sku_unit_kg, assumptions.sku_unit_kg_shares
+        )
+        self.heavy_run: dict[str, int] = {}  # person -> heavy tasks since a light one or a break
         self.trucks = {a.id: 0 for a in layout.aisles}  # trucks at the entry or inside
         self.backout = {a.id: 0 for a in layout.aisles}  # people backing out
         self.gate_state: dict[str, GateState] = {}
@@ -155,6 +161,7 @@ class World:
             "created_ms": to_ms(task.created_s),
             "visible_ms": to_ms(tick_s),
             "vehicle": TASK_VEHICLE.get(task.cls),
+            "heavy": self.is_heavy(task),
         }
         if isinstance(task, PickTask):
             order = self.aisle_order[task.id]
@@ -271,6 +278,17 @@ class World:
         if isinstance(self.tasks[task_id], CountTask):
             self.release_count()  # the sweep keeps its window of lists waiting
 
+    def is_heavy(self, task: Task) -> bool:
+        return is_heavy(task, self.unit_kg, self.assumptions.heavy_list_kg)
+
+    def took(self, person: str, heavy: bool) -> None:
+        """A person was given a task: the system counts heavy tasks in a row."""
+        self.heavy_run[person] = self.heavy_run.get(person, 0) + 1 if heavy else 0
+
+    def rested(self, person: str) -> None:
+        """A break ends the run of heavy tasks."""
+        self.heavy_run[person] = 0
+
     def hold(self, task_id: str, worker: str) -> None:
         """A supervisor gives a waiting task to a worker: it leaves the queue now, and the
         worker takes it as soon as they are free."""
@@ -310,6 +328,7 @@ class World:
             vehicles_free={k: pool.free_count(k) for k in pool.kinds()} if pool else {},
             free_reserve=storage.free_reserve() if storage else 0,
             free_overflow=storage.free_overflow() if storage else (),
+            shift_end_ms=None if self.shift_s is None else to_ms(self.shift_s),
         )
 
     # --- people waiting for work ---------------------------------------------------------

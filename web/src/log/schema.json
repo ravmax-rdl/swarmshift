@@ -595,7 +595,17 @@
         },
         "assumptions": {
           "additionalProperties": {
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              }
+            ]
           },
           "type": "object"
         },

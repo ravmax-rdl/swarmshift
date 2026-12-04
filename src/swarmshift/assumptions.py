@@ -36,6 +36,10 @@ class Assumptions(BaseModel):
     temporary_pick_factor: float
     radio_in_s: float
     breakdown_report_s: float
+    trolley_lines: int
+    sku_unit_kg: tuple[float, ...]
+    sku_unit_kg_shares: tuple[float, ...]
+    heavy_list_kg: float
 
 
 def _entry(raw: dict[str, Any], key: str) -> dict[str, Any]:
@@ -50,12 +54,17 @@ def _entry(raw: dict[str, Any], key: str) -> dict[str, Any]:
 def load_assumptions(path: Path) -> Assumptions:
     raw = yaml.safe_load(Path(path).read_text())
     pick = _entry(raw, "pick_time_s")
+    weights = _entry(raw, "sku_unit_kg")
+    if len(weights["values"]) != len(weights["shares"]) or min(weights["shares"]) < 0:
+        raise ValueError("assumption 'sku_unit_kg' needs one share, at least 0, per weight")
     return Assumptions(
         picker_speed_mps=_entry(raw, "picker_speed_mps")["value"],
         pick_time_mean_s=pick["mean"],
         pick_time_sigma=pick["sigma"],
         wms_export_interval_s=_entry(raw, "wms_export_interval_s")["value"],
         kpi_tick_s=_entry(raw, "kpi_tick_s")["value"],
+        sku_unit_kg=tuple(weights["values"]),
+        sku_unit_kg_shares=tuple(weights["shares"]),
         **{key: _entry(raw, key)["value"] for key in _PLAIN},
     )
 
@@ -80,4 +89,6 @@ _PLAIN = (
     "temporary_pick_factor",
     "radio_in_s",
     "breakdown_report_s",
+    "trolley_lines",
+    "heavy_list_kg",
 )

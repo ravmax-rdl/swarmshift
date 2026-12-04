@@ -217,8 +217,13 @@ def run(spec: RunSpec) -> RunResult:
         )
     )
     env = simpy.Environment()
-    kpi = KpiCounters({p.id: frozenset(p.licences) for p in people}, vehicles=dict(fleet))
+    kpi = KpiCounters(
+        {p.id: frozenset(p.licences) for p in people},
+        vehicles=dict(fleet),
+        groups={p.id: p.group for p in people},
+    )
     world = World(env, layout, assumptions, streams, writer, kpi, policy, tasks)
+    world.shift_s = shift_s
     world.scans_missing = (
         scenario.scans_missing if spec.scans_missing_pct is None else spec.scans_missing_pct / 100
     )

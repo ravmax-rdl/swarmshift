@@ -88,6 +88,10 @@ def test_idle_scenario_runs_clean():  # Review Focus 3
         "idle_vehicles_ms": 0,
         "wrong_location_picks": 0,
         "unseen_picker_catches": 0,
+        "groups": {
+            "permanent": {"tasks_done": 0, "heavy_done": 0},
+            "temporary": {"tasks_done": 0, "heavy_done": 0},
+        },
     }
 
 

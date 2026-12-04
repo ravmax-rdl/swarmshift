@@ -90,7 +90,9 @@ class RunHeader(_Model):
     shift_ms: int
     run: RunSpecInfo
     params_hash: str  # policy, seed, params and the exact scenario/layout/assumptions files
-    assumptions: dict[str, float]  # the labelled assumptions in force for this run
+    # The labelled assumptions in force for this run. Lists (unit weights and their
+    # shares) were added in 1.5.0.
+    assumptions: dict[str, float | list[float]]
     layout: LogLayout
     agents: list[AgentInfo]
     params: RunParams | None = None  # added in 1.1.0; 1.0.0 logs lack it, so null means default
