@@ -1,0 +1,6 @@
+# Every value is labelled with its source. "assumption" means the team chose it
+# and the sensitivity check (spec §5.12) varies it.
+picker_speed_mps: {value: 1.0, source: assumption}
+pick_time_s: {mean: 12.0, sigma: 0.4, dist: lognormal, source: assumption}
+wms_export_interval_s: {value: 300, source: assumption}
+kpi_tick_s: {value: 60, source: design}

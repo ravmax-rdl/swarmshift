@@ -1,0 +1,117 @@
+import { type FormEvent, type ReactNode, useEffect, useId, useState } from "react";
+import { fetchOptions, type RunOptions, type RunRequest, requestRun, waitForRun } from "../runs";
+
+interface Props {
+  apiBase: string;
+  current?: RunRequest; // the run on screen, used as the form's starting values
+}
+
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+// A label tied to its control by id, so the control's name is the label alone.
+function Field({ label, children }: { label: string; children: (id: string) => ReactNode }) {
+  const id = useId();
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      {children(id)}
+    </div>
+  );
+}
+
+// The prototype's input step: pick a scenario and change it, the API simulates it, and the
+// viewer opens the new run. Bounds are the server's: the form doesn't second-guess them, so
+// a refused value shows the server's reason (noValidate).
+export function RunForm({ apiBase, current }: Props) {
+  const [options, setOptions] = useState<RunOptions | null>(null);
+  const [scenario, setScenario] = useState(current?.scenario ?? "");
+  const [policy, setPolicy] = useState(current?.policy ?? "fifo");
+  const [seed, setSeed] = useState(String(current?.seed ?? 0));
+  const [ordersPct, setOrdersPct] = useState(String(current?.orders_pct ?? 100));
+  const [status, setStatus] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    void fetchOptions(apiBase).then((found) => {
+      setOptions(found);
+      if (found && !found.scenarios.includes(scenario)) setScenario(found.scenarios[0] ?? "");
+    });
+  }, [apiBase]); // scenario is only a starting value, so it is not a dependency
+
+  if (!options) return null;
+  const [seedMin, seedMax] = options.bounds.seed;
+  const [ordersMin, ordersMax] = options.bounds.orders_pct;
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setStatus("Queued");
+    try {
+      const req = { scenario, policy, seed: Number(seed), orders_pct: Number(ordersPct) };
+      const job = await requestRun(apiBase, req);
+      setStatus("Simulating the shift");
+      const runId = job.status === "done" ? job.run_id : await waitForRun(apiBase, job.id);
+      window.location.search = `?run=${encodeURIComponent(runId)}`;
+    } catch (err) {
+      setStatus(null);
+      setError(message(err));
+    }
+  };
+
+  return (
+    <form aria-label="New run" className="new-run" noValidate onSubmit={(e) => void submit(e)}>
+      <Field label="Scenario">
+        {(id) => (
+          <select id={id} value={scenario} onChange={(e) => setScenario(e.target.value)}>
+            {options.scenarios.map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <Field label="Policy">
+        {(id) => (
+          <select id={id} value={policy} onChange={(e) => setPolicy(e.target.value)}>
+            {options.policies.map((p) => (
+              <option key={p}>{p}</option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <Field label="Seed">
+        {(id) => (
+          <input
+            id={id}
+            type="number"
+            min={seedMin}
+            max={seedMax}
+            value={seed}
+            onChange={(e) => setSeed(e.target.value)}
+          />
+        )}
+      </Field>
+      <Field label="Orders (% of the scenario)">
+        {(id) => (
+          <input
+            id={id}
+            type="number"
+            min={ordersMin}
+            max={ordersMax}
+            step={10}
+            value={ordersPct}
+            onChange={(e) => setOrdersPct(e.target.value)}
+          />
+        )}
+      </Field>
+      <button type="submit" disabled={status !== null}>
+        Run
+      </button>
+      {status && <span role="status">{status}…</span>}
+      {error && (
+        <span className="error" data-testid="run-error">
+          {error}
+        </span>
+      )}
+    </form>
+  );
+}

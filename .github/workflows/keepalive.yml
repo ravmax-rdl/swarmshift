@@ -1,0 +1,24 @@
+name: Keep the API awake
+
+# Free CPU Spaces sleep after 48 hours without a visit, and judges may open the
+# prototype link days after submission. A visit every 12 hours keeps it awake.
+# Scheduled workflows run from the default branch only; skipped until API_BASE exists.
+on:
+  schedule:
+    - cron: "17 */12 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    if: vars.API_BASE != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Visit the API's health check
+        run: >-
+          curl --fail --silent --show-error --max-time 60
+          --retry 5 --retry-delay 30 --retry-all-errors
+          "$API_BASE/api/health"
+        env:
+          API_BASE: ${{ vars.API_BASE }}
