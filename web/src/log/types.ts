@@ -15,6 +15,8 @@ export interface RunLog {
     | TaskStartEvent
     | TaskDoneEvent
     | PickEvent
+    | ScanEvent
+    | OverrideEvent
     | GateEvent
     | HandleEvent
     | VehicleEvent
@@ -37,7 +39,7 @@ export interface MoveEvent {
 export interface WaitEvent {
   agent: string;
   node: string;
-  reason: "slot" | "entry" | "truck" | "gate" | "assignment" | "vehicle";
+  reason: "slot" | "entry" | "truck" | "gate" | "assignment" | "vehicle" | "break" | "radio";
   t: number;
   t1: number;
   type: "wait";
@@ -83,12 +85,42 @@ export interface TaskDoneEvent {
 }
 export interface PickEvent {
   agent: string;
+  face: string | null;
   node: string;
   sku: string;
   t: number;
   t1: number;
   task: string;
   type: "pick";
+  wrong_location: boolean | null;
+}
+/**
+ * Added in 1.4.0. Every scan is logged, including those the system never received
+ * (`missing`). `truth` labels the injected errors a scan carries, as ground truth.
+ */
+export interface ScanEvent {
+  agent: string;
+  kind: "check_in" | "check_out" | "pick" | "count" | "done";
+  location: string;
+  missing: boolean;
+  qty: number | null;
+  sku: string | null;
+  t: number;
+  task: string | null;
+  truth: ("wrong_location" | "duplicate" | "mismatch")[] | null;
+  type: "scan";
+}
+/**
+ * Added in 1.4.0: a supervisor override, applied or rejected with its reason.
+ */
+export interface OverrideEvent {
+  applied: boolean;
+  reason: string;
+  spec: {
+    [k: string]: string;
+  };
+  t: number;
+  type: "override";
 }
 export interface GateEvent {
   aisle: string;
@@ -167,6 +199,7 @@ export interface KpiEvent {
   tasks_done: number;
   tasks_waiting: number;
   type: "kpi";
+  wrong_location_picks: number | null;
 }
 export interface RunHeader {
   agents: AgentInfo[];
@@ -182,6 +215,7 @@ export interface RunHeader {
   shift_start: string;
 }
 export interface AgentInfo {
+  absent: boolean | null;
   group: ("permanent" | "temporary") | null;
   id: string;
   kind: "picker" | "reach_truck" | "forklift";
@@ -208,10 +242,17 @@ export interface LayoutNode {
   y: number;
 }
 export interface RunParams {
+  absent_pct: number | null;
   orders_pct: number;
+  overrides:
+    | {
+        [k: string]: string;
+      }[]
+    | null;
   policy: {
     [k: string]: number;
   } | null;
+  scans_missing_pct: number | null;
 }
 export interface RunSpecInfo {
   policy: string;
@@ -229,4 +270,6 @@ export interface RunSummary {
   tasks_created: number;
   tasks_done: number;
   tasks_unfinished: number;
+  unseen_picker_catches: number | null;
+  wrong_location_picks: number | null;
 }

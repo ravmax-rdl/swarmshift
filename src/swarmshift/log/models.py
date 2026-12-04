@@ -12,10 +12,12 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-SCHEMA_VERSION = "1.3.0"
+SCHEMA_VERSION = "1.4.0"
 
 # "vehicle" (waiting for a free vehicle) was added in 1.3.0; it is not blocked time.
-WaitReason = Literal["slot", "entry", "truck", "gate", "assignment", "vehicle"]
+# "break" and "radio" were added in 1.4.0: a person on break, and a free person the system
+# hasn't seen finish (their done scan was lost) until they radio in.
+WaitReason = Literal["slot", "entry", "truck", "gate", "assignment", "vehicle", "break", "radio"]
 # "truck" (a truck waits at or works in the aisle) and "backout" were added in 1.3.0.
 GateState = Literal["open", "closed", "truck", "backout"]
 TaskClass = Literal["pick", "replenish", "putaway", "unload", "load", "count"]
@@ -60,6 +62,7 @@ class AgentInfo(_Model):
     licences: list[str]
     group: Literal["permanent", "temporary"] | None  # null for vehicles (1.3.0)
     start_node: str
+    absent: bool | None = None  # added in 1.4.0: true for a person absent all shift
 
 
 class RunSpecInfo(_Model):
@@ -72,6 +75,11 @@ class RunParams(_Model):
     orders_pct: int  # order volume as a percentage of the scenario's lines per hour
     # Added in 1.2.0: the policy's resolved parameters; null when the policy has none.
     policy: dict[str, float] | None = None
+    # Added in 1.4.0: shares that replace the scenario's (null: the scenario's own), and the
+    # overrides in force, the scenario's and the run's (null: none).
+    absent_pct: int | None = None
+    scans_missing_pct: int | None = None
+    overrides: list[dict[str, str]] | None = None
 
 
 class RunHeader(_Model):
@@ -157,6 +165,40 @@ class PickEvent(_Model):
     task: str
     sku: str
     node: str
+    # Added in 1.4.0: the face visited, and whether the SKU was truly there. A visit to a
+    # wrong record spans the search penalty, and KPI 4 counts it.
+    face: str | None = None
+    wrong_location: bool | None = None
+
+
+ScanKind = Literal["check_in", "check_out", "pick", "count", "done"]
+Truth = Literal["wrong_location", "duplicate", "mismatch"]
+
+
+class ScanEvent(_Model):
+    """Added in 1.4.0. Every scan is logged, including those the system never received
+    (`missing`). `truth` labels the injected errors a scan carries, as ground truth."""
+
+    type: Literal["scan"] = "scan"
+    t: int
+    agent: str
+    kind: ScanKind
+    location: str  # an aisle for check-in and check-out, a face for pick and count, a node
+    missing: bool
+    task: str | None = None
+    sku: str | None = None
+    qty: int | None = None  # units counted, on a count scan with face stock
+    truth: list[Truth] | None = None
+
+
+class OverrideEvent(_Model):
+    """Added in 1.4.0: a supervisor override, applied or rejected with its reason."""
+
+    type: Literal["override"] = "override"
+    t: int
+    spec: dict[str, str]
+    applied: bool
+    reason: str
 
 
 class GateEvent(_Model):
@@ -238,6 +280,7 @@ class KpiEvent(_Model):
     idle_vehicles_ms: int | None = None
     orders_on_time: int | None = None
     orders_late: int | None = None
+    wrong_location_picks: int | None = None  # added in 1.4.0: KPI 4
 
 
 Event = Annotated[
@@ -249,6 +292,8 @@ Event = Annotated[
     | TaskStartEvent
     | TaskDoneEvent
     | PickEvent
+    | ScanEvent
+    | OverrideEvent
     | GateEvent
     | HandleEvent
     | VehicleEvent
@@ -277,6 +322,10 @@ class RunSummary(_Model):
     orders_due: int | None = None
     orders_on_time: int | None = None
     orders_late: int | None = None
+    # Added in 1.4.0: KPI 4, and how often the driver's check caught pickers the observed
+    # state missed.
+    wrong_location_picks: int | None = None
+    unseen_picker_catches: int | None = None
 
 
 class RunLog(_Model):

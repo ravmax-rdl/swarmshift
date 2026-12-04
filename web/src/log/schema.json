@@ -3,6 +3,17 @@
     "AgentInfo": {
       "additionalProperties": false,
       "properties": {
+        "absent": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "group": {
           "anyOf": [
             {
@@ -43,7 +54,8 @@
         "kind",
         "licences",
         "group",
-        "start_node"
+        "start_node",
+        "absent"
       ],
       "title": "AgentInfo",
       "type": "object"
@@ -236,6 +248,17 @@
           "const": "kpi",
           "default": "kpi",
           "type": "string"
+        },
+        "wrong_location_picks": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -248,7 +271,8 @@
         "idle_people_ms",
         "idle_vehicles_ms",
         "orders_on_time",
-        "orders_late"
+        "orders_late",
+        "wrong_location_picks"
       ],
       "title": "KpiEvent",
       "type": "object"
@@ -396,11 +420,57 @@
       "title": "MoveEvent",
       "type": "object"
     },
+    "OverrideEvent": {
+      "additionalProperties": false,
+      "description": "Added in 1.4.0: a supervisor override, applied or rejected with its reason.",
+      "properties": {
+        "applied": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "spec": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "type": {
+          "const": "override",
+          "default": "override",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "spec",
+        "applied",
+        "reason"
+      ],
+      "title": "OverrideEvent",
+      "type": "object"
+    },
     "PickEvent": {
       "additionalProperties": false,
       "properties": {
         "agent": {
           "type": "string"
+        },
+        "face": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "node": {
           "type": "string"
@@ -421,6 +491,17 @@
           "const": "pick",
           "default": "pick",
           "type": "string"
+        },
+        "wrong_location": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -430,7 +511,9 @@
         "agent",
         "task",
         "sku",
-        "node"
+        "node",
+        "face",
+        "wrong_location"
       ],
       "title": "PickEvent",
       "type": "object"
@@ -497,8 +580,36 @@
     "RunParams": {
       "additionalProperties": false,
       "properties": {
+        "absent_pct": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "orders_pct": {
           "type": "integer"
+        },
+        "overrides": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "policy": {
           "anyOf": [
@@ -513,11 +624,25 @@
             }
           ],
           "default": null
+        },
+        "scans_missing_pct": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
         "orders_pct",
-        "policy"
+        "policy",
+        "absent_pct",
+        "scans_missing_pct",
+        "overrides"
       ],
       "title": "RunParams",
       "type": "object"
@@ -615,6 +740,28 @@
         },
         "tasks_unfinished": {
           "type": "integer"
+        },
+        "unseen_picker_catches": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "wrong_location_picks": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -627,7 +774,9 @@
         "idle_vehicles_ms",
         "orders_due",
         "orders_on_time",
-        "orders_late"
+        "orders_late",
+        "wrong_location_picks",
+        "unseen_picker_catches"
       ],
       "title": "RunSummary",
       "type": "object"
@@ -665,6 +814,105 @@
         "unseen"
       ],
       "title": "SafetyCheckEvent",
+      "type": "object"
+    },
+    "ScanEvent": {
+      "additionalProperties": false,
+      "description": "Added in 1.4.0. Every scan is logged, including those the system never received\n(`missing`). `truth` labels the injected errors a scan carries, as ground truth.",
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "check_in",
+            "check_out",
+            "pick",
+            "count",
+            "done"
+          ],
+          "type": "string"
+        },
+        "location": {
+          "type": "string"
+        },
+        "missing": {
+          "type": "boolean"
+        },
+        "qty": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sku": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "t": {
+          "type": "integer"
+        },
+        "task": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "truth": {
+          "anyOf": [
+            {
+              "items": {
+                "enum": [
+                  "wrong_location",
+                  "duplicate",
+                  "mismatch"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "scan",
+          "default": "scan",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "agent",
+        "kind",
+        "location",
+        "missing",
+        "task",
+        "sku",
+        "qty",
+        "truth"
+      ],
+      "title": "ScanEvent",
       "type": "object"
     },
     "TaskCancelledEvent": {
@@ -982,7 +1230,9 @@
             "truck",
             "gate",
             "assignment",
-            "vehicle"
+            "vehicle",
+            "break",
+            "radio"
           ],
           "type": "string"
         },
@@ -1021,8 +1271,10 @@
             "handle": "#/$defs/HandleEvent",
             "kpi": "#/$defs/KpiEvent",
             "move": "#/$defs/MoveEvent",
+            "override": "#/$defs/OverrideEvent",
             "pick": "#/$defs/PickEvent",
             "safety_check": "#/$defs/SafetyCheckEvent",
+            "scan": "#/$defs/ScanEvent",
             "task_cancelled": "#/$defs/TaskCancelledEvent",
             "task_created": "#/$defs/TaskCreatedEvent",
             "task_done": "#/$defs/TaskDoneEvent",
@@ -1059,6 +1311,12 @@
           },
           {
             "$ref": "#/$defs/PickEvent"
+          },
+          {
+            "$ref": "#/$defs/ScanEvent"
+          },
+          {
+            "$ref": "#/$defs/OverrideEvent"
           },
           {
             "$ref": "#/$defs/GateEvent"

@@ -165,7 +165,7 @@ def test_a_1_1_header_without_policy_params_still_loads():
 def test_schema_version():
     from swarmshift.log.models import SCHEMA_VERSION
 
-    assert SCHEMA_VERSION == "1.3.0"
+    assert SCHEMA_VERSION == "1.4.0"
 
 
 NEW_EVENTS = [
@@ -208,3 +208,122 @@ def test_a_1_2_log_still_loads():
     log = read_log(Path("tests/fixtures/log-1.2.0.json.gz"))
     assert log.header.schema_version == "1.2.0"
     assert log.summary.idle_people_ms is None and log.summary.orders_due is None
+
+
+EVENTS_1_4 = [
+    {
+        "type": "scan",
+        "t": 1_000,
+        "agent": "W03",
+        "kind": "check_in",
+        "location": "A02",
+        "missing": False,
+    },
+    {
+        "type": "scan",
+        "t": 2_000,
+        "agent": "W03",
+        "kind": "pick",
+        "location": "A02.s03.L1",
+        "missing": True,
+        "task": "T0001",
+        "sku": "S0013",
+        "truth": ["wrong_location", "duplicate"],
+    },
+    {
+        "type": "scan",
+        "t": 3_000,
+        "agent": "W17",
+        "kind": "count",
+        "location": "A05.s00.R2",
+        "missing": False,
+        "task": "CC0004",
+        "sku": "S0410",
+        "qty": 17,
+        "truth": ["mismatch"],
+    },
+    {
+        "type": "override",
+        "t": 4_000,
+        "spec": {"t": "10:42", "type": "reassign", "task": "T0123", "worker": "W07"},
+        "applied": False,
+        "reason": "T0123 is already done",
+    },
+    {
+        "type": "pick",
+        "t": 5_000,
+        "t1": 185_000,
+        "agent": "W19",
+        "task": "T0002",
+        "sku": "S0007",
+        "node": "A01.s02",
+        "face": "A01.s02.L1",
+        "wrong_location": True,
+    },
+    {
+        "type": "wait",
+        "t1": 186_000,
+        "t": 6_000,
+        "agent": "W04",
+        "node": "D2",
+        "reason": "radio",
+    },
+    {
+        "type": "wait",
+        "t1": 1_807_000,
+        "t": 7_000,
+        "agent": "W05",
+        "node": "depot",
+        "reason": "break",
+    },
+]
+
+
+@pytest.mark.parametrize(
+    "raw", EVENTS_1_4, ids=lambda r: f"{r['type']}-{r.get('kind', r.get('reason', ''))}"
+)
+def test_scan_and_override_events_round_trip(raw):
+    from pydantic import TypeAdapter
+
+    from swarmshift.log.models import Event
+
+    event = TypeAdapter(Event).validate_python(raw)
+    assert event.model_dump(exclude_none=True) == raw
+
+
+def test_1_4_header_and_summary_fields():
+    from swarmshift.log.models import AgentInfo, RunParams, RunSummary
+
+    agent = AgentInfo(
+        id="W09",
+        kind="picker",
+        licences=["pick"],
+        group="permanent",
+        start_node="depot",
+        absent=True,
+    )
+    params = RunParams(
+        orders_pct=100,
+        absent_pct=15,
+        scans_missing_pct=20,
+        overrides=[{"t": "10:42", "type": "send_vehicle", "vehicle": "RT3", "to": "D2"}],
+    )
+    summary = RunSummary(
+        idle_while_queued_ms=0,
+        blocked_ms=0,
+        tasks_created=0,
+        tasks_done=0,
+        tasks_unfinished=0,
+        wrong_location_picks=12,
+        unseen_picker_catches=3,
+    )
+    assert (agent.absent, params.absent_pct, params.scans_missing_pct) == (True, 15, 20)
+    assert params.overrides[0]["vehicle"] == "RT3"
+    assert (summary.wrong_location_picks, summary.unseen_picker_catches) == (12, 3)
+
+
+def test_a_1_3_log_still_loads():
+    log = read_log(Path("tests/fixtures/log-1.3.0.json.gz"))
+    assert log.header.schema_version == "1.3.0"
+    assert log.summary.wrong_location_picks is None and log.summary.unseen_picker_catches is None
+    assert all(a.absent is None for a in log.header.agents)

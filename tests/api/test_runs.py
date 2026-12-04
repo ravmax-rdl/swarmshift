@@ -63,7 +63,13 @@ def test_order_volume_is_part_of_the_run(runs):
     job = wait_for(client, r.json()["id"])
     assert job["run_id"] == "tiny-fifo-0-o130"
     params = header_of(runs / "tiny-fifo-0-o130.json.gz")["params"]
-    assert params == {"orders_pct": 130, "policy": None}
+    assert params == {
+        "orders_pct": 130,
+        "policy": None,
+        "absent_pct": None,
+        "scans_missing_pct": None,
+        "overrides": None,
+    }
 
 
 def test_an_existing_run_is_reused_not_recomputed(runs):
