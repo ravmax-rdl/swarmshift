@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from dataclasses import replace
 
 from swarmshift.floor.layout import Aisle
 from swarmshift.log.models import HandleEvent, PickEvent, SafetyCheckEvent
@@ -242,6 +243,11 @@ def do_pick_task(world: World, person: PersonSpec, mover: Mover, task: PickTask)
     def view() -> PersonView:
         return PersonView(id=person.id, licences=licences, role=person.role, node=mover.node)
 
+    temporary = person.group == "temporary"  # slower to pick, and to search (spec §5.3)
+    pick_factor = world.assumptions.temporary_pick_factor if temporary else 1.0
+    search_s = world.assumptions.search_penalty_s * (
+        world.assumptions.temporary_search_factor if temporary else 1.0
+    )
     remaining = list(world.aisle_order[task.id])
     owed = {a: list(world.stops_by_aisle[task.id][a]) for a in remaining}
     while remaining:
@@ -254,17 +260,23 @@ def do_pick_task(world: World, person: PersonSpec, mover: Mover, task: PickTask)
         aisle = layout.aisle(route.aisle)
         yield from enter_aisle(world, person, mover, aisle)
         lines = owed[aisle.id]
-        per_slot: dict[str, list[tuple[PickLine, float]]] = defaultdict(list)
+        per_slot: dict[str, list[tuple[PickLine, float, bool]]] = defaultdict(list)
         for ln in lines:
+            if world.records.true(ln.sku).id != ln.face:  # the SKU isn't where the list says
+                per_slot[ln.slot].append((ln, search_s, True))
+                continue
             dur = world.streams.task_times.lognormal(
                 world.pick_mu, world.assumptions.pick_time_sigma
             )
-            per_slot[ln.slot].append((ln, round(float(dur), 3)))
-        stops = {slot: round(sum(d for _, d in items), 3) for slot, items in per_slot.items()}
+            per_slot[ln.slot].append((ln, round(float(dur) * pick_factor, 3), False))
+        stops = {slot: round(sum(d for _, d, _ in items), 3) for slot, items in per_slot.items()}
+        found: list[PickLine] = []  # lines found elsewhere after a search
 
-        def on_stop(slot: str, t0: float, _t1: float, slot_lines=per_slot, a=aisle.id) -> None:
+        def on_stop(
+            slot: str, t0: float, _t1: float, slot_lines=per_slot, a=aisle.id, found=found
+        ) -> None:
             cursor = t0
-            for ln, dur in slot_lines[slot]:
+            for ln, dur, wrong in slot_lines[slot]:
                 world.writer.emit(
                     PickEvent(
                         t=to_ms(cursor),
@@ -273,17 +285,25 @@ def do_pick_task(world: World, person: PersonSpec, mover: Mover, task: PickTask)
                         task=task.id,
                         sku=ln.sku,
                         node=slot,
+                        face=ln.face,
+                        wrong_location=wrong,
                     )
                 )
                 cursor += dur
+                if wrong:  # KPI 4; the line is now owed at its true face
+                    world.kpi.wrong_location()
+                    true = world.records.true(ln.sku)
+                    found.append(replace(ln, slot=true.slot, aisle=true.aisle, face=true.id))
+                    continue
                 world.scan(
                     person.id,
                     "pick",
-                    layout.faces[ln.sku].id,
+                    ln.face,
                     aisle=a,
                     task=task.id,
                     sku=ln.sku,
                     at_ms=to_ms(cursor),
+                    truth=["wrong_location"] if world.records.is_wrong(ln.sku) else None,
                 )
                 if world.stock is not None and world.stock.pick(ln.sku, ln.units):
                     world.raise_replenish(ln.sku)
@@ -302,6 +322,12 @@ def do_pick_task(world: World, person: PersonSpec, mover: Mover, task: PickTask)
         if left:  # backed out: the lines still owed here go to the end of the list
             owed[aisle.id] = [ln for ln in lines if ln.slot in left]
             remaining.append(aisle.id)
+        for ln in found:  # each joins its true aisle's owed lines, or that aisle joins the list
+            if ln.aisle in remaining:
+                owed[ln.aisle].append(ln)
+            else:
+                owed[ln.aisle] = [ln]
+                remaining.append(ln.aisle)
     if task.dock is None:
         yield from mover.walk_open(START_NODE)
     else:  # the order goes to its dock's staging lane

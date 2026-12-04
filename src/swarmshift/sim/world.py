@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterator
+from dataclasses import replace
 
 import simpy
 
@@ -29,6 +30,7 @@ from swarmshift.observe.state import TASK_VEHICLE, ObservedState, PersonView, Ta
 from swarmshift.policies.base import Policy
 from swarmshift.sim.motion import Lanes
 from swarmshift.sim.outbound import Outbound
+from swarmshift.sim.records import Records
 from swarmshift.sim.rng import Streams
 from swarmshift.sim.stock import Stock, Storage
 from swarmshift.sim.vehicles import VehiclePool
@@ -81,10 +83,10 @@ class World:
         self.cancelled: set[str] = set()  # tasks that could not be done, each logged
         self.outbound: Outbound | None = None  # set when the scenario has outbound trucks
         self.sweep: Iterator[tuple[str, tuple[str, ...]]] | None = None  # the count sweep
-        self.stops_by_aisle: dict[str, dict[str, list[PickLine]]] = {
-            t.id: dict(group_by_aisle(s_shape_order(t.lines, layout))) for t in tasks
-        }
-        self.aisle_order = {tid: tuple(groups) for tid, groups in self.stops_by_aisle.items()}
+        self.records = Records(layout)  # the engine draws the wrong ones
+        # A pick list's route, by the records in force when it becomes visible.
+        self.stops_by_aisle: dict[str, dict[str, list[PickLine]]] = {}
+        self.aisle_order: dict[str, tuple[str, ...]] = {}
 
         self.occupancy = {a.id: 0 for a in layout.aisles}  # observed: people seen inside
         self.inside: dict[str, set[str]] = {a.id: set() for a in layout.aisles}  # true
@@ -120,10 +122,22 @@ class World:
     # --- what the system can see ---------------------------------------------------------
 
     def show(self, task: Task, tick_s: float) -> None:
-        """An export tick makes a task visible."""
+        """An export tick makes a task visible. A pick list is routed now, by the records
+        the WMS prints it with."""
+        if isinstance(task, PickTask):
+            self.route(task)
         self.views[task.id] = self.view_of(task, tick_s)
         self._waiting = None
         self.writer.emit(TaskVisibleEvent(t=to_ms(tick_s), task=task.id))
+
+    def route(self, task: PickTask) -> None:
+        lines = []
+        for ln in task.lines:
+            face = self.records.recorded(ln.sku)
+            lines.append(replace(ln, slot=face.slot, aisle=face.aisle, face=face.id))
+        groups = group_by_aisle(s_shape_order(lines, self.layout))
+        self.stops_by_aisle[task.id] = dict(groups)
+        self.aisle_order[task.id] = tuple(a for a, _ in groups)
 
     def view_of(self, task: Task, tick_s: float) -> TaskView:
         """What the WMS shows of a task."""
@@ -231,7 +245,7 @@ class World:
 
     def raise_replenish(self, sku: str) -> None:
         assert self.storage is not None
-        face = self.layout.faces[sku]
+        face = self.records.true(sku)  # the driver reads the face label
         source = self.storage.source_for(sku, self.layout.aisle(face.aisle).entry)
         task = ReplenishTask(
             id=self.next_id("RP"),

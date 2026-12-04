@@ -38,6 +38,7 @@ from swarmshift.sim.flows import arrivals, departures, exports, inbound, kpi_tic
 from swarmshift.sim.motion import Mover
 from swarmshift.sim.outbound import Outbound
 from swarmshift.sim.people import worker
+from swarmshift.sim.records import Records
 from swarmshift.sim.rng import MAX_ORDERS_PCT, MAX_SEED, MIN_ORDERS_PCT, MIN_SEED, Streams
 from swarmshift.sim.scenario import fleet as fleet_of
 from swarmshift.sim.scenario import load_scenario
@@ -175,6 +176,7 @@ def run(spec: RunSpec) -> RunResult:
     kpi = KpiCounters({p.id: frozenset(p.licences) for p in people}, vehicles=dict(fleet))
     world = World(env, layout, assumptions, streams, writer, kpi, policy, tasks)
     world.scans_missing = scenario.scans_missing
+    world.records = Records(layout, assumptions.wrong_location_share, streams.wrong_locations)
     if fleet:
         world.pool = _vehicle_pool(world, fleet)
     if layout.reserve:

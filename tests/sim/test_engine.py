@@ -86,6 +86,7 @@ def test_idle_scenario_runs_clean():  # Review Focus 3
         "tasks_unfinished": 0,
         "idle_people_ms": 0,
         "idle_vehicles_ms": 0,
+        "wrong_location_picks": 0,
         "unseen_picker_catches": 0,
     }
 
