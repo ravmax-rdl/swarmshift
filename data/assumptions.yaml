@@ -1,0 +1,27 @@
+# Every value is labelled with its source. "assumption" means the team chose it
+# and the sensitivity check (spec §5.12) varies it.
+picker_speed_mps: {value: 1.0, source: assumption}
+pick_time_s: {mean: 12.0, sigma: 0.4, dist: lognormal, source: assumption}
+wms_export_interval_s: {value: 300, source: assumption}
+kpi_tick_s: {value: 60, source: design}
+# Vehicles and the other work (spec §5.2, §5.3). All assumptions until checked on a site.
+reach_speed_open_mps: {value: 2.0, source: assumption}
+reach_speed_aisle_mps: {value: 1.0, source: assumption}
+reach_handle_s: {value: 40, source: assumption}  # to lift or to lower one pallet
+forklift_speed_mps: {value: 2.5, source: assumption}
+forklift_handle_s: {value: 60, source: assumption}  # to load or unload one pallet
+count_time_s: {value: 90, source: assumption}  # per location
+count_list_locations: {value: 1, source: assumption}  # per count task; spec §5.3: one location
+count_sweep_window: {value: 2, source: assumption}  # sweep lists waiting at any time
+outbound_pallet_orders: {value: 8, source: assumption}  # orders on one outbound pallet
+outbound_close_lead_s: {value: 1800, source: assumption}  # close part-full pallets this early
+backout_recheck_s: {value: 5, source: design}  # how often a blocked picker looks behind
+# Data quality (spec §5.2, §5.3, §5.4). All assumptions until checked on a site.
+wrong_location_share: {value: 0.05, source: assumption}  # SKUs whose recorded face is wrong
+duplicate_scan_share: {value: 0.01, source: assumption}  # pick and count scans sent twice
+count_mismatch_share: {value: 0.02, source: assumption}  # count scans off by 1-3 units
+search_penalty_s: {value: 180, source: assumption}  # at a face where the SKU isn't
+temporary_search_factor: {value: 1.5, source: assumption}  # temporary staff search longer
+temporary_pick_factor: {value: 1.15, source: assumption}  # and pick 15% slower
+radio_in_s: {value: 180, source: assumption}  # a free person whose done scan was lost
+breakdown_report_s: {value: 120, source: assumption}  # until the system hears of a breakdown

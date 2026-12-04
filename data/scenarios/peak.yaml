@@ -1,0 +1,60 @@
+# The peak day on the full floor (spec §5.3): peak staffing, the vehicle pool, inbound and
+# outbound trucks, replenishment and the count sweep.
+# assumption: staffing, cut-offs, inbound schedule and free reserve, spec §5.3 and plan decisions
+name: peak
+layout: ../layouts/scenario-warehouse.yaml
+assumptions: ../assumptions.yaml
+shift: {start: "06:00", length_s: 28800}
+people:
+  - {id: W01, licences: [pick], role: pick, group: permanent}
+  - {id: W02, licences: [pick], role: pick, group: permanent}
+  - {id: W03, licences: [pick], role: pick, group: permanent}
+  - {id: W04, licences: [pick], role: pick, group: permanent}
+  - {id: W05, licences: [pick], role: pick, group: permanent}
+  - {id: W06, licences: [pick], role: pick, group: permanent}
+  - {id: W07, licences: [pick], role: pick, group: permanent}
+  - {id: W08, licences: [pick], role: pick, group: permanent}
+  - {id: W09, licences: [pick], role: pick, group: permanent}
+  - {id: W10, licences: [pick], role: pick, group: permanent}
+  - {id: W11, licences: [pick], role: pick, group: permanent}
+  - {id: W12, licences: [pick], role: pick, group: permanent}
+  - {id: W13, licences: [pick], role: pick, group: permanent}
+  - {id: W14, licences: [pick], role: pick, group: permanent}
+  - {id: W15, licences: [pick], role: pick, group: permanent}
+  - {id: W16, licences: [pick], role: pick, group: permanent}
+  - {id: W17, licences: [pick, count], role: count, group: permanent}
+  - {id: W18, licences: [pick, count], role: count, group: permanent}
+  - {id: W19, licences: [pick], role: pick, group: temporary}
+  - {id: W20, licences: [pick], role: pick, group: temporary}
+  - {id: W21, licences: [pick], role: pick, group: temporary}
+  - {id: W22, licences: [pick], role: pick, group: temporary}
+  - {id: W23, licences: [pick], role: pick, group: temporary}
+  - {id: W24, licences: [pick], role: pick, group: temporary}
+  - {id: W25, licences: [reach, pick], role: reach, group: permanent}
+  - {id: W26, licences: [reach, pick], role: reach, group: permanent}
+  - {id: W27, licences: [reach], role: reach, group: permanent}
+  - {id: W28, licences: [reach], role: reach, group: permanent}
+  - {id: W29, licences: [reach], role: reach, group: permanent}
+  - {id: W30, licences: [reach], role: reach, group: permanent}
+  - {id: W31, licences: [forklift, reach], role: forklift, group: permanent}
+  - {id: W32, licences: [forklift], role: forklift, group: permanent}
+  - {id: W33, licences: [forklift], role: forklift, group: permanent}
+  - {id: W34, licences: [forklift], role: forklift, group: permanent}
+orders: {lines_per_hour: 900, lines_per_order: [1, 5]}  # placeholder: calibrated in PR #5
+vehicles: {reach_truck: 6, forklift: 4}
+replenish: {face_capacity_units: 40, replenish_at_units: 5}
+inbound:
+  first: "06:30"
+  every_min: 60
+  last: "12:30"
+  pallets: 18
+  docks: [D4, D5, D6]
+  reserve_free: 60
+outbound:
+  docks: [D1, D2, D3]
+  departures:
+    - {depart: "10:00", orders_until: "08:30"}
+    - {depart: "13:30", orders_until: "12:00"}
+counts: {sweep: true}
+# One 30-minute break each, in three groups by id (spec §5.3).
+breaks: {starts: ["10:15", "10:45", "11:15"], length_min: 30}

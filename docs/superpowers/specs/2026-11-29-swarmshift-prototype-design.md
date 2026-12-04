@@ -1,30 +1,66 @@
 # Swarmshift Round 2 prototype: design
 
-**Date:** 29 Nov 2026 · **Status:** draft for approval · **Owner:** Ravindu (AI & tech lead)
+**Date:** 29 Nov 2026, updated 2 Dec 2026 for the Round 2 brief · **Status:** draft for approval · **Owner:** Ravindu (AI & tech lead)
 
-**Inputs:** the architecture doc ([Swarmshift prototype: architecture, stack and demo plan](https://claude.ai/artifact/TLsEfLzr1oBfZjumNYcsCm)), the Round 1 proposal as submitted on 24 Nov (binding for what the prototype promises), 03 Build (partly out of date: it says "no trained model" and lists Streamlit), 01 Scenario, and the design conversation of 29 Nov.
+**Inputs:**
+- **The organisers' Round 2 brief** ("NEXUS 2026 Ideathon, Round 2 Brief: DEVELOP: Build & Validate Your Solution", received 2 Dec). It is binding for what we submit and how it is marked. Where this doc and the brief disagree, the brief wins.
+- The 2 Dec team decisions on the brief: the box at the top of 03 Build and the 2 Dec row of the 00 Start Here decision log (§6).
+- The Round 1 proposal as submitted on 24 Nov. It is binding for what the prototype promises.
+- The architecture doc ([Swarmshift prototype: architecture, stack and demo plan](https://claude.ai/artifact/TLsEfLzr1oBfZjumNYcsCm)).
+- 03 Build. Parts of it are out of date: it says "no trained model" and lists Streamlit.
+- 01 Scenario, and the design conversation of 29 Nov.
 
-Where this doc says **(my call)**, the design conversation did not settle it. The author chose it and the team can change it. Everything else was decided in the conversation.
+Where this doc says **(my call)**, the design conversation did not settle it. The author chose it and the team can change it. Everything else was decided in the conversation, or on 2 Dec.
 
 ---
 
 ## 1. Intent
 
-Round 2 of the NEXUS '26 Ideathon runs 30 Nov to 14 Dec. The team's internal deadline is Sat 12 Dec. The handbook asks for three things:
+Round 2 of the NEXUS '26 Ideathon runs **1 to 14 Dec 2026**. Submissions close **Mon 14 Dec at 11:59 PM**, and late submissions are not accepted. The team's internal deadline is Sat 12 Dec. Scores reset, and the top 6 teams go to the 20 Dec Grand Finale.
 
-1. An explanation of how AI is used and why it fits.
-2. A basic prototype that shows the key idea and its main workflow.
-3. A brief video on limitations, privacy, feasibility and responsible AI.
+The brief asks us to "take your Round 1 proposal and turn its core mechanism into something reviewers can run, test and inspect". A full product is not required, "but the core idea must genuinely work". It also says: "A clickable interface alone (for example Figma) is not enough if your idea depends on AI, optimization or simulation. That mechanism must be shown working."
 
-The Round 1 problem statement adds that reviewers must be able to **run, test and inspect** the prototype. Judges score idea quality, validation, practical feasibility, effective use of AI, scalability and potential impact. The top 6 teams go to the 20 Dec finale.
+**What we submit.** One Google Drive folder, shared as "Anyone with the link can view", with its link submitted through the official portal:
 
-The prototype is a **replayable warehouse simulation with an animated floor view**. The video is judged on what it shows, and a moving floor shows the colony rules working within seconds. The Python core does all the deciding and writes event logs. The browser viewer only plays them back.
+1. **Technical report.** One PDF, up to 5 pages excluding references, with six required sections:
+   1. Problem and validation
+   2. Solution and architecture: one diagram, the core mechanism and why this technology fits. "Say where a simpler method would do."
+   3. Nature lens: the organism or system, the principle, the mapping to a concrete part of the design, and where the analogy breaks down
+   4. Prototype and testing: what we built, how to run it, test results against a baseline, and honest limitations
+   5. Feasibility and impact: 2 to 4 KPIs (baseline, target, assumption) and a short five-model snapshot table
+   6. Disclosures and references: all datasets, libraries, APIs and AI tools used, each member's role, and a privacy note
+
+   The working draft is the Drive doc "10 Round 2 Technical Report".
+2. **Working prototype.** One prototype link, plus a short README with that link and any login details. The brief rates a hosted demo that opens in a browser as best.
+3. **Demo video.** Up to 5 minutes: a screen recording with voice, uploaded to the folder as a video file. It covers the problem, the solution, the prototype running ("a real demonstration of the core mechanism, not slides or screenshots"), test results against the baseline in normal and stress or exception cases, and limitations and deployment. Production quality and editing are not scored. "The prototype demonstration carries the most weight."
+
+"Evaluators start with the report and the video." The prototype link is there to confirm the prototype works, and no evaluator is expected to install software or set anything up.
+
+**Testing (brief section 06).** Test the core mechanism in two scenarios: normal conditions, and a stress or exception case such as "30% more orders, a missing stock record, a blocked aisle or bad sensor data". For each, record the **input**, the **baseline** (a manual method or simple heuristic on the same data), the **result** and the **metric** (how it was measured, with limits). "A performance claim without a reproducible test loses marks." Simulated data and assumptions must be labelled, and simulated results must not be presented as real-world savings.
+
+**Rubric (out of 100)**
+
+| Criterion | Marks | Where this design answers it |
+| --- | --- | --- |
+| Working prototype (core mechanism) | 30 | The hosted link runs the real simulation on a reviewer's input (§5.9), and the video shows it |
+| Testing and results vs baseline | 20 | Two scenarios against FIFO on the same seeds, reproducible by one command (§5.3, §5.6) |
+| Technical approach and justification | 15 | Greedy and Hungarian baselines, and a rules-only ablation that shows what each model adds (§5.6, §5.7) |
+| Problem understanding and validation | 10 | Report section 1; interview I-01 (§8) |
+| Nature-inspired design | 10 | Report section 3: the dispatcher, aisle cap and overflow placer each map to one colony rule |
+| Feasibility, KPIs and impact | 10 | The four KPIs (§5.6), the CSV import (§5.3) and the five-model snapshot |
+| Integrity, disclosure and clarity | 5 | `assumptions.yaml` labels, the declared libraries (§3) and the README |
+
+The brief also lists what is **not rewarded**: "expensive tools, AI components added for their own sake, polished editing, team size or unsupported percentage claims. A simpler method is fine when justified."
+
+The prototype is a **warehouse simulation with an animated floor view**. The Python core does all the deciding and writes event logs, and the browser viewer plays them back. From the hosted link, a reviewer can also change an input, have the hosted API run the real simulation, and watch the new run. The saved runs are the fallback.
 
 **Success looks like:**
-- the eight video scenes in the architecture doc can be recorded from fixed links;
-- a hosted link that judges can open;
-- a one-command local run;
-- an honest KPI table across 240 seeded runs, including the places where Hungarian assignment wins.
+- a hosted link that judges open with no install and no login, where they can run a changed scenario, not only replay saved runs;
+- a test table for two scenarios (normal, and one stress or exception case) against FIFO, where every number is reproduced by one command;
+- a video of 5 minutes or less that covers the brief's five items, recorded from fixed links;
+- a report of 5 pages or less with the six sections;
+- an honest KPI table across 240 seeded runs, including the places where Hungarian assignment wins;
+- a one-command local run.
 
 ## 2. Goals, non-goals, anti-goals
 
@@ -32,11 +68,11 @@ The prototype is a **replayable warehouse simulation with an animated floor view
 - Simulate the scenario warehouse so that aisle blocking *emerges* from the model. It must not come from a formula we wrote.
 - Run four policies (FIFO, greedy, Hungarian, Swarmshift) on identical seeds and identical floor physics. The one deliberate difference is Swarmshift's time separation (§5.5).
 - Measure the four proposal KPIs and report the mean and spread over 10 test seeds for each of the 6 scenarios.
-- Include the four ML models and the Optuna tuning promised in proposal §5.2. The rules must still work when every model is switched off.
-- Build a viewer with replay, split screen, reason cards, director mode and a KPI board. It runs in three modes (§5.9).
-- Give reviewers several ways in: the hosted link, `uv run swarmshift demo`, a CLI run of their own scenario, opening a log file, what-if runs through the API (hosted or local), and branching a run with an override.
+- Build the four ML models and the Optuna tuning promised in proposal §5.2, and **keep each one only where a test shows what it adds** over the rules alone (decided 2 Dec; the brief does not reward "AI components added for their own sake"). The rules must still work when every model is switched off.
+- Build a viewer with replay, a run form, split screen, reason cards, director mode and a KPI board. It runs in three modes (§5.9).
+- Give reviewers several ways in. The first is the hosted link, where they replay saved runs and **run a changed scenario on the hosted API**: the brief's evaluators install nothing. The others are `uv run swarmshift demo`, a CLI run of their own scenario, opening a log file, and branching a run with an override.
 - Provide a notebook that walks through the rules step by step (promised in proposal §6).
-- Cover the architecture doc's eight scenes and its guideline table. Where this doc says nothing, the architecture doc and the submitted proposal still bind.
+- Cover the brief's five video items with the architecture doc's scenes (§5.14), and every row of its rubric table. Where this doc says nothing, the brief, the architecture doc and the submitted proposal still bind, in that order.
 
 **Non-goals**
 - A real WMS connector, a handheld app, real warehouse or worker data.
@@ -49,7 +85,9 @@ The prototype is a **replayable warehouse simulation with an animated floor view
 **Anti-goals: these count as failure even if the prototype works**
 - **Rigged baselines.** Examples: FIFO with an invented radio delay; baselines seeing worse data than Swarmshift; tuning on test seeds.
 - **Circular results.** The best cap k\* or the flow-density curve is written in rather than measured from the simulation.
-- **Claims beyond the simulation.** Every number is labelled "in simulation, synthetic data".
+- **Claims beyond the simulation.** Every number is labelled "in simulation, synthetic data". A simulated result is never presented as a real-world saving, including the overtime figure (§5.6).
+- **A performance claim with no reproducible test.** Every number in the report and the video comes from a seeded run that one command repeats.
+- **AI added for its own sake.** A model that shows no gain over the rules alone is not claimed as a benefit.
 - **Ranking or scoring individual workers,** or storing any personal data.
 - **Decisions computed in the viewer.** The viewer only replays and requests runs.
 - **A language model in the decision loop.**
@@ -58,9 +96,9 @@ The prototype is a **replayable warehouse simulation with an animated floor view
 
 ## 3. Constraints
 
-- **Time.** Build from 30 Nov to 12 Dec. Cut check on Fri 4 Dec, with this cut order: overflow placer first, then cycle counts and loading. The dispatcher and the aisle cap are never cut.
-- **Team.** Four people working fluidly across folders. The 21 Nov split is the default: Ravindu on simulation, rules and ML; Gihan on the viewer and director mode; Malindu on baselines, the run grid and the KPI board (with Gihan); Lahiru on the README, run instructions and the outside-reviewer test on Thu 10 Dec.
-- **Reviewers may use Windows.** The reviewer path needs only uv: no make, no bun.
+- **Time.** Build from 30 Nov to 12 Dec, and submit by Mon 14 Dec, 11:59 PM. **No cuts (5 Dec).** The team builds the whole design: the overflow placer, cycle counts and loading all ship. The earlier cut order (overflow placer first, then cycle counts and loading) no longer applies.
+- **Team.** Four people working fluidly across folders. The 21 Nov split is the default: Ravindu on simulation, rules and ML; Gihan on the viewer and director mode; Malindu on baselines, the run grid and the KPI board (with Gihan); Lahiru on the README, run instructions and the outside-reviewer test on Thu 10 Dec. Report sections have their own owners (§5.13).
+- **Evaluators install nothing.** The brief's evaluators use the hosted link and the video. A reviewer who runs it locally needs only uv: no make, no bun, and it must work on Windows.
 - **Determinism.** The same scenario, policy, seed, parameters and overrides must give a byte-identical log.
 - **Privacy.** Synthetic worker IDs only. Task and scan events only.
 - **Declared third-party material.**
@@ -126,6 +164,7 @@ The floor is the representative warehouse: about 8,000 m², 4,000 SKUs. All dime
   - A bulk reserve zone of pallet racking sits near the docks. Only reach trucks work there.
   - 6 dock doors, with staging lanes next to them.
   - A depot where pick lists start and finished picks are dropped at staging.
+  - **Where they sit (my call, 5 Dec).** The docks D1 to D6 are on the front wall, 8 m in front of the front cross-aisle, spread evenly across the aisles. Each has one staging lane 4 m in front of the cross-aisle. Vehicle parking (PK) is at the end of the staging row. Bulk reserve is a column of 40 locations with 4 pallet positions each, beside the last aisle between the two cross-aisles. Each aisle has 4 overflow slots, spare top-level positions at evenly spaced bays.
 - **Movement graph**
   - Nodes: aisle ends, lane slots, docks, staging, reserve locations, the depot and vehicle parking.
   - Cross-aisles at the front and back, and the open areas, flow freely with no blocking. Travel time there is distance divided by speed.
@@ -141,15 +180,18 @@ The floor is the representative warehouse: about 8,000 m², 4,000 SKUs. All dime
   - A picker blocked inside an aisle for longer than T backs out to the entry, once every slot behind it is empty.
   - While it backs out, entry to the aisle is held.
   - The picks it still owes in that aisle move to the end of its list.
-  - T is tuned by Optuna. Back-out is part of the aisle controller, so only Swarmshift uses it (§5.5).
+  - T is tuned by Optuna, from a default of 90 s. A picker blocked that long re-checks the slots behind every 5 s. Back-out is part of the aisle controller, so only Swarmshift uses it (§5.5).
+  - Only pick lists back out. A count task is one location in one aisle, so backing out would only send the counter back in. A picker whose only owed aisle is the one it backed out of goes straight back in **(my call, 5 Dec)**.
 - **Mixed traffic.** Pickers and trucks share aisles, which is current practice at many sites. Only Swarmshift adds time separation.
 - **Speeds and times.** Every value is an assumption in `assumptions.yaml`. Task times and staffing are also varied by ±20% in a published sensitivity check (§5.12). Starting values **(my call)**:
   - picker walking with a trolley: 1.0 m/s
   - pick time per line: lognormal, mean 12 s
   - reach truck: 2.0 m/s in the open, 1.0 m/s inside an aisle; 40 s to lift or lower a pallet
-  - forklift: 2.5 m/s; 60 s to load each pallet
+  - forklift: 2.5 m/s; 60 s to load or unload each pallet
   - cycle count: 90 s per location
   - wrong-location search penalty: 180 s, times 1.5 for temporary staff
+  - radio-in after a lost `done` scan: 180 s **(my call, 5 Dec)**
+  - a breakdown reaches the system 120 s after it happens **(my call, 5 Dec)**
   - bay width: 2.7 m
 - **A second, larger layout,** `data/layouts/large-40-aisle.yaml` (40 aisles, 8,000 SKUs), must load, run and render. It appears in scene 8 to show scalability, and no KPI claims rest on it **(my call)**.
 
@@ -157,7 +199,8 @@ The floor is the representative warehouse: about 8,000 m², 4,000 SKUs. All dime
 
 **People**
 - Each person is an agent with a synthetic ID (W01 and up), a set of licences (pick, count, reach, forklift), a role for the FIFO baseline, and a group (permanent or temporary).
-- Temporary staff hold only the pick licence. They pick 15% slower and pay the larger search penalty.
+- Temporary staff hold only the pick licence. They pick 15% slower and pay the larger search penalty. The scenario check refuses a temporary person with any other licence **(5 Dec)**.
+- **Absences (my call, 5 Dec).** A scenario's `absent` share (at most 0.5) picks `floor(share × n)` people at shift start, from the `absences` stream, so each seed draws its own. They have no worker, are never free or idle, and carry `absent: true` in the log header.
 
 **Peak staffing (assumption)**
 - 24 pickers, 6 of them temporary.
@@ -167,12 +210,18 @@ The floor is the representative warehouse: about 8,000 m², 4,000 SKUs. All dime
 
 A normal day has 18 pickers and the same drivers.
 
+In `data/scenarios/peak.yaml` **(my call, 5 Dec)**, W17 and W18 are the two counters, W19 to W24 are temporary, W25 to W30 drive reach trucks (W25 and W26 also pick), and W31 to W34 drive forklifts (W31 also holds a reach licence). Its 900 lines an hour is a placeholder until volume calibration.
+
 **Vehicles**
 - A pool of 6 reach trucks and 4 forklifts, parked near the docks.
 - A licensed person collects a free vehicle when a task needs one.
+- **How (my call, 5 Dec).** Vehicles are agents of their own. A task that needs a vehicle reserves the lowest-id free one of its kind when it is assigned. The person walks to parking, waits there if none is free after all, and rides it. They keep it while their next task needs the same kind, and park it otherwise. Waiting for a vehicle is not blocked time. KPI 1 counts people and vehicles apart: a parked, free vehicle is idle while a task that needs its kind waits.
+
+- **Breakdowns (my call, 5 Dec).** A scenario lists `breakdowns: [{vehicle: RT3, from: "09:30", until: "11:30"}]`. A parked vehicle goes down at `from`. A vehicle in use goes down when its driver parks it, and its driver parks it after the current task. The system hears 2 minutes later (`reported_down`), so until then the observed state still counts the vehicle free and a policy can assign work for it. The pool never hands out a down vehicle, so that driver waits at parking for another or for the repair. A repair at `until` is seen at once. A down vehicle is never idle in KPI 1.
 
 **Breaks**
 - One 30-minute break per person, staggered in three groups starting at 10:15, 10:45 and 11:15 **(my call)**.
+- **How (my call, 5 Dec).** A scenario's `breaks` section sets the start times and the length. Person k in id order, absent or not, is in group k mod 3, so absences don't move anyone's break. At their time, or after their current task, a person parks any vehicle, walks to the depot and rests until the break's length has passed since it began. The system knows the schedule, so a person on break is not free, and KPI 1 skips them. `peak` has breaks; the 1-hour test scenarios don't.
 
 **Task classes**
 
@@ -200,6 +249,23 @@ A normal day has 18 pickers and the same drivers.
 **Inbound**
 - Inbound trucks arrive on a fixed schedule (assumption).
 - Their pallets are unloaded, staged and then put away.
+- **On `peak` (my call, 5 Dec).** A truck arrives every 60 minutes from 06:30 to 12:30, at D4, D5 and D6 in turn, with 18 pallets. Each pallet is one unload task for a forklift (60 s at the dock), then a putaway task from its staging lane. Every policy fills bulk reserve first, with 60 free positions at shift start. When reserve is full the policy places the pallet in overflow. With no space left, the putaway is cancelled with its reason.
+
+**Stock and replenishment (my call, 5 Dec)**
+- Each forward face holds up to 40 units and starts with between 6 and 40. A pick line takes 1 to 3 units.
+- A pick that leaves a face at 5 units or fewer raises one replenishment. The reach truck brings the nearest pallet of that SKU put away this shift, or else one from the SKU's home reserve location, and fills the face.
+- Short picks are not modelled. A face stops at 0 and picking goes on.
+
+**Outbound (my call, 5 Dec)**
+- D1 to D3 are outbound docks. Each order's dock comes from its own random stream.
+- A finished pick list is dropped in its dock's staging lane, not at the depot.
+- Staged orders build one pallet per truck. A pallet closes at 8 orders, or 30 minutes before its truck leaves, and becomes one load task for a forklift. After that close, each order is a pallet of its own.
+- A departing truck cancels the load tasks for it that nobody has started.
+
+**Cycle counts (my call, 5 Dec)**
+- A count task is one location, as the task table says, and takes 90 s.
+- The sweep runs face by face, aisle by aisle, front to back, and starts again at the end. Two count tasks wait at any time, and a new one is released each time one is assigned.
+- An earlier plan grouped 8 locations per task. On the 20-aisle floor that is one bay, a 12-minute stop that holds a single-file lane, and it drove FIFO's blocked time on `peak` from 1.6 h to 47 h. One location per task gives 5.3 h.
 
 **Scan and location errors (my call)**
 - At shift start, 5% of SKUs have a recorded face that differs from their true face.
@@ -209,6 +275,12 @@ A normal day has 18 pickers and the same drivers.
   - count mismatches, where a count scan disagrees with stock after recent picks, on 2% of count scans
 
   Every injected error is labelled in the log as ground truth.
+- **How (my call, 5 Dec).**
+  - **Scans.** Five kinds: `check_in` and `check_out` at an aisle, `pick` and `count` at a face (written `A03.s07.L2`: slot, side, level), and `done` where a task ends. Each is lost with the scenario's `scans_missing` share (default 0, at most 0.5), one draw per scan from the `scans` stream. A lost scan is still logged, with `missing: true`.
+  - **Wrong records.** The 5% of SKUs, rounded down to an even number, are drawn from the `wrong_locations` stream and paired off across the whole floor. Each pair swaps true faces, so a face still holds exactly one SKU. A pick list is routed by the records in force when it becomes visible, which is what the WMS prints.
+  - **The search.** At a face where the SKU isn't, the picker pays the search penalty, logged as a `pick` event with `wrong_location: true`. The line is then owed at the true face: that aisle joins the end of the list, or the line joins the aisle's owed lines if the aisle is still on it. The pick there is normal, and its scan carries the label `wrong_location`. A replenishment goes to the true face, because the driver reads the face label.
+  - **Counts.** A count scans the SKU truly at the location. If the scan arrives and the location belongs to a swapped pair, both records are fixed. A lost count scan fixes nothing. On 2% of count scans the quantity is off by 1 to 3 units, labelled `mismatch`. Without face stock, a count carries no quantity and no mismatch.
+  - **Duplicates.** 1% of the `pick` and `count` scans that arrive arrive again 1 s later, labelled `duplicate`, and change nothing the system sees. Only SKU scans are duplicated, because those are what the anomaly detector reads.
 - A wrong record is corrected only by a cycle count of that location, under every policy. Who counts:
   - **FIFO:** the two people in the count role do blanket counts in a fixed sweep order. 01 Scenario describes this as today's practice.
   - **Greedy and Hungarian:** the same sweep, done by anyone with a count licence.
@@ -228,11 +300,29 @@ A normal day has 18 pickers and the same drivers.
 
 A seventh scenario, `faults`, is for the demo only: the peak day with the breakdown and 20% missing scans together. It is used only for the scene 4 replay. It is not part of the 240-run grid, and no KPI claims rest on it **(my call)**.
 
+**The brief's two test scenarios.** The report and the video lead with two scenarios against FIFO, and the full grid follows in a short extra table (decided 2 Dec):
+- **Normal conditions:** `normal`.
+- **Stress or exception:** one of `spike`, `scans20` or `breakdown`, chosen once the grid has run. The choice is made before anyone looks at which one flatters Swarmshift, and the other two stay in the extra table.
+
+How the brief's stress examples map to what the simulation has:
+
+| Brief's example | In the simulation |
+| --- | --- |
+| 30% more orders | `spike` (+60% for 60 minutes), or the order-volume parameter on a run (§5.9) |
+| A missing stock record | The 5% of SKUs with a wrong recorded face, present in every scenario (KPI 4) |
+| A blocked aisle | Nothing yet; see §8 |
+| Bad sensor data | `scans20` (20% of scans missing), plus the injected duplicate scans and count mismatches |
+
 **Overrides**
 - A scenario file can list overrides, for example `{t: "10:42", type: reassign, task: <id>, worker: W07}` or `{t: ..., type: send_vehicle, vehicle: RT3, to: dock-2}`.
 - The simulation applies them and logs them, and the policy carries on from the changed state.
 - Task IDs are deterministic because each source of randomness has its own stream.
 - An override that becomes invalid is logged as rejected. For example, the task may already be done.
+- **How (my call, 5 Dec).**
+  - A run applies the scenario's overrides plus its own (`--overrides`, or the API's `overrides`), sorted by time, at most 20. Each fires before anything else due at its moment, so it never depends on what else happens then. A task the WMS export shows at that same moment is not in the WMS yet.
+  - `reassign` takes a waiting task off the queue and makes it the worker's next task, straight away if they are free. The assignment's policy is `override` and its reason "Supervisor override".
+  - `send_vehicle` drives the vehicle's driver to an open-floor node after their current task, still riding. A node inside an aisle is refused when the scenario loads.
+  - A rejection names why: no such task, not in the WMS yet, already done, already assigned to someone, cancelled, the worker is absent, the worker has no licence for it, the vehicle is parked or the vehicle is down.
 
 ### 5.4 True state and observed state
 
@@ -244,11 +334,13 @@ Every policy decides from the observed state only. A test enforces this: policy 
 
 Observed-state rules (all rates and delays are assumptions):
 - **New tasks.** They become visible only at the next WMS export tick, every 5 minutes.
-- **A person becoming free.** Each finishing task sends a "free" scan. If that scan is missing (scans20), the system learns the person is free only from their next scan, or after a 3-minute "radio in" fallback.
+- **A person becoming free.** Each finishing task sends a `done` scan. If that scan is missing (scans20), the person radios in 3 minutes later, and the system learns they are free then **(5 Dec: there is no other scan to learn it from, because a person waiting for work scans nothing)**. The radio wait is not blocked time, and KPI 1 counts it while work waits.
 - **Positions.** The system knows the location of each person's last scan.
-- **Aisle occupancy.** Taken from zone check-in scans, so a missing scan means someone isn't counted.
-- **Task completion.** Taken from confirm scans. If the confirm scan is missing, the task looks in progress until the next export reconciles it.
+- **Aisle occupancy (5 Dec).** Each person is placed by their last scan that arrived: a `check_in`, `pick` or `count` scan puts them in that aisle, and a `check_out` or `done` scan takes them out. A lost check-out leaves a person seen inside until their next scan, and a lost check-in hides them until a pick scan shows them.
+- **Trucks at gates and back-outs stay exact (5 Dec).** Each is a request the handheld retries until the system answers, not a one-shot scan.
+- **Task completion.** Taken from confirm scans. If the confirm scan is missing, the task looks in progress until the next export reconciles it. No policy reads tasks in progress, so this changes only the log **(5 Dec)**.
 - **Breakdowns.** The system learns about them when the driver reports, 2 minutes later.
+- **Records.** Pick lists are routed by the recorded faces, and a count that arrives fixes them (§5.3).
 
 On the normal day the two states are almost identical.
 
@@ -258,6 +350,8 @@ On the normal day the two states are almost identical.
 - A policy decides one free person's next task from an `ObservedState` snapshot, or tells them to wait.
 - Policies that have an aisle controller also decide admission at an aisle entry: admit, re-sequence the list, or hold.
 - Every policy uses the same task-time estimator: the ML task-time model, or standard times when models are switched off.
+- The engine asks every free person again whenever someone becomes free or takes a task, as well as at export ticks, longest idle first **(my call, 3 Dec)**. Without this, a Hungarian solve could save a task for someone who would not hear of it until the next export.
+- Policy parameters have untuned defaults in code. A run can override them (`swarmshift run --param`, and `RunSpec.policy_params` for tuning), and the resolved values go into the log header and the params hash **(my call, 3 Dec)**.
 
 **FIFO (today's manual practice)**
 - Each person keeps one fixed role for the whole shift, as on the supervisor's static list.
@@ -269,35 +363,39 @@ On the normal day the two states are almost identical.
 - Otherwise the same as FIFO.
 
 **Hungarian**
-- Whenever someone becomes free (debounced to 10 s), it re-solves `scipy.optimize.linear_sum_assignment`. The matrix is every free person against every observed waiting task they're licensed for.
+- On every decision (someone becomes free or takes a task, or an export tick), it re-solves `scipy.optimize.linear_sum_assignment`. The matrix is every free person against every observed waiting task, and a pair the person isn't licensed for is never assigned.
 - Cost = estimated travel time + estimated task time + w_late × estimated minutes late.
+- Minutes late are counted for the tasks a solve leaves unassigned too. A task left now is assumed to start `postpone_s` (300 s, untuned) later, and each pair's cost is offset by w_late times the minutes that leaving the task would cost. Without the offset, a solve with more tasks than free people steers away from exactly the tasks about to miss their truck **(my call, 5 Dec)**.
 - Otherwise the same as FIFO.
-- It re-solves on every free event, not on a fixed timer, which gives it its best showing **(my call)**.
+- It re-solves on every decision, not on a fixed timer, which gives it its best showing **(my call)**. There is no debounce: a solve takes milliseconds, and a debounce would only delay its assignments **(my call, 3 Dec)**.
 
 **Swarmshift**
 - **Dispatcher**
   - Stimulus for task class j: s_j = a·(queue length) + b·(oldest age) + c·(deadline urgency) + d·(forecast arrivals in the next 30 minutes). The forecast term is 0 when the forecaster is off.
+  - Deadline urgency sums max(0, 1 − slack / 30 min) over the class's waiting tasks with a due time. Slack is the time to the due time less the task's standard time, so a task adds 0 with half an hour to spare and 1 with none. c starts at 1 **(my call, 5 Dec)**.
   - Threshold θ_ij for person i and class j:
     - It starts from licences and primary skill.
     - It falls by ξ after person i does a task of class j, rises by φ when they don't, and stays within bounds.
     - It resets each run.
   - P_ij = s_j² / (s_j² + θ_ij²). The dispatcher offers the licensed class with the highest P that has observed waiting work. The seeded random stream breaks ties.
   - Within that class it picks the oldest task. A travel weight λ is available, defaulting to 0 and tuned by Optuna.
-  - For pick work, it skips pick lists whose first aisle is at its cap. A free picker then takes another list instead of joining the queue, which is what scene 3 shows **(my call)**.
+  - For pick work, it skips pick lists whose first aisle is at its cap. A free picker then takes another list instead of joining the queue, which is what scene 3 shows **(my call)**. If every waiting list starts at a capped aisle, it offers the oldest anyway, and the gate re-sequences or holds the picker; idling while work waits would raise KPI 1 **(my call, 3 Dec)**.
   - **Reserve pool:** R multi-licensed people do cycle counts while total stimulus is below a peak level Ŝ. They are released to urgent work above Ŝ and go back below 0.8·Ŝ.
   - **Fairness:** at most 3 heavy tasks in a row, with breaks respected. "Heavy" means pallet tasks, plus pick lists over a weight threshold, where weight classes are assigned synthetically to SKUs.
   - **Reason line,** logged with the full score vector. Example: `Replenishment · 12 waiting · oldest 18 min · P 0.81 (next: Pick 0.64)`.
 - **Aisle controller**
-  - A soft cap k\* on the observed occupancy of each aisle, with hysteresis: the gate closes at k\* and reopens at k\*−1.
+  - A soft cap k\* on the observed occupancy of each aisle: the gate is closed while the aisle holds k\* or more checked-in pickers, and open below that. An earlier draft said "closes at k\*, reopens at k\*−1"; with whole-number counts that is the same single level, so there is no hysteresis band **(3 Dec)**.
   - When a picker's next aisle is at the cap, its list is re-sequenced so that aisle comes later. If no other aisle remains, the picker is held at the entry for up to T_hold and then admitted.
+  - Re-sequencing is decided when the picker sets off for its next aisle. If the gate closes during the walk, the picker waits at the entry for up to T_hold, and that gate hold counts as blocked time. Deciding only at set-off stops a picker bouncing between two aisles **(my call, 3 Dec)**.
   - **Time separation:** a truck enters an aisle only when it has no observed pickers. The gate holds new pickers while a truck waits or works there.
+  - **Gate priority (my call, 5 Dec):** `backout`, then `truck`, then `closed`, then `open`. A truck counts from its arrival at the entry until it leaves the aisle. Truck and back-out gates hold pickers with no T_hold limit, and are re-checked on every change on the floor.
   - **Driver's check:** at the entry, the driver looks down the aisle before going in, as drivers do today. This check uses the true state. If the observed state said the aisle was empty but a picker is inside, the truck waits and a `safety_check` event records an unseen picker. Trucks and pickers therefore never share an aisle under Swarmshift, and the log counts how often the data alone would have got it wrong.
   - Back-out after T (§5.2).
-- **Overflow placer (cut first if behind)**
+- **Overflow placer**
   - Applies when an inbound pallet has no bulk slot.
   - It chooses between larder (one slot near the SKU's forward zone) and scatter (split across zones). The score is the travel saved, minus a congestion cost, minus stock-out risk.
   - Candidate slots are scored by forecast zone demand and crowding.
-  - The baselines put overflow in the nearest free slot to the dock.
+  - The baselines put overflow in the nearest free slot to the dock, measured from its staging lane to the slot's aisle entry.
 - **Location hint.** For SKUs the anomaly detector has flagged, the pick goes to the last-scanned location instead of the recorded face. The baselines always use the recorded face.
 
 ### 5.6 KPIs
@@ -306,7 +404,7 @@ All four KPIs are measured on the true state.
 
 1. **Idle-while-queued minutes**
    - Counts time a person is free and at least one task they're licensed for is waiting unassigned. Time on a break doesn't count. Time in the reserve pool doing counts doesn't count either, because that is work.
-   - Counts time a vehicle sits parked while a task needing it waits.
+   - Counts time a vehicle sits parked while a task needing it waits. A down vehicle is not idle, and nor is an absent person **(5 Dec)**.
    - People and vehicles are reported separately and as a total.
    - Under FIFO this captures "free, while work they're licensed for waits outside their role". That is the interview finding and the honeybee point.
 2. **Aisle-blocked minutes per shift.** Time movers want to move along their route but can't. It includes:
@@ -317,16 +415,16 @@ All four KPIs are measured on the true state.
 
    Re-sequencing is not blocked time. Gate holds are included so Swarmshift can't shift blocking into holds and call it a reduction.
 3. **Share of orders meeting the dispatch cut-off:** orders loaded before their truck departs, divided by orders due that shift.
-4. **Picks that start at a wrong recorded location:** pick visits to a face where the SKU isn't. The baseline is peak FIFO with wrong locations and no flags.
+4. **Picks that start at a wrong recorded location:** pick visits to a face where the SKU isn't. The baseline is peak FIFO with wrong locations and no flags. Each is a `pick` event with `wrong_location: true`, and the summary counts them as `wrong_location_picks` **(5 Dec)**.
 
 **Also reported:**
 - lines per hour
 - travel distance
 - task counts and heavy-task share by worker group (the fairness check in 03 Build)
-- unseen-picker catches: how often Swarmshift's driver check stopped a truck that the observed state would have let in. Shown in scene 7 as a limit of the data.
+- unseen-picker catches: how often Swarmshift's driver check stopped a truck that the observed state would have let in. Shown in scene 7 as a limit of the data. The summary carries them as `unseen_picker_catches` **(5 Dec)**.
 - the forecaster's error (MAE) against a moving average
 - the anomaly detector's precision and recall against the injected ground truth, and against a fixed-rule filter
-- **overtime hours:** the person-hours needed after 14:00 to clear the work due that shift, at the policy's own end-of-shift rate, priced at a labelled LKR wage assumption. This is the impact figure for scene 6 **(my call)**.
+- **overtime hours:** the person-hours needed after 14:00 to clear the work due that shift, at the policy's own end-of-shift rate, priced at a labelled LKR wage assumption. This is the impact figure for scene 6 **(my call)**. It is a simulated figure and is always labelled that way. The brief forbids presenting it as a real-world saving.
 
 **Ablations (my call).** Two extra Swarmshift variants run across all six scenarios on the test seeds:
 - **untuned defaults:** the "default beside tuned" comparison in scene 5
@@ -337,6 +435,15 @@ That is 120 more runs, reported beside the main grid.
 **How results are reported:**
 - mean, standard deviation and min to max over test seeds 0 to 9, for each scenario and policy
 - the targets, judged against FIFO on the peak day: −20%, −30%, +5 percentage points, −50%
+- for the brief's two scenarios (§5.3), the four fields the brief asks for:
+
+  | Field | What we write |
+  | --- | --- |
+  | Input | Scenario file, layout, staffing, order volume and seeds, with the assumptions labelled |
+  | Baseline | FIFO on the same data and seeds |
+  | Result | Swarmshift's KPIs beside FIFO's: mean and spread |
+  | Metric | The KPI definitions above, measured on the true state in simulation, and their limits (assumed task times, synthetic demand) |
+- the command that reproduces each table, printed under it
 
 ### 5.7 Machine learning
 
@@ -372,6 +479,15 @@ That is 120 more runs, reported beside the main grid.
 - Model files go in `models/`. `swarmshift train` and `swarmshift tune` rebuild them reproducibly.
 - With every model switched off, the forecast term is 0, standard times are used, and there are no flags.
 
+**Keep or drop each model (decided 2 Dec)**
+- Each model must beat its simpler alternative on the test seeds:
+  - forecaster: lower MAE than the moving average;
+  - anomaly detector: rule plus model finds more than the rule alone;
+  - tuned parameters: better than the untuned defaults.
+- It must also move a KPI in the rules-only ablation (§5.6).
+- A model that fails either test is dropped from the demo, and the report says so in one line. It is never claimed as a benefit.
+- Scene 5 (the forecast strip and tuned values) is recorded only if a model shows a measured gain.
+
 ### 5.8 Event log: the contract between the simulation and the viewer
 
 **Format**
@@ -379,7 +495,9 @@ That is 120 more runs, reported beside the main grid.
 - It is self-contained, so the viewer never needs another file.
 
 **Header**
-- schema version, git SHA, run spec (scenario, policy, seed, parameters, overrides) and parameter hash
+- schema version, run spec (scenario, policy, seed) and `params_hash` (policy, seed and the exact scenario, layout and assumptions file contents)
+- **No git SHA in the log:** it would change the golden log on every commit and break byte-identical reruns. The SHA belongs in the run index or release notes instead.
+- **Parameters and overrides** join the header when overrides exist (a 1.x addition, below).
 - the full layout
 - the assumptions in force
 - the agent list: id, kind, licences, group
@@ -399,8 +517,11 @@ That is 120 more runs, reported beside the main grid.
 | `gate` | aisle, state: `open` / `closed` / `truck` / `backout` |
 | `safety_check` | aisle, truck, pickers the observed state missed (Swarmshift's driver check) |
 | `override` | spec, applied or rejected |
-| `vehicle` | id, state: `up` / `down` / `reported_down` |
+| `vehicle` | id, state: `taken` / `parked` / `up` / `down` / `reported_down`, driver |
+| `handle` | agent, task, node, t0, t1, action: `lift` / `lower` / `count` / `load` / `unload` |
+| `truck_arrive` | dock, pallets |
 | `truck_depart` | dock, cut-off, orders on time, orders late |
+| `task_cancelled` | task, reason (a truck left, or no free space) |
 | `forecast` | every 5 minutes: predicted and actual arrivals per class |
 | `kpi` | every 60 s: running totals of all KPIs |
 
@@ -410,15 +531,21 @@ That is 120 more runs, reported beside the main grid.
 - CI fails if the generated types are out of date.
 
 **Versioning**
-- Semver. v0 during the thin path, v1 frozen on Tue 1 Dec evening.
+- Semver. v0 during the thin path. **v1.0.0 frozen on 30 Nov 2026.**
 - Changes after that are additive (minor versions) unless the team agrees otherwise.
+- **Rule for 1.x additions:** a new field is nullable with a default of `None`, and the viewer treats a missing or null value the same way (`== null`). A 1.0.0 log has no such field, but the generated TypeScript marks defaulted fields as required. Planned additions: `pick.face`, `pick.wrong_location`, header parameters and overrides, all in 1.4.0.
+- **1.1.0 (2 Dec):** `header.params` with the order volume. **1.2.0 (3 Dec):** `gate` events with the states `open` and `closed` (`truck` and `backout` come with trucks), and `header.params.policy`, the policy's resolved parameters.
+- **1.4.0 (5 Dec):** data quality. New `scan` events (kind, location, `missing`, and ground-truth `truth` labels `wrong_location`, `mismatch` and `duplicate`) and `override` events (applied or rejected, with a reason). `pick` gains `face` and `wrong_location`, wait reasons gain `break` and `radio`, agents gain `absent`, and `header.params` gains `absent_pct`, `scans_missing_pct` and `overrides`. KPI events and the summary carry `wrong_location_picks`, and the summary `unseen_picker_catches`.
+- **1.3.0 (5 Dec):** every task class. New events `handle`, `vehicle`, `safety_check`, `truck_arrive`, `truck_depart` and `task_cancelled`, and the gate states `truck` and `backout`. `task_created` gains node, SKU, due time and dock. The layout gains dock, staging, parking and reserve nodes and its overflow slots. Vehicles are agents with a null group. KPI events and the summary split idle time into people and vehicles, and carry orders on time and late.
 
 **Size budget**
-- About 5 MB gzipped per full-shift replay log, an estimate to check on Tue 1 Dec.
-- If logs come out much bigger, replay logs cover only the 07:30–11:30 window. KPI summaries always cover the whole shift.
+- About 5 MB gzipped per full-shift replay log.
+- **Measured 30 Nov 2026** (`data/scenarios/size-probe.yaml`: the 20-aisle floor, 24 pickers, 8-hour pick-only shift, FIFO): **336 KB gzipped** (3.4 MB raw, 22,857 events), and **6.5 s** wall time on a laptop including uv start-up. Both are well inside budget, so replay logs cover the whole shift, with no time window.
+- **Measured 5 Dec 2026** (`data/scenarios/peak.yaml`, every class of work): 435 to 554 KB gzipped, and 3.3 s (FIFO) to 10.9 s (Hungarian) wall time.
+- **Measured again 5 Dec 2026, with scans, wrong records and breaks** (seed 0): 610 to 741 KB gzipped, and 2.5 s (FIFO) to 10.9 s (Hungarian). With 15% absent, 20% of scans missing and RT3 down from 09:30 to 11:30: 511 to 617 KB, and 2.3 to 9.1 s.
 
 **Determinism**
-- Each source of randomness gets its own stream from `numpy.random.SeedSequence.spawn`: arrivals, task times, scan drops, absences, tie-breaks and wrong-location sampling.
+- Each source of randomness gets its own stream from `numpy.random.SeedSequence.spawn`: arrivals, task times, scan drops, absences, tie-breaks and wrong-location sampling, and since 5 Dec duplicate scans and count mismatches. New streams are only ever appended, so existing ones keep their draws.
 - An override at time t therefore leaves everything before t identical, which is what branching depends on.
 - Tests check both byte-identical reruns and an identical log prefix up to the override time.
 - **Scope of the guarantee (my call).** Byte-identical means on the same machine with the same lockfile. Across machines, the tiny golden logs must match on Linux and on Windows in CI. That catches drift between platforms without promising it for every run.
@@ -433,6 +560,7 @@ That is 120 more runs, reported beside the main grid.
 
 **CLI**
 - `swarmshift run --scenario peak --policy swarmshift --seed 3 [--set staff_absent=0.2 ...] [--overrides file.yaml] -o out.json.gz`
+  - **(my call, 5 Dec)** `--set` takes `staff_absent` and `scans_missing` (0 to 0.5) and `orders` (0.5 to 2), each a share that replaces the scenario's, in whole percentages. `--overrides` is a YAML list of overrides. An unknown key, a value out of range, or an override that doesn't fit the scenario exits 2 and names it.
 - `swarmshift grid`
   - Runs all 6 × 4 × 10 = 240 runs in parallel processes and writes `summary.json`.
   - Writes full replay logs only for seed 0 of each scenario and policy pair (24 logs).
@@ -452,26 +580,35 @@ That is 120 more runs, reported beside the main grid.
 | `GET /api/health` | health check |
 | `GET /api/runs` | list precomputed and cached runs |
 | `GET /api/runs/{id}` | return a log |
+| `GET /api/options` | the scenarios, policies and parameter bounds a run may use |
 | `POST /api/runs` | submit a run spec, get a job id |
 | `GET /api/jobs/{id}` | job status, then the run id |
 
+- **`POST /api/runs` is the core of the hosted prototype.** The brief marks the prototype on the mechanism running from the link, so the hosted link must run the real simulation on a reviewer's input, not only replay saved runs (decided 2 Dec). It is built before the KPI board and director mode.
 - One run at a time, from a queue. Results are cached by parameter hash.
-- Parameters are bounded: seeds 0 to 999, absence 0 to 50%, missing scans 0 to 50%, one shift, at most 20 overrides.
+- Parameters are bounded: seeds 0 to 999, absence 0 to 50%, missing scans 0 to 50%, order volume 50% to 200% of the scenario's (so a reviewer can try the brief's "30% more orders") **(my call)**, one shift, at most 20 overrides.
+- **(my call, 5 Dec)** `POST /api/runs` takes `absent_pct`, `scans_missing_pct` and `overrides`, and checks the overrides the way a run does, answering 422 when they don't fit. A run is named after what it changes: `tiny-fifo-3`, then `-o130` for the order volume, `-a15` for absence, `-m20` for missing scans and `-x` with 8 hex digits of the overrides' hash.
 - CORS allows the hosted viewer's address.
 - **Branching** is a normal `POST /api/runs`: the original spec plus one more override at time t. If the base run isn't cached, the API computes it too, and it returns both ids.
 
 **Three viewer modes,** detected when the viewer loads:
 1. **Logs only:** the hosted precomputed runs, or a file the user opens or drags in.
 2. **Local API,** through `swarmshift demo` or `serve`.
-3. **Hosted API.** If it doesn't answer, the viewer shows "waking the server", keeps playing precomputed runs, and hides the what-if and override controls until the API responds.
+3. **Hosted API.** This is the mode evaluators get from the prototype link. If the API doesn't answer, the viewer shows "waking the server", keeps playing precomputed runs, and hides the what-if and override controls until the API responds.
 
-**Hosting**
-- The viewer is a static build on Vercel, with the 24 replay logs and `summary.json` as static files.
-- The API is a Docker Space on Hugging Face on free CPU **(my call; check the free-tier sleep and CPU rules before relying on it)**.
-- The built viewer is also attached to each GitHub release.
-- The team accepted the risk that the hosted API is asleep when a judge clicks.
+**Hosting and deployment (GitHub Actions)**
+- **Viewer:** a static build on Cloudflare Pages, with the replay logs, a `runs/index.json` and `summary.json` as static files.
+  - Cloudflare instead of Vercel **(my call)**: its free plan has no non-commercial limit, which matters if the proposal's pilot goes ahead.
+  - Pull requests from the repo get preview deployments.
+- **API:** a Docker Space on Hugging Face, on free CPU **(my call; check the free-tier sleep and CPU rules before relying on it)**.
+  - A deploy script puts together the Space bundle (Dockerfile, Space README, `src/`, `data/`, lockfile) and uploads it.
+  - Its CORS allows the Pages address.
+- **When deploys run:** pushes to `main` deploy both, after CI passes.
+- **Releases:** the built viewer is also attached to each GitHub release (tag `v*`), so `demo` can download it. This comes in a later plan.
+- The team accepted the risk that the hosted API is asleep when a judge clicks. Since the hosted run now carries the prototype marks, that risk is reopened in §8.
+- **The prototype link** in the README and the report is the Cloudflare Pages address of the viewer. It needs no login, and the README says so, as the brief asks.
 
-**Speed target.** One full peak shift runs in under 20 s on a laptop, so branching feels like a short wait **(my call)**.
+**Speed target.** One full peak shift runs in under 20 s on a laptop, so branching feels like a short wait **(my call)**. The hosted API runs on a free CPU Space, so measure a full peak shift there too before the video is recorded, and show progress while a run computes.
 
 ### 5.10 Viewer
 
@@ -499,10 +636,10 @@ That is 120 more runs, reported beside the main grid.
 
 **Split screen.** Two logs with the same seed, on one shared clock (scene 2).
 
-**Director mode.** `?scene=N` runs a scripted camera, speed, run selection and callouts from `web/src/director/scenes.ts`, so every take is identical.
+**Director mode.** `?scene=N` runs a scripted camera, speed, run selection and callouts from `web/src/director/scenes.ts`, so every take is identical. The brief doesn't score production quality, so director mode is for repeatable takes, not polish. Animated callouts (Framer Motion) and 60 fps capture are optional.
 
 **What-if and override,** shown only when an API answers:
-- a run form for scenario, policy, seed and bounded parameters
+- **a run form** for scenario, policy, seed and bounded parameters (§5.9). This is the prototype's input step and is built first: the brief asks for "inputs, processing, outputs", and evaluators reach it from the hosted link
 - **branching:** pause, drag a task onto a worker (or a vehicle onto a dock), and the viewer posts the branch request, then seeks to t in the new log
 
 ### 5.11 Notebook
@@ -521,7 +658,7 @@ It runs from committed artifacts only and takes less than a minute.
 - lane blocking
 - back-out
 - trucks blocking a lane, and time separation
-- gate hysteresis
+- the gate closes at the cap and opens below it
 - the dispatcher: argmax, tie-breaks, reserve release and return, the fairness cap
 - the observed state: export delay, missing scans, reported breakdowns
 - every KPI counter
@@ -537,33 +674,59 @@ It runs from committed artifacts only and takes less than a minute.
 - a published sensitivity check: task times and staffing each at −20% and +20%, on the peak scenario, for FIFO, Hungarian and Swarmshift, over 10 test seeds (120 runs). It goes in a README table **(my call)**
 
 **Viewer tests**
-- vitest for the loader, interpolation and keyframe index
+- bun's built-in test runner for the loader, interpolation and keyframe index **(my call: no extra test dependency)**
 - one Playwright smoke test: load a golden log, seek to a time, take a screenshot
 
-**CI (GitHub Actions):** ruff, pytest, `bun test`, and the check that the generated TypeScript types are current.
+**CI (GitHub Actions):** ruff, pytest on Linux and Windows, a typecheck, `bun test`, the check that the generated TypeScript types are current, and the Playwright smoke test. Deployment (CD) is covered in §5.9.
 
 ### 5.13 Build order
 
-- **Mon 30 Nov to Tue 1 Dec: the thin path.**
+- **Mon 30 Nov: the thin path (done; PR #1).**
   - Tiny layout (2 aisles), 3 pickers, FIFO.
-  - A real SimPy run writes log v0, the viewer plays it, and `swarmshift demo` serves it.
-  - Freeze log v1 on Tue evening, and check the replay-log size against the budget.
-- **From Wed 2 Dec, in parallel:**
+  - A real SimPy run writes the log, the viewer plays it, and `swarmshift demo` serves it.
+  - Log v1.0.0 frozen on 30 Nov, and the replay-log size checked against the budget (§5.8).
+- **From Wed 2 Dec, in parallel.** Milestones follow the 00 Start Here key dates:
   - **Simulation (Ravindu), 2 to 5 Dec:** full layout and lanes, vehicles, all task classes, the observed state, scenarios and overrides, then the Swarmshift dispatcher and aisle controller.
+  - **Hosting (Ravindu, with the accounts in place), 2 to 5 Dec:** switch the deploys on. `POST /api/runs`, `GET /api/jobs/{id}`, `GET /api/options`, the order-volume parameter and the viewer's run form were built on 2 Dec (log schema 1.1.0 adds `header.params`). This work moved up from 7 to 9 Dec, because the hosted run of a changed scenario is now the core of the prototype mark (§5.9).
   - **Baselines (Malindu):** greedy and Hungarian, 2 to 5 Dec. The grid runner and `summary.json`, 5 to 8 Dec.
   - **Viewer (Gihan, with Ravindu and Claude), 2 to 8 Dec:** the full floor, split screen, reason cards, KPI board and director mode.
-  - **Fri 4 Dec:** cut check, applying the cut order in §3.
-  - **5 to 8 Dec:** ML and Optuna.
-  - **7 to 9 Dec:** API, hosting and the what-if UI.
-  - **8 Dec:** notebook.
-  - **9 Dec:** README and run instructions (Lahiru). **10 Dec:** outside reviewer. **10 to 11 Dec:** record. **12 Dec:** final.
+  - **Fri 4 Dec:** the core mechanism works on the first test scenario. There is no cut check: the team decided on 5 Dec to build everything (§3).
+  - **5 to 8 Dec:** ML and Optuna, with the keep-or-drop test (§5.7).
+  - **Tue 8 Dec:** all test scenarios run, KPIs measured against FIFO, and the brief's stress scenario chosen (§5.3). Notebook.
+  - **9 Dec:** README and run instructions (Lahiru).
+  - **Thu 10 Dec:** outside reviewer runs the hosted link and the repo from the instructions alone.
+  - **10 to 11 Dec:** record the video (§5.14).
+  - **Sat 12 Dec:** the package is complete: report PDF, prototype link with README, and the video file in one Drive folder.
+  - **Mon 14 Dec, 11:59 PM:** official deadline.
+- **Report sections and owners** (10 Round 2 Technical Report, due Sat 12 Dec):
 
-**Making cuts clean (my call).** The overflow placer, cycle counts and loading each sit behind a scenario flag, so a cut is a configuration change, not a rewrite. What each cut means:
-- **Overflow placer:** every policy uses the nearest free slot, and scene 4 drops the overflow element.
-- **Cycle counts:** the reserve pool and flag-triggered counts go. Flags still drive the location hint, and records are never corrected mid-shift under any policy.
-- **Loading:** an order counts as on time when it is staged at its dock at least 20 minutes before its truck departs. The 20 minutes is a fixed loading allowance, labelled as an assumption. Every policy gets the same rule, the README says so, and the definition is fixed before any numbers are published.
+  | Section | Pages | Owner |
+  | --- | --- | --- |
+  | 1. Problem and validation | 0.6 | Lahiru |
+  | 2. Solution and architecture | 1.0 | Ravindu |
+  | 3. Nature lens | 0.5 | Gihan |
+  | 4. Prototype and testing | 1.6 | Ravindu and Malindu |
+  | 5. Feasibility and impact | 0.7 | Malindu |
+  | 6. Disclosures and references | 0.6, with references excluded | Lahiru |
+
+**No cuts (5 Dec).** The overflow placer, cycle counts and loading are all built. Each class of work still sits behind its own scenario section (`vehicles`, `replenish`, `inbound`, `outbound`, `counts`), so the tiny pick-only scenario and its golden log stay as they were.
 
 The implementation plan turns this into tasks with owners.
+
+### 5.14 Demo video
+
+Up to 5 minutes, recorded as a screen recording with voice and uploaded to the Drive folder as a video file. The segments follow 03 Build §9. Scene numbers are the architecture doc's.
+
+| Time | Brief's item | On screen | Scenes |
+| --- | --- | --- | --- |
+| 0:00–0:30 | The problem | The FIFO peak run: queues and a jammed aisle | 1 |
+| 0:30–1:15 | The solution | The threshold rule, the aisle cap, the simulation core and the viewer | — |
+| 1:15–2:30 | The prototype running | The dispatcher offers a task with its reason; the aisle cap holds entry to a full aisle | 2, 3 |
+| 2:30–3:15 | The prototype running | A changed input from the hosted link (for example 30% more orders or a reach-truck breakdown), run live, then its result | 4 |
+| 3:15–4:15 | Test results | Normal and stress scenarios against FIFO on the same seeds, labelled "in simulation", and where Hungarian still wins | 6 |
+| 4:15–5:00 | Limitations and deployment | What it cannot do yet, and what a real rollout needs: a WMS export adapter, site data, a shadow pilot and supervisor training | 7, 8 |
+
+Scene 5 is used only if a model shows a measured gain (§5.7). Every member speaks at least once.
 
 ## 6. Decisions from the 29 Nov conversation
 
@@ -586,11 +749,22 @@ The implementation plan turns this into tasks with owners.
 | 15 | Reviewers need only uv; bun is for development | make plus bun for reviewers: breaks on Windows |
 | 16 | Build for three modes: hosted API, local run, logs only. The risk of the hosted API sleeping is accepted | Local API only |
 | 17 | Under missing scans, the driver's check (true state) stops a truck at the entry; unseen pickers are logged | The truck enters on observed data and a violation is counted: the claim becomes "rarely share" |
-| 18 | If loading is cut, KPI 3 = staged at the dock 20 minutes or more before departure | — |
+| 18 | If loading is cut, KPI 3 = staged at the dock 20 minutes or more before departure. Superseded on 5 Dec: nothing is cut, so KPI 3 counts orders loaded before their truck leaves | — |
 | 19 | Apache-2.0, a NOTICE file and "Copyright 2026 the Swarmshift authors". No AUTHORS file | MIT: no NOTICE requirement, says nothing on names or patents. AGPL-3.0: can put off pilot partners |
 | 20 | Ravindu manages the GitHub repo (creation, visibility, collaborators) | — |
+| 21 | CI/CD on GitHub Actions. The viewer deploys to Cloudflare Pages and the API to a Hugging Face Space, from the thin slice onward. Cloudflare instead of Vercel is my call | Vercel: its free plan is for non-commercial use only |
 | — | bun for the web toolchain; Python on uv | pnpm |
 | — | Build approach B (thin path first) | A and C (§4) |
+
+**Decisions of 2 Dec, after the Round 2 brief** (recorded in 03 Build and the 00 Start Here decision log)
+
+| # | Decision | Why |
+| --- | --- | --- |
+| 22 | The hosted link runs the real simulation on a reviewer's input, through a small hosted Python API behind the viewer. Saved runs are the fallback | The brief marks a working core mechanism "accessible by link" at 30 of 100, and a replay alone could read as a recording |
+| 23 | Keep a learning model only where a test shows what it adds. Scene 5 is dropped unless a model shows a measured gain | "AI components added for their own sake" are not rewarded |
+| 24 | The video is a screen recording. 60 fps capture and motion effects are optional | Production quality is not scored |
+| 25 | The video segments cover the brief's five items, including a stress case | The brief lists the five items |
+| 26 | Keep the full sweep of scenarios and policies, but lead the report and the video with two scenarios against FIFO | The brief asks for two scenarios with input, baseline, result and metric |
 
 ## 7. Left to the builder
 
@@ -621,20 +795,37 @@ Added after the reviewer's read:
 - flagging a scan when either the rule or the model fires
 - the scope of the determinism guarantee
 - the size of the sensitivity check
-- the flags that make cuts clean
+
+Added on 2 Dec: the bounds of the order-volume parameter (§5.9).
+
+Added on 3 Dec, in the policies plan (§5.5): asking every free person again, policy parameters with untuned defaults and `--param` overrides, Hungarian without a debounce, offering a capped list when every list is capped, and re-sequencing at set-off.
+
+Added on 5 Dec, in the full-floor plan: where the docks, staging, parking, reserve and overflow sit (§5.2); vehicles as agents reserved at assignment; stock levels and replenishment sources; the inbound schedule and free reserve on `peak`; outbound pallets and their close rule; one location per count task and the sweep window; who holds which licence on `peak`; back-out only for pick lists; the gate priority; the urgency formula and c; and Hungarian's lateness for unassigned tasks. The team also decided on 5 Dec to make no cuts (§3).
+
+Added on 5 Dec, in the data-quality plan: the five scan kinds and what the observed state learns from each (§5.4); wrong records as swapped pairs, routed when a list becomes visible; a count fixing both records of a pair; duplicating only SKU scans; how a breakdown goes down and is reported; break groups by id; absences drawn per seed; overrides firing first at their moment, open-floor send targets and the rejection reasons; and the `--set` keys and run ids (§5.9).
 
 Also left to the builder: the exact pydantic field names, the internal structure of the SimPy processes, the viewer's component structure, and the visual details within the Figure 3 palette.
 
 ## 8. Open items outside the build
 
-- **Questions for the organisers:** video length limit and format, the exact Round 2 deadline, and whether judges want a link, a repo or the video alone. Until they answer, plan for a video of 5 minutes or less plus a public link.
-- **The interview isn't logged.** The proposal cites "confirmed by interview, 24 Nov", but the 07 Tracker Interviews tab has no I-01 row. Scene 1 needs the quote.
+- **Settled by the Round 2 brief:** the video is up to 5 minutes, a screen recording with voice, uploaded as a file. The deadline is Mon 14 Dec, 11:59 PM. Judges get a report, a prototype link with a README, and the video, all in one Drive folder.
+- **Still open with the organisers** (tracked in 00 Start Here):
+  - whether hosted saved runs plus new runs with changed inputs meet "accessible by link";
+  - whether the prototype link may point to a public GitHub repository, since the brief names Drive or a private repository for code;
+  - whether the 5-page limit includes the cover, the diagram and the disclosures;
+  - file names (until told otherwise, the report is `NEXUS_IDEATHON_HOTFIXERS_R2.pdf`).
+- **Hosting the API needs a paid plan or another host.** Hugging Face's Spaces docs, read on 2 Dec, say "Gradio and Docker Spaces run on compute and require a paid plan to create: PRO for personal accounts". The deploy job assumes a Docker Space, so it needs PRO on the account that owns the Space, or the API moves to another host that runs a container.
+- **The hosted API may be asleep** when an evaluator clicks. Free CPU Spaces sleep after 48 hours without a visit, and anyone visiting wakes them. A scheduled workflow (`keepalive.yml`) visits every 12 hours once `API_BASE` is set; the viewer also shows "waking the run server" and keeps asking.
+- **No blocked-aisle exception yet.** The brief's examples include "a blocked aisle", and the aisle controller is the mechanism that would handle it. One option: an override that closes an aisle for a time window, which every policy must route around. It is not built, and adding it is the team's call.
+- **The interview isn't logged.** The proposal cites "confirmed by interview, 24 Nov", but the 07 Tracker Interviews tab has no I-01 row. Scene 1 and report section 1 need the quote.
 - **The LKR wage figure** for the overtime impact number. It comes from 04 Pitch or the team, and is labelled as an assumption either way.
+- **Volume calibration needed before KPI runs:** at the size probe's 1,600 lines/hour, FIFO finished only 1,406 of 4,308 tasks in 8 hours, so the floor is badly overloaded. The full-simulation plan must calibrate order volume as §5.3 describes (normal day about 75% busy) before any KPI numbers mean anything.
 - **A team ownership agreement:** a short written note that the four authors own Swarmshift jointly and must all agree before it is relicensed or entered in another competition. Future competitions' own rules (such as "created specifically for" clauses) decide eligibility, not the licence.
 - **Hugging Face free-tier rules** for sleeping and CPU need checking before the API is hosted there.
 
 ## 9. Sources
 
+- NEXUS 2026 organisers (Rotaract Club of the University of Moratuwa), *Round 2 Brief: DEVELOP: Build & Validate Your Solution*, received 2 Dec 2026 (PDF in the team Drive folder)
 - Gue, Meller & Skufca (2006), narrow-aisle picker blocking: https://lin-web.clarkson.edu/~jskufca/aislesk.pdf
 - Poissonnier et al. (2019), ant traffic under crowding: https://elifesciences.org/articles/48945
 - UCI Online Retail II: https://archive.ics.uci.edu/dataset/502/online+retail+ii

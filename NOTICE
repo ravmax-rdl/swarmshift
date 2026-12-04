@@ -4,5 +4,7 @@ Copyright 2026 the Swarmshift authors
 Developed by team Hotfixers (University of Colombo School of Computing)
 for the NEXUS '26 Ideathon.
 
-The names "Swarmshift" and "Hotfixers" belong to the authors and are not
-licensed under the Apache License (see section 6 of LICENSE).
+The names "Swarmshift" and "Hotfixers" and the Swarmshift logo (the files in
+docs/brand/, and web/public/logo.svg and web/public/favicon.svg) belong to the
+authors and are not licensed under the Apache License (see section 6 of
+LICENSE).

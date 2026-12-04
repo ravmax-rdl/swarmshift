@@ -1,0 +1,1363 @@
+{
+  "$defs": {
+    "AgentInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "absent": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "group": {
+          "anyOf": [
+            {
+              "enum": [
+                "permanent",
+                "temporary"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "picker",
+            "reach_truck",
+            "forklift"
+          ],
+          "type": "string"
+        },
+        "licences": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "start_node": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "licences",
+        "group",
+        "start_node",
+        "absent"
+      ],
+      "title": "AgentInfo",
+      "type": "object"
+    },
+    "AssignEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "policy": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "scores": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "type": "object"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "task": {
+          "type": "string"
+        },
+        "type": {
+          "const": "assign",
+          "default": "assign",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "task",
+        "agent",
+        "policy",
+        "reason",
+        "scores"
+      ],
+      "title": "AssignEvent",
+      "type": "object"
+    },
+    "GateEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "aisle": {
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "open",
+            "closed",
+            "truck",
+            "backout"
+          ],
+          "type": "string"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "type": {
+          "const": "gate",
+          "default": "gate",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "aisle",
+        "state"
+      ],
+      "title": "GateEvent",
+      "type": "object"
+    },
+    "HandleEvent": {
+      "additionalProperties": false,
+      "description": "Added in 1.3.0: a person or vehicle handling a pallet or counting, in place.",
+      "properties": {
+        "action": {
+          "enum": [
+            "lift",
+            "lower",
+            "count",
+            "load",
+            "unload"
+          ],
+          "type": "string"
+        },
+        "agent": {
+          "type": "string"
+        },
+        "node": {
+          "type": "string"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "t1": {
+          "type": "integer"
+        },
+        "task": {
+          "type": "string"
+        },
+        "type": {
+          "const": "handle",
+          "default": "handle",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "t1",
+        "agent",
+        "task",
+        "node",
+        "action"
+      ],
+      "title": "HandleEvent",
+      "type": "object"
+    },
+    "KpiEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "blocked_ms": {
+          "type": "integer"
+        },
+        "idle_people_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "idle_vehicles_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "idle_while_queued_ms": {
+          "type": "integer"
+        },
+        "orders_late": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "orders_on_time": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "t": {
+          "type": "integer"
+        },
+        "tasks_done": {
+          "type": "integer"
+        },
+        "tasks_waiting": {
+          "type": "integer"
+        },
+        "type": {
+          "const": "kpi",
+          "default": "kpi",
+          "type": "string"
+        },
+        "wrong_location_picks": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "idle_while_queued_ms",
+        "blocked_ms",
+        "tasks_done",
+        "tasks_waiting",
+        "idle_people_ms",
+        "idle_vehicles_ms",
+        "orders_on_time",
+        "orders_late",
+        "wrong_location_picks"
+      ],
+      "title": "KpiEvent",
+      "type": "object"
+    },
+    "LayoutAisle": {
+      "additionalProperties": false,
+      "properties": {
+        "entry": {
+          "type": "string"
+        },
+        "exit": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "slots": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "entry",
+        "exit",
+        "slots"
+      ],
+      "title": "LayoutAisle",
+      "type": "object"
+    },
+    "LayoutNode": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "slot",
+            "end",
+            "corridor",
+            "depot",
+            "dock",
+            "staging",
+            "parking",
+            "reserve"
+          ],
+          "type": "string"
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "x",
+        "y",
+        "kind"
+      ],
+      "title": "LayoutNode",
+      "type": "object"
+    },
+    "LogLayout": {
+      "additionalProperties": false,
+      "properties": {
+        "aisles": {
+          "items": {
+            "$ref": "#/$defs/LayoutAisle"
+          },
+          "type": "array"
+        },
+        "bay_width_m": {
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        },
+        "nodes": {
+          "items": {
+            "$ref": "#/$defs/LayoutNode"
+          },
+          "type": "array"
+        },
+        "overflow": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "name",
+        "bay_width_m",
+        "nodes",
+        "aisles",
+        "overflow"
+      ],
+      "title": "LogLayout",
+      "type": "object"
+    },
+    "MoveEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "path": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "t1": {
+          "type": "integer"
+        },
+        "type": {
+          "const": "move",
+          "default": "move",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "t1",
+        "agent",
+        "path"
+      ],
+      "title": "MoveEvent",
+      "type": "object"
+    },
+    "OverrideEvent": {
+      "additionalProperties": false,
+      "description": "Added in 1.4.0: a supervisor override, applied or rejected with its reason.",
+      "properties": {
+        "applied": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "spec": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "type": {
+          "const": "override",
+          "default": "override",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "spec",
+        "applied",
+        "reason"
+      ],
+      "title": "OverrideEvent",
+      "type": "object"
+    },
+    "PickEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "face": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "node": {
+          "type": "string"
+        },
+        "sku": {
+          "type": "string"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "t1": {
+          "type": "integer"
+        },
+        "task": {
+          "type": "string"
+        },
+        "type": {
+          "const": "pick",
+          "default": "pick",
+          "type": "string"
+        },
+        "wrong_location": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "t1",
+        "agent",
+        "task",
+        "sku",
+        "node",
+        "face",
+        "wrong_location"
+      ],
+      "title": "PickEvent",
+      "type": "object"
+    },
+    "RunHeader": {
+      "additionalProperties": false,
+      "properties": {
+        "agents": {
+          "items": {
+            "$ref": "#/$defs/AgentInfo"
+          },
+          "type": "array"
+        },
+        "assumptions": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "type": "object"
+        },
+        "layout": {
+          "$ref": "#/$defs/LogLayout"
+        },
+        "params": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunParams"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "params_hash": {
+          "type": "string"
+        },
+        "run": {
+          "$ref": "#/$defs/RunSpecInfo"
+        },
+        "schema_version": {
+          "type": "string"
+        },
+        "shift_ms": {
+          "type": "integer"
+        },
+        "shift_start": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "shift_start",
+        "shift_ms",
+        "run",
+        "params_hash",
+        "assumptions",
+        "layout",
+        "agents",
+        "params"
+      ],
+      "title": "RunHeader",
+      "type": "object"
+    },
+    "RunParams": {
+      "additionalProperties": false,
+      "properties": {
+        "absent_pct": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "orders_pct": {
+          "type": "integer"
+        },
+        "overrides": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "policy": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "scans_missing_pct": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "orders_pct",
+        "policy",
+        "absent_pct",
+        "scans_missing_pct",
+        "overrides"
+      ],
+      "title": "RunParams",
+      "type": "object"
+    },
+    "RunSpecInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "policy": {
+          "type": "string"
+        },
+        "scenario": {
+          "type": "string"
+        },
+        "seed": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "scenario",
+        "policy",
+        "seed"
+      ],
+      "title": "RunSpecInfo",
+      "type": "object"
+    },
+    "RunSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "blocked_ms": {
+          "type": "integer"
+        },
+        "idle_people_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "idle_vehicles_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "idle_while_queued_ms": {
+          "type": "integer"
+        },
+        "orders_due": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "orders_late": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "orders_on_time": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "tasks_created": {
+          "type": "integer"
+        },
+        "tasks_done": {
+          "type": "integer"
+        },
+        "tasks_unfinished": {
+          "type": "integer"
+        },
+        "unseen_picker_catches": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "wrong_location_picks": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "idle_while_queued_ms",
+        "blocked_ms",
+        "tasks_created",
+        "tasks_done",
+        "tasks_unfinished",
+        "idle_people_ms",
+        "idle_vehicles_ms",
+        "orders_due",
+        "orders_on_time",
+        "orders_late",
+        "wrong_location_picks",
+        "unseen_picker_catches"
+      ],
+      "title": "RunSummary",
+      "type": "object"
+    },
+    "SafetyCheckEvent": {
+      "additionalProperties": false,
+      "description": "Added in 1.3.0: the driver's look down the aisle found pickers the data missed.",
+      "properties": {
+        "aisle": {
+          "type": "string"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "truck": {
+          "type": "string"
+        },
+        "type": {
+          "const": "safety_check",
+          "default": "safety_check",
+          "type": "string"
+        },
+        "unseen": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "aisle",
+        "truck",
+        "unseen"
+      ],
+      "title": "SafetyCheckEvent",
+      "type": "object"
+    },
+    "ScanEvent": {
+      "additionalProperties": false,
+      "description": "Added in 1.4.0. Every scan is logged, including those the system never received\n(`missing`). `truth` labels the injected errors a scan carries, as ground truth.",
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "check_in",
+            "check_out",
+            "pick",
+            "count",
+            "done"
+          ],
+          "type": "string"
+        },
+        "location": {
+          "type": "string"
+        },
+        "missing": {
+          "type": "boolean"
+        },
+        "qty": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sku": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "t": {
+          "type": "integer"
+        },
+        "task": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "truth": {
+          "anyOf": [
+            {
+              "items": {
+                "enum": [
+                  "wrong_location",
+                  "duplicate",
+                  "mismatch"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "scan",
+          "default": "scan",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "agent",
+        "kind",
+        "location",
+        "missing",
+        "task",
+        "sku",
+        "qty",
+        "truth"
+      ],
+      "title": "ScanEvent",
+      "type": "object"
+    },
+    "TaskCancelledEvent": {
+      "additionalProperties": false,
+      "description": "Added in 1.3.0: a task that can no longer be done, and why.",
+      "properties": {
+        "reason": {
+          "type": "string"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "task": {
+          "type": "string"
+        },
+        "type": {
+          "const": "task_cancelled",
+          "default": "task_cancelled",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "task",
+        "reason"
+      ],
+      "title": "TaskCancelledEvent",
+      "type": "object"
+    },
+    "TaskCreatedEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "cls": {
+          "enum": [
+            "pick",
+            "replenish",
+            "putaway",
+            "unload",
+            "load",
+            "count"
+          ],
+          "type": "string"
+        },
+        "dock": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "due": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "lines": {
+          "type": "integer"
+        },
+        "node": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sku": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "t": {
+          "type": "integer"
+        },
+        "task": {
+          "type": "string"
+        },
+        "type": {
+          "const": "task_created",
+          "default": "task_created",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "task",
+        "cls",
+        "lines",
+        "node",
+        "sku",
+        "due",
+        "dock"
+      ],
+      "title": "TaskCreatedEvent",
+      "type": "object"
+    },
+    "TaskDoneEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "task": {
+          "type": "string"
+        },
+        "type": {
+          "const": "task_done",
+          "default": "task_done",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "task",
+        "agent"
+      ],
+      "title": "TaskDoneEvent",
+      "type": "object"
+    },
+    "TaskStartEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "task": {
+          "type": "string"
+        },
+        "type": {
+          "const": "task_start",
+          "default": "task_start",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "task",
+        "agent"
+      ],
+      "title": "TaskStartEvent",
+      "type": "object"
+    },
+    "TaskVisibleEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "type": "integer"
+        },
+        "task": {
+          "type": "string"
+        },
+        "type": {
+          "const": "task_visible",
+          "default": "task_visible",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "task"
+      ],
+      "title": "TaskVisibleEvent",
+      "type": "object"
+    },
+    "TruckArriveEvent": {
+      "additionalProperties": false,
+      "description": "Added in 1.3.0: an inbound truck at a dock.",
+      "properties": {
+        "dock": {
+          "type": "string"
+        },
+        "pallets": {
+          "type": "integer"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "type": {
+          "const": "truck_arrive",
+          "default": "truck_arrive",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "dock",
+        "pallets"
+      ],
+      "title": "TruckArriveEvent",
+      "type": "object"
+    },
+    "TruckDepartEvent": {
+      "additionalProperties": false,
+      "description": "Added in 1.3.0: an outbound truck leaves; its orders are on time or late.",
+      "properties": {
+        "dock": {
+          "type": "string"
+        },
+        "orders_late": {
+          "type": "integer"
+        },
+        "orders_on_time": {
+          "type": "integer"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "type": {
+          "const": "truck_depart",
+          "default": "truck_depart",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "dock",
+        "orders_on_time",
+        "orders_late"
+      ],
+      "title": "TruckDepartEvent",
+      "type": "object"
+    },
+    "VehicleEvent": {
+      "additionalProperties": false,
+      "description": "Added in 1.3.0. A driver rides the vehicle between `taken` and `parked`.",
+      "properties": {
+        "driver": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "state": {
+          "enum": [
+            "taken",
+            "parked",
+            "up",
+            "down",
+            "reported_down"
+          ],
+          "type": "string"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "type": {
+          "const": "vehicle",
+          "default": "vehicle",
+          "type": "string"
+        },
+        "vehicle": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "vehicle",
+        "state",
+        "driver"
+      ],
+      "title": "VehicleEvent",
+      "type": "object"
+    },
+    "WaitEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "node": {
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "slot",
+            "entry",
+            "truck",
+            "gate",
+            "assignment",
+            "vehicle",
+            "break",
+            "radio"
+          ],
+          "type": "string"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "t1": {
+          "type": "integer"
+        },
+        "type": {
+          "const": "wait",
+          "default": "wait",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "t1",
+        "agent",
+        "reason",
+        "node"
+      ],
+      "title": "WaitEvent",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "events": {
+      "items": {
+        "discriminator": {
+          "mapping": {
+            "assign": "#/$defs/AssignEvent",
+            "gate": "#/$defs/GateEvent",
+            "handle": "#/$defs/HandleEvent",
+            "kpi": "#/$defs/KpiEvent",
+            "move": "#/$defs/MoveEvent",
+            "override": "#/$defs/OverrideEvent",
+            "pick": "#/$defs/PickEvent",
+            "safety_check": "#/$defs/SafetyCheckEvent",
+            "scan": "#/$defs/ScanEvent",
+            "task_cancelled": "#/$defs/TaskCancelledEvent",
+            "task_created": "#/$defs/TaskCreatedEvent",
+            "task_done": "#/$defs/TaskDoneEvent",
+            "task_start": "#/$defs/TaskStartEvent",
+            "task_visible": "#/$defs/TaskVisibleEvent",
+            "truck_arrive": "#/$defs/TruckArriveEvent",
+            "truck_depart": "#/$defs/TruckDepartEvent",
+            "vehicle": "#/$defs/VehicleEvent",
+            "wait": "#/$defs/WaitEvent"
+          },
+          "propertyName": "type"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/MoveEvent"
+          },
+          {
+            "$ref": "#/$defs/WaitEvent"
+          },
+          {
+            "$ref": "#/$defs/TaskCreatedEvent"
+          },
+          {
+            "$ref": "#/$defs/TaskVisibleEvent"
+          },
+          {
+            "$ref": "#/$defs/AssignEvent"
+          },
+          {
+            "$ref": "#/$defs/TaskStartEvent"
+          },
+          {
+            "$ref": "#/$defs/TaskDoneEvent"
+          },
+          {
+            "$ref": "#/$defs/PickEvent"
+          },
+          {
+            "$ref": "#/$defs/ScanEvent"
+          },
+          {
+            "$ref": "#/$defs/OverrideEvent"
+          },
+          {
+            "$ref": "#/$defs/GateEvent"
+          },
+          {
+            "$ref": "#/$defs/HandleEvent"
+          },
+          {
+            "$ref": "#/$defs/VehicleEvent"
+          },
+          {
+            "$ref": "#/$defs/SafetyCheckEvent"
+          },
+          {
+            "$ref": "#/$defs/TruckArriveEvent"
+          },
+          {
+            "$ref": "#/$defs/TruckDepartEvent"
+          },
+          {
+            "$ref": "#/$defs/TaskCancelledEvent"
+          },
+          {
+            "$ref": "#/$defs/KpiEvent"
+          }
+        ]
+      },
+      "type": "array"
+    },
+    "header": {
+      "$ref": "#/$defs/RunHeader"
+    },
+    "summary": {
+      "$ref": "#/$defs/RunSummary"
+    }
+  },
+  "required": [
+    "header",
+    "events",
+    "summary"
+  ],
+  "title": "RunLog",
+  "type": "object"
+}
