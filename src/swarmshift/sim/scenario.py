@@ -157,9 +157,26 @@ class ScenarioSpec(_Model):
 
 
 def _check_floor(spec: ScenarioSpec) -> None:
-    """Docks named in the scenario must exist on its floor."""
+    """The floor must have what the scenario's work needs: its docks, a parking area for
+    vehicles (it comes with the docks), bulk reserve for replenishment, and room for the
+    free reserve positions."""
     raw = yaml.safe_load(spec.layout.read_text())
+    name = raw.get("name", spec.layout.stem)
     docks = {f"D{k + 1}" for k in range(int(raw.get("docks", 0)))}
+    reserve = int(raw.get("reserve_locations", 0)) * int(raw.get("reserve_positions", 0))
+    if (
+        spec.vehicles is not None
+        and spec.vehicles.reach_truck + spec.vehicles.forklift
+        and not docks
+    ):
+        raise ValueError(f"vehicles: layout '{name}' has no parking area; parking comes with docks")
+    if spec.replenish is not None and not reserve:
+        raise ValueError(f"replenish: layout '{name}' has no bulk reserve to bring pallets from")
+    if spec.inbound is not None and spec.inbound.reserve_free > reserve:
+        raise ValueError(
+            f"inbound: reserve_free {spec.inbound.reserve_free} is more than the {reserve} "
+            f"reserve positions on layout '{name}'"
+        )
     for section in (spec.inbound, spec.outbound):
         if section is None:
             continue

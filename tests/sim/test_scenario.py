@@ -94,3 +94,28 @@ def test_new_streams_leave_the_old_ones_unchanged():
     assert float(s.arrivals.exponential(1.0)) == 3.2935277908098275
     assert float(s.ties.random()) == 0.6529725757834846
     assert {"stock", "quantities", "routes", "inbound"} <= set(vars(s))
+
+
+TINY_2_AISLE = str(Path("data/layouts/tiny-2-aisle.yaml").resolve())
+FLOORLESS = ("vehicles", "replenish", "inbound", "outbound", "counts")
+
+
+@pytest.mark.parametrize(
+    ("section", "message"),
+    [
+        ("vehicles", "vehicles: layout 'tiny-2-aisle' has no parking area"),
+        ("replenish", "replenish: layout 'tiny-2-aisle' has no bulk reserve"),
+    ],
+)
+def test_work_that_needs_an_area_the_floor_lacks_is_refused(tmp_path, section, message):
+    raw = {k: v for k, v in FULL.items() if k not in FLOORLESS or k == section}
+    p = tmp_path / "s.yaml"
+    p.write_text(yaml.safe_dump({**raw, "layout": TINY_2_AISLE}))
+    with pytest.raises(ValueError, match=message):
+        load_scenario(p)
+
+
+def test_free_reserve_must_fit_the_floor(tmp_path):
+    inbound = {**FULL["inbound"], "reserve_free": 5}  # tiny-docks: 2 locations x 2 positions
+    with pytest.raises(ValueError, match="reserve_free 5 is more than the 4 reserve positions"):
+        load_scenario(write(tmp_path, inbound=inbound))
