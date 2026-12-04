@@ -44,7 +44,7 @@ Machine-learning models forecast the next 30 minutes of work, predict task times
 
 ## How it works
 
-Fig 5 shows a part of the design that is still being built. Fig 2's dispatcher works today, but the simulation has only pick work so far, so its other three task classes come next. The [Status](#status) table says which parts work today.
+The simulation now has every class of work in these figures: picks, replenishment, putaway, unloading, loading and cycle counts. Fig 5's driver's check works today. The missed check-in scan it catches arrives with the scan errors in the next sprint, so for now the observed count is always right and the check never fires. The [Status](#status) table says which parts work today.
 
 **Aisles are single file.** Each aisle is a one-way lane of slots, one per bay, and a picker stopped at a face blocks everyone behind them (Fig 1). Blocking isn't a formula we chose. It comes out of the simulation, so the throughput curve and the best cap are results we measure.
 
@@ -125,12 +125,14 @@ The viewer can also open a log file you drop on the page, or `?log=<url>`.
 
 | Part | State |
 | --- | --- |
-| Floor geometry, single-file lanes, FIFO policy, event log (schema v1.2.0), KPI counters, CLI | Working, covered by tests and a golden log |
+| Floor geometry, single-file lanes, FIFO policy, event log (schema v1.3.0), KPI counters, CLI | Working, covered by tests and three golden logs |
 | Replay viewer (React and PixiJS): floor, playback, run picker, file drop | Working, with an end-to-end browser test |
 | Local API, `serve` and `demo` | Working |
 | CI on Linux and Windows; deploys to Cloudflare Pages and a Hugging Face Space | Written; deploys switch on once the accounts are set up |
-| Greedy and Hungarian baselines; Swarmshift's aisle cap and dispatcher, on a floor with pick work only | Working, covered by tests; the viewer shows each aisle's gate |
-| Vehicles and the other task classes, time separation and the driver's check, six scenarios, volume calibration | Next, 2–5 Dec |
+| Greedy and Hungarian baselines; Swarmshift's aisle cap and dispatcher, with due times | Working, covered by tests; the viewer shows each aisle's gate |
+| Docks, bulk reserve, overflow slots and the vehicle pool; replenishment, inbound unloading and putaway, outbound loading with truck cut-offs, the cycle-count sweep | Working on the `tiny-full` and `peak` scenarios; the viewer draws vehicles and riders |
+| Time separation, the driver's check and back-out (Swarmshift only) | Working; tests check that trucks and pickers never share an aisle under Swarmshift |
+| Scan errors, breakdowns and absences; the other five scenarios, order data and volume calibration; the overflow placer and the reserve pool | Next |
 | Running a new scenario from the viewer (`POST /api/runs`, a run form, order volume) | Working locally, with API and browser tests; hosted once the deploys are on |
 | Forecaster, task-time model, scan anomaly detector, Optuna tuning; each kept only if a test shows a gain | 5–8 Dec |
 | Test results for a normal and a stress scenario against FIFO | 8 Dec |
@@ -151,12 +153,13 @@ docs/             design spec, implementation plans, the figures in this README,
 
 ```sh
 uv run pytest                                   # Python tests
+uv run pytest -m slow                           # a full peak shift under each policy (about 20 s)
 uv run ruff check && uv run ruff format --check
 cd web && bun install && bun test tests && bun run typecheck
 bunx playwright install chromium-headless-shell && bun run build && bun run e2e   # browser test
 ```
 
-If you change the simulation on purpose, regenerate the golden log with `UPDATE_GOLDEN=1 uv run pytest tests/test_golden.py` and say why in the commit. Commits follow `type(scope): description`.
+If you change the simulation on purpose, regenerate the golden logs with `UPDATE_GOLDEN=1 uv run pytest tests/test_golden.py` and say why in the commit. Commits follow `type(scope): description`.
 
 The figures are built with one script each in `docs/figures/`: `node docs/figures/aisle.mjs`, then `dispatcher.mjs`, `aisle-cap.mjs`, `reported.mjs` and `driver-check.mjs`. Each writes a dark and a light SVG with the rounded corners built in. Figs 3–5 also take `--audit`, which checks the paint order from the geometry and that every part rests on another, and `--check <dir>`, which writes pages for anatomy's line check (`scripts/lines.mjs`).
 
