@@ -46,3 +46,12 @@ def test_the_asking_person_is_solved_for_even_if_free_omits_them():
 
 def test_hungarian_parameters():
     assert policy_params("hungarian") == {"w_late_s_per_min": 60.0}
+
+
+def test_hungarian_never_assigns_vehicle_work_with_no_vehicle_free():
+    driver = person("W25", role="reach", licences=("pick", "reach"))
+    rp = task("RP0001", ("A01",), cls="replenish", start="A01.f", vehicle="reach_truck")
+    pol = HungarianPolicy(ctx())
+    assert pol.choose(state(rp, free=[driver]), driver) is None
+    pick = task("T0001", ("A02",))
+    assert pol.choose(state(rp, pick, free=[driver]), driver).task_id == "T0001"

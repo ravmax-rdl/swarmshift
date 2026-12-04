@@ -15,8 +15,8 @@ from collections.abc import Callable
 
 import numpy as np
 
-from swarmshift.observe.state import ObservedState, PersonView, TaskView
-from swarmshift.policies.base import ROLE_CLASSES, Choice
+from swarmshift.observe.state import ObservedState, PersonView, TaskView, classes_for
+from swarmshift.policies.base import ROLE_CLASSES, Choice, can_take
 from swarmshift.policies.estimate import Estimator
 from swarmshift.policies.swarmshift.params import SwarmshiftParams
 
@@ -48,7 +48,7 @@ class Dispatcher:
             primary = ROLE_CLASSES.get(person.role, frozenset())
             self._theta[person.id] = {
                 cls: self.p.theta_primary if cls in primary else self.p.theta_other
-                for cls in sorted(person.licences)
+                for cls in classes_for(person.licences)
             }
         return self._theta[person.id]
 
@@ -80,7 +80,7 @@ class Dispatcher:
     ) -> Choice | None:
         by_class: dict[str, list[TaskView]] = defaultdict(list)
         for t in state.waiting:
-            if t.cls in person.licences:
+            if can_take(state, person, t):
                 by_class[t.cls].append(t)
         if not by_class:
             return None
@@ -109,9 +109,9 @@ class Dispatcher:
         return Choice(task_id=task.id, reason=reason, scores=scores)
 
     def _score(self, state: ObservedState, person: PersonView, task: TaskView) -> float:
-        """Age in seconds, less λ times the travel to the task's first aisle."""
+        """Age in seconds, less λ times the travel to the task's start."""
         age_s = (state.now_ms - task.created_ms) / 1000
         if self.p.travel_weight == 0:
             return age_s
-        travel = self.est.travel_s(person.node, self.est.entry(task.first_aisle))
+        travel = self.est.to_start_s(person.node, task)
         return age_s - self.p.travel_weight * travel

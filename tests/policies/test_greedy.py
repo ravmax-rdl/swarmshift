@@ -23,3 +23,15 @@ def test_greedy_ignores_role_but_not_licences():
     counter = person(role="count", licences=("pick", "count"))
     assert GreedyPolicy(ctx()).choose(st, counter).task_id == "T0001"
     assert GreedyPolicy(ctx()).choose(st, person(role="count", licences=("count",))) is None
+
+
+def test_greedy_takes_nearest_task_across_classes():
+    driver = person("W25", role="reach", licences=("pick", "reach"))
+    st = state(
+        task("T0001", ("A02",), created_ms=0),
+        task("RP0001", ("A01",), cls="replenish", start="A01.f", vehicle="reach_truck"),
+        vehicles_free={"reach_truck": 1},
+    )
+    c = GreedyPolicy(ctx()).choose(st, driver)
+    assert c.task_id == "RP0001"
+    assert c.scores == {"travel_s": 2.5}  # 5 m from the depot at 2.0 m/s

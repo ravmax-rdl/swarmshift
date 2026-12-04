@@ -35,3 +35,29 @@ def test_parameters_must_be_finite(policy, name, value):
     # could not be read back, because JSON has no infinity and it was saved as null.
     with pytest.raises(ValueError, match=name):
         policy_params(policy, {name: value})
+
+
+def test_can_take_needs_a_free_vehicle_unless_riding_one():
+    from support import person, state, task
+
+    from swarmshift.policies.base import can_take
+
+    driver = person("W25", role="reach", licences=("reach",))
+    rp = task("RP0001", cls="replenish", vehicle="reach_truck")
+    assert not can_take(state(rp), driver, rp)
+    assert can_take(state(rp, vehicles_free={"reach_truck": 1}), driver, rp)
+    riding = person("W25", role="reach", licences=("reach",), riding="reach_truck")
+    assert can_take(state(rp), riding, rp)
+    on_forklift = person("W31", role="reach", licences=("reach",), riding="forklift")
+    assert not can_take(state(rp), on_forklift, rp)
+
+
+def test_can_take_needs_the_licence_for_the_class():
+    from support import person, state, task
+
+    from swarmshift.policies.base import can_take
+
+    rp = task("RP0001", cls="replenish", vehicle="reach_truck")
+    picker = person("W01", licences=("pick",))
+    assert not can_take(state(rp, vehicles_free={"reach_truck": 1}), picker, rp)
+    assert picker.can_do("pick") and not picker.can_do("replenish")

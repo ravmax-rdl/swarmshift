@@ -6,7 +6,7 @@ from swarmshift.policies.swarmshift.dispatcher import Dispatcher
 from swarmshift.policies.swarmshift.params import SwarmshiftParams
 
 NOW = 1_800_000  # 06:30
-w07 = person("W07", role="pick", licences=("pick", "replenish"))
+w07 = person("W07", role="pick", licences=("pick", "reach"))
 everything_open = lambda aisle: True  # noqa: E731
 
 
@@ -83,3 +83,14 @@ def test_lists_starting_at_a_capped_aisle_are_skipped_unless_all_are():
 def test_reason_without_a_runner_up():
     c = disp().choose(at_now(*waiting("pick", 3, 6, "P")), w07, everything_open)
     assert c.reason == "Pick · 3 waiting · oldest 6 min · P 0.59"
+
+
+def test_dispatcher_offers_only_classes_it_can_take():
+    rps = [
+        task(f"R{i:02d}", cls="replenish", created_ms=NOW - 30 * 60_000, vehicle="reach_truck")
+        for i in range(12)
+    ]
+    st = at_now(*rps, task("T0001", created_ms=NOW - 60_000))  # no reach truck is free
+    c = disp().choose(st, w07, everything_open)
+    assert c.task_id == "T0001"
+    assert not any(k.endswith(".replenish") for k in c.scores)

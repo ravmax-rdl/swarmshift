@@ -17,13 +17,25 @@ from pydantic import BaseModel
 
 from swarmshift.floor.layout import Layout
 from swarmshift.log.models import GateState
-from swarmshift.observe.state import ObservedState, PersonView
+from swarmshift.observe.state import ObservedState, PersonView, TaskView
 from swarmshift.policies.estimate import Estimator
 
+# Each FIFO role's classes of work, as on the supervisor's static list (spec §5.5).
 ROLE_CLASSES: dict[str, frozenset[str]] = {
     "pick": frozenset({"pick"}),
     "count": frozenset({"count"}),
+    "reach": frozenset({"replenish", "putaway"}),
+    "forklift": frozenset({"unload", "load"}),
 }
+
+
+def can_take(state: ObservedState, person: PersonView, task: TaskView) -> bool:
+    """Whether a person could start a task now: they hold its licence, and the task needs
+    no vehicle, or they are riding one of its kind, or one is parked and free."""
+    if not person.can_do(task.cls):
+        return False
+    kind = task.vehicle
+    return kind is None or person.riding == kind or state.vehicles_free.get(kind, 0) > 0
 
 
 @dataclass(frozen=True)
