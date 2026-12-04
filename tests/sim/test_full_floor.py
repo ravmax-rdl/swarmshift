@@ -56,6 +56,7 @@ def test_peak_finishes_work_every_hour(policy):
     assert all(m.t1 <= log.header.shift_ms for m in moves)
 
 
+@pytest.mark.slow  # the target is a laptop's (spec §5.9), not a shared CI runner's
 def test_peak_runs_under_twenty_seconds():
     start = time.perf_counter()
     run(RunSpec(scenario=PEAK, policy="hungarian"))  # the slowest policy
