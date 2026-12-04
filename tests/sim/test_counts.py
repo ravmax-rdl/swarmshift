@@ -93,3 +93,87 @@ def test_count_stop_takes_ninety_seconds_per_location(counted):
         same = list(same)
         assert all(a.t1 == b.t for a, b in itertools.pairwise(same))  # back to back
     assert [e.node for e in handles] == sorted(e.node for e in handles)
+
+
+# --- count scans: record fixes and mismatches (spec §5.3) --------------------------------
+
+
+def records_world(share=1.0, stock=False):
+    import numpy as np
+    from support import bare_world
+
+    from swarmshift.sim.records import Records
+    from swarmshift.sim.stock import Stock
+
+    w = bare_world()
+    w.records = Records(w.layout, share, np.random.default_rng(2))
+    if stock:
+        w.stock = Stock(sorted(w.layout.faces), 40, 5, np.random.default_rng(3))
+    return w
+
+
+def count_at(w, sku):
+    from swarmshift.sim.jobs import count_face
+
+    face = w.layout.faces[sku]
+    before = len(w.writer._events)
+    count_face(w, "W04", "CC0001", face.id, face.aisle, at_ms=0)
+    return w.writer._events[before]  # the scan itself, not a duplicate copy
+
+
+def test_a_seen_count_fixes_a_wrong_record():
+    w = records_world()
+    sku = w.records.wrong()[0]
+    scan = count_at(w, sku)
+    assert scan.sku == w.records.sku_at(w.layout.faces[sku].id) != sku  # the other SKU
+    assert scan.truth == ["wrong_location"] and not scan.missing
+    assert not w.records.is_wrong(sku) and not w.records.is_wrong(scan.sku)
+
+
+def test_a_lost_count_scan_fixes_nothing():
+    w = records_world()
+    w.scans_missing = 1.0
+    sku = w.records.wrong()[0]
+    assert count_at(w, sku).missing and w.records.is_wrong(sku)
+
+
+def test_two_percent_of_count_scans_mismatch_and_are_labelled():
+    w = records_world(share=0.0, stock=True)
+    skus = sorted(w.layout.faces)
+    scans = [count_at(w, skus[i % len(skus)]) for i in range(5000)]
+    off = [s for s in scans if "mismatch" in (s.truth or [])]
+    assert 0.013 < len(off) / len(scans) < 0.027
+    for s in scans:
+        diff = abs(s.qty - w.stock.units(s.sku))
+        assert s.qty >= 0 and (1 <= diff <= 3 if s in off else diff == 0)
+
+
+def test_counts_without_stock_carry_no_quantity():
+    w = records_world(share=0.0)
+    scans = [count_at(w, sku) for sku in sorted(w.layout.faces) * 50]
+    assert all(s.qty is None and not s.truth for s in scans)
+
+
+@pytest.mark.parametrize("policy", ["fifo", "greedy", "hungarian", "swarmshift"])
+def test_a_count_mid_search_fixes_once_and_the_line_is_picked_once(tmp_path, policy):
+    from support import assumptions_with
+    from test_wrong_locations import picked_once_at_true_faces, truth
+
+    raw = {**FULL, "people": FULL["people"][:1] + [COUNTER]}
+    raw["assumptions"] = str(assumptions_with(tmp_path, wrong_location_share=1.0))
+    path = tmp_path / "s.yaml"
+    path.write_text(yaml.safe_dump(raw))
+    log = run(RunSpec(scenario=path, policy=policy)).log
+    fixes = [
+        s
+        for s in of(log, "scan")
+        if s.kind == "count"
+        and not s.missing
+        and "wrong_location" in (s.truth or [])
+        and "duplicate" not in s.truth
+    ]
+    layout = docks_layout()
+    at_face = {f.id: sku for sku, f in layout.faces.items()}
+    pairs = [frozenset((s.sku, at_face[s.location])) for s in fixes]
+    assert fixes and len(pairs) == len(set(pairs))  # each pair fixed once
+    picked_once_at_true_faces(log, truth(share=1.0))

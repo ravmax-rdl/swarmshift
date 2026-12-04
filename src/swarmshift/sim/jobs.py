@@ -214,15 +214,8 @@ def do_count(world: World, person: PersonSpec, mover: Mover, task: CountTask) ->
         for k, sku in enumerate(per_slot[slot]):
             start = t0 + k * count_s
             _emit_handle(world, mover, task, slot, "count", start, start + count_s)
-            world.scan(
-                person.id,
-                "count",
-                layout.faces[sku].id,
-                aisle=aisle.id,
-                task=task.id,
-                sku=sku,
-                at_ms=to_ms(start + count_s),
-            )
+            face = layout.faces[sku].id  # the location, as the sweep lists it
+            count_face(world, person.id, task.id, face, aisle.id, to_ms(start + count_s))
 
     yield from mover.traverse(
         aisle,
@@ -232,6 +225,36 @@ def do_count(world: World, person: PersonSpec, mover: Mover, task: CountTask) ->
         on_exit=lambda: world.check(aisle.id, -1, person.id),
     )
     yield from mover.walk_open(START_NODE)
+
+
+def count_face(
+    world: World, agent: str, task_id: str, face_id: str, aisle_id: str, at_ms: int
+) -> None:
+    """Count one face: scan the SKU truly there, with its units when faces hold stock. A
+    share of counts is off by 1 to 3 units (a mismatch). If the scan arrives and the face
+    is one of a swapped pair, both records are fixed (spec §5.3)."""
+    found = world.records.sku_at(face_id)
+    truth = ["wrong_location"] if world.records.recorded(found).id != face_id else []
+    rng = world.streams.mismatches  # three draws every time, so the stream stays aligned
+    off = rng.random() < world.assumptions.count_mismatch_share
+    size, up = int(rng.integers(1, 4)), bool(rng.random() < 0.5)
+    qty = world.stock.units(found) if world.stock is not None else None
+    if qty is not None and off:
+        qty += size if up or qty < size else -size
+        truth.append("mismatch")
+    seen = world.scan(
+        agent,
+        "count",
+        face_id,
+        aisle=aisle_id,
+        task=task_id,
+        sku=found,
+        qty=qty,
+        truth=truth or None,
+        at_ms=at_ms,
+    )
+    if seen:
+        world.records.fix_at(face_id)
 
 
 def do_pick_task(world: World, person: PersonSpec, mover: Mover, task: PickTask) -> SimGen:
