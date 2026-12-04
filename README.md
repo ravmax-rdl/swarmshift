@@ -44,7 +44,7 @@ Machine-learning models forecast the next 30 minutes of work, predict task times
 
 ## How it works
 
-The simulation now has every class of work in these figures: picks, replenishment, putaway, unloading, loading and cycle counts. Fig 5's driver's check works today. The missed check-in scan it catches arrives with the scan errors in the next sprint, so for now the observed count is always right and the check never fires. The [Status](#status) table says which parts work today.
+The simulation now has every class of work in these figures: picks, replenishment, putaway, unloading, loading and cycle counts. Fig 5's driver's check works today, and so do the missed scans it exists for: on `peak` with 20% of scans missing and 15% of staff absent, it caught 10 pickers the data missed (seed 0). The [Status](#status) table says which parts work today.
 
 **Aisles are single file.** Each aisle is a one-way lane of slots, one per bay, and a picker stopped at a face blocks everyone behind them (Fig 1). Blocking isn't a formula we chose. It comes out of the simulation, so the throughput curve and the best cap are results we measure.
 
@@ -114,7 +114,7 @@ Each run writes a self-contained event log: the layout, every move, wait, pick a
 
 | Command | What it does |
 | --- | --- |
-| `swarmshift run --scenario … --policy fifo --seed N [--orders-pct 130] [--param k_star=2] -o out.json.gz` | Simulate one shift under `fifo`, `greedy`, `hungarian` or `swarmshift` and write its log (seeds 0–999, order volume 50–200%; `--param` overrides one of the policy's parameters) |
+| `swarmshift run --scenario … --policy fifo --seed N [--orders-pct 130] [--param k_star=2] [--set staff_absent=0.15] [--overrides o.yaml] -o out.json.gz` | Simulate one shift under `fifo`, `greedy`, `hungarian` or `swarmshift` and write its log (seeds 0–999, order volume 50–200%; `--param` overrides one of the policy's parameters; `--set` replaces the scenario's `staff_absent` or `scans_missing` share, 0 to 0.5, or its `orders`, 0.5 to 2; `--overrides` adds a YAML list of supervisor overrides) |
 | `swarmshift serve [--runs runs] [--static web/dist] [--scenarios data/scenarios]` | Serve logs at `/api/runs`, new runs at `POST /api/runs`, and the viewer at `/` |
 | `swarmshift log schema -o schema.json` | Write the log's JSON Schema; the viewer's types are generated from it |
 | `swarmshift index --runs DIR` | List the runs in a folder as `index.json` |
@@ -125,14 +125,15 @@ The viewer can also open a log file you drop on the page, or `?log=<url>`.
 
 | Part | State |
 | --- | --- |
-| Floor geometry, single-file lanes, FIFO policy, event log (schema v1.3.0), KPI counters, CLI | Working, covered by tests and three golden logs |
+| Floor geometry, single-file lanes, FIFO policy, event log (schema v1.4.0), KPI counters, CLI | Working, covered by tests and three golden logs |
 | Replay viewer (React and PixiJS): floor, playback, run picker, file drop | Working, with an end-to-end browser test |
 | Local API, `serve` and `demo` | Working |
 | CI on Linux and Windows; deploys to Cloudflare Pages and a Hugging Face Space | Written; deploys switch on once the accounts are set up |
 | Greedy and Hungarian baselines; Swarmshift's aisle cap and dispatcher, with due times | Working, covered by tests; the viewer shows each aisle's gate |
 | Docks, bulk reserve, overflow slots and the vehicle pool; replenishment, inbound unloading and putaway, outbound loading with truck cut-offs, the cycle-count sweep | Working on the `tiny-full` and `peak` scenarios; the viewer draws vehicles and riders |
 | Time separation, the driver's check and back-out (Swarmshift only) | Working; tests check that trucks and pickers never share an aisle under Swarmshift |
-| Scan errors, breakdowns and absences; the other five scenarios, order data and volume calibration; the overflow placer and the reserve pool | Next |
+| Scans and what the system learns from them, wrong stock records and the counts that fix them, duplicate scans and count mismatches, breakdowns, absences, breaks, temporary staff and supervisor overrides | Working, with every fault at its bound tested under each policy; the viewer shows breaks, searches, down vehicles and absences |
+| The other five scenarios, order data and volume calibration; the overflow placer and the reserve pool | Next |
 | Running a new scenario from the viewer (`POST /api/runs`, a run form, order volume) | Working locally, with API and browser tests; hosted once the deploys are on |
 | Forecaster, task-time model, scan anomaly detector, Optuna tuning; each kept only if a test shows a gain | 5–8 Dec |
 | Test results for a normal and a stress scenario against FIFO | 8 Dec |

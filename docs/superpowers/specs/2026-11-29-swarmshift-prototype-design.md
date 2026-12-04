@@ -190,6 +190,8 @@ The floor is the representative warehouse: about 8,000 m², 4,000 SKUs. All dime
   - forklift: 2.5 m/s; 60 s to load or unload each pallet
   - cycle count: 90 s per location
   - wrong-location search penalty: 180 s, times 1.5 for temporary staff
+  - radio-in after a lost `done` scan: 180 s **(my call, 5 Dec)**
+  - a breakdown reaches the system 120 s after it happens **(my call, 5 Dec)**
   - bay width: 2.7 m
 - **A second, larger layout,** `data/layouts/large-40-aisle.yaml` (40 aisles, 8,000 SKUs), must load, run and render. It appears in scene 8 to show scalability, and no KPI claims rest on it **(my call)**.
 
@@ -197,7 +199,8 @@ The floor is the representative warehouse: about 8,000 m², 4,000 SKUs. All dime
 
 **People**
 - Each person is an agent with a synthetic ID (W01 and up), a set of licences (pick, count, reach, forklift), a role for the FIFO baseline, and a group (permanent or temporary).
-- Temporary staff hold only the pick licence. They pick 15% slower and pay the larger search penalty.
+- Temporary staff hold only the pick licence. They pick 15% slower and pay the larger search penalty. The scenario check refuses a temporary person with any other licence **(5 Dec)**.
+- **Absences (my call, 5 Dec).** A scenario's `absent` share (at most 0.5) picks `floor(share × n)` people at shift start, from the `absences` stream, so each seed draws its own. They have no worker, are never free or idle, and carry `absent: true` in the log header.
 
 **Peak staffing (assumption)**
 - 24 pickers, 6 of them temporary.
@@ -214,8 +217,11 @@ In `data/scenarios/peak.yaml` **(my call, 5 Dec)**, W17 and W18 are the two coun
 - A licensed person collects a free vehicle when a task needs one.
 - **How (my call, 5 Dec).** Vehicles are agents of their own. A task that needs a vehicle reserves the lowest-id free one of its kind when it is assigned. The person walks to parking, waits there if none is free after all, and rides it. They keep it while their next task needs the same kind, and park it otherwise. Waiting for a vehicle is not blocked time. KPI 1 counts people and vehicles apart: a parked, free vehicle is idle while a task that needs its kind waits.
 
+- **Breakdowns (my call, 5 Dec).** A scenario lists `breakdowns: [{vehicle: RT3, from: "09:30", until: "11:30"}]`. A parked vehicle goes down at `from`. A vehicle in use goes down when its driver parks it, and its driver parks it after the current task. The system hears 2 minutes later (`reported_down`), so until then the observed state still counts the vehicle free and a policy can assign work for it. The pool never hands out a down vehicle, so that driver waits at parking for another or for the repair. A repair at `until` is seen at once. A down vehicle is never idle in KPI 1.
+
 **Breaks**
 - One 30-minute break per person, staggered in three groups starting at 10:15, 10:45 and 11:15 **(my call)**.
+- **How (my call, 5 Dec).** A scenario's `breaks` section sets the start times and the length. Person k in id order, absent or not, is in group k mod 3, so absences don't move anyone's break. At their time, or after their current task, a person parks any vehicle, walks to the depot and rests until the break's length has passed since it began. The system knows the schedule, so a person on break is not free, and KPI 1 skips them. `peak` has breaks; the 1-hour test scenarios don't.
 
 **Task classes**
 
@@ -269,6 +275,12 @@ In `data/scenarios/peak.yaml` **(my call, 5 Dec)**, W17 and W18 are the two coun
   - count mismatches, where a count scan disagrees with stock after recent picks, on 2% of count scans
 
   Every injected error is labelled in the log as ground truth.
+- **How (my call, 5 Dec).**
+  - **Scans.** Five kinds: `check_in` and `check_out` at an aisle, `pick` and `count` at a face (written `A03.s07.L2`: slot, side, level), and `done` where a task ends. Each is lost with the scenario's `scans_missing` share (default 0, at most 0.5), one draw per scan from the `scans` stream. A lost scan is still logged, with `missing: true`.
+  - **Wrong records.** The 5% of SKUs, rounded down to an even number, are drawn from the `wrong_locations` stream and paired off across the whole floor. Each pair swaps true faces, so a face still holds exactly one SKU. A pick list is routed by the records in force when it becomes visible, which is what the WMS prints.
+  - **The search.** At a face where the SKU isn't, the picker pays the search penalty, logged as a `pick` event with `wrong_location: true`. The line is then owed at the true face: that aisle joins the end of the list, or the line joins the aisle's owed lines if the aisle is still on it. The pick there is normal, and its scan carries the label `wrong_location`. A replenishment goes to the true face, because the driver reads the face label.
+  - **Counts.** A count scans the SKU truly at the location. If the scan arrives and the location belongs to a swapped pair, both records are fixed. A lost count scan fixes nothing. On 2% of count scans the quantity is off by 1 to 3 units, labelled `mismatch`. Without face stock, a count carries no quantity and no mismatch.
+  - **Duplicates.** 1% of the `pick` and `count` scans that arrive arrive again 1 s later, labelled `duplicate`, and change nothing the system sees. Only SKU scans are duplicated, because those are what the anomaly detector reads.
 - A wrong record is corrected only by a cycle count of that location, under every policy. Who counts:
   - **FIFO:** the two people in the count role do blanket counts in a fixed sweep order. 01 Scenario describes this as today's practice.
   - **Greedy and Hungarian:** the same sweep, done by anyone with a count licence.
@@ -306,6 +318,11 @@ How the brief's stress examples map to what the simulation has:
 - The simulation applies them and logs them, and the policy carries on from the changed state.
 - Task IDs are deterministic because each source of randomness has its own stream.
 - An override that becomes invalid is logged as rejected. For example, the task may already be done.
+- **How (my call, 5 Dec).**
+  - A run applies the scenario's overrides plus its own (`--overrides`, or the API's `overrides`), sorted by time, at most 20. Each fires before anything else due at its moment, so it never depends on what else happens then. A task the WMS export shows at that same moment is not in the WMS yet.
+  - `reassign` takes a waiting task off the queue and makes it the worker's next task, straight away if they are free. The assignment's policy is `override` and its reason "Supervisor override".
+  - `send_vehicle` drives the vehicle's driver to an open-floor node after their current task, still riding. A node inside an aisle is refused when the scenario loads.
+  - A rejection names why: no such task, not in the WMS yet, already done, already assigned to someone, cancelled, the worker is absent, the worker has no licence for it, the vehicle is parked or the vehicle is down.
 
 ### 5.4 True state and observed state
 
@@ -317,11 +334,13 @@ Every policy decides from the observed state only. A test enforces this: policy 
 
 Observed-state rules (all rates and delays are assumptions):
 - **New tasks.** They become visible only at the next WMS export tick, every 5 minutes.
-- **A person becoming free.** Each finishing task sends a "free" scan. If that scan is missing (scans20), the system learns the person is free only from their next scan, or after a 3-minute "radio in" fallback.
+- **A person becoming free.** Each finishing task sends a `done` scan. If that scan is missing (scans20), the person radios in 3 minutes later, and the system learns they are free then **(5 Dec: there is no other scan to learn it from, because a person waiting for work scans nothing)**. The radio wait is not blocked time, and KPI 1 counts it while work waits.
 - **Positions.** The system knows the location of each person's last scan.
-- **Aisle occupancy.** Taken from zone check-in scans, so a missing scan means someone isn't counted.
-- **Task completion.** Taken from confirm scans. If the confirm scan is missing, the task looks in progress until the next export reconciles it.
+- **Aisle occupancy (5 Dec).** Each person is placed by their last scan that arrived: a `check_in`, `pick` or `count` scan puts them in that aisle, and a `check_out` or `done` scan takes them out. A lost check-out leaves a person seen inside until their next scan, and a lost check-in hides them until a pick scan shows them.
+- **Trucks at gates and back-outs stay exact (5 Dec).** Each is a request the handheld retries until the system answers, not a one-shot scan.
+- **Task completion.** Taken from confirm scans. If the confirm scan is missing, the task looks in progress until the next export reconciles it. No policy reads tasks in progress, so this changes only the log **(5 Dec)**.
 - **Breakdowns.** The system learns about them when the driver reports, 2 minutes later.
+- **Records.** Pick lists are routed by the recorded faces, and a count that arrives fixes them (§5.3).
 
 On the normal day the two states are almost identical.
 
@@ -385,7 +404,7 @@ All four KPIs are measured on the true state.
 
 1. **Idle-while-queued minutes**
    - Counts time a person is free and at least one task they're licensed for is waiting unassigned. Time on a break doesn't count. Time in the reserve pool doing counts doesn't count either, because that is work.
-   - Counts time a vehicle sits parked while a task needing it waits.
+   - Counts time a vehicle sits parked while a task needing it waits. A down vehicle is not idle, and nor is an absent person **(5 Dec)**.
    - People and vehicles are reported separately and as a total.
    - Under FIFO this captures "free, while work they're licensed for waits outside their role". That is the interview finding and the honeybee point.
 2. **Aisle-blocked minutes per shift.** Time movers want to move along their route but can't. It includes:
@@ -396,13 +415,13 @@ All four KPIs are measured on the true state.
 
    Re-sequencing is not blocked time. Gate holds are included so Swarmshift can't shift blocking into holds and call it a reduction.
 3. **Share of orders meeting the dispatch cut-off:** orders loaded before their truck departs, divided by orders due that shift.
-4. **Picks that start at a wrong recorded location:** pick visits to a face where the SKU isn't. The baseline is peak FIFO with wrong locations and no flags.
+4. **Picks that start at a wrong recorded location:** pick visits to a face where the SKU isn't. The baseline is peak FIFO with wrong locations and no flags. Each is a `pick` event with `wrong_location: true`, and the summary counts them as `wrong_location_picks` **(5 Dec)**.
 
 **Also reported:**
 - lines per hour
 - travel distance
 - task counts and heavy-task share by worker group (the fairness check in 03 Build)
-- unseen-picker catches: how often Swarmshift's driver check stopped a truck that the observed state would have let in. Shown in scene 7 as a limit of the data.
+- unseen-picker catches: how often Swarmshift's driver check stopped a truck that the observed state would have let in. Shown in scene 7 as a limit of the data. The summary carries them as `unseen_picker_catches` **(5 Dec)**.
 - the forecaster's error (MAE) against a moving average
 - the anomaly detector's precision and recall against the injected ground truth, and against a fixed-rule filter
 - **overtime hours:** the person-hours needed after 14:00 to clear the work due that shift, at the policy's own end-of-shift rate, priced at a labelled LKR wage assumption. This is the impact figure for scene 6 **(my call)**. It is a simulated figure and is always labelled that way. The brief forbids presenting it as a real-world saving.
@@ -514,17 +533,19 @@ That is 120 more runs, reported beside the main grid.
 **Versioning**
 - Semver. v0 during the thin path. **v1.0.0 frozen on 30 Nov 2026.**
 - Changes after that are additive (minor versions) unless the team agrees otherwise.
-- **Rule for 1.x additions:** a new field is nullable with a default of `None`, and the viewer treats a missing or null value the same way (`== null`). A 1.0.0 log has no such field, but the generated TypeScript marks defaulted fields as required. Planned additions: `pick.face`, `pick.wrong_location`, header parameters and overrides.
+- **Rule for 1.x additions:** a new field is nullable with a default of `None`, and the viewer treats a missing or null value the same way (`== null`). A 1.0.0 log has no such field, but the generated TypeScript marks defaulted fields as required. Planned additions: `pick.face`, `pick.wrong_location`, header parameters and overrides, all in 1.4.0.
 - **1.1.0 (2 Dec):** `header.params` with the order volume. **1.2.0 (3 Dec):** `gate` events with the states `open` and `closed` (`truck` and `backout` come with trucks), and `header.params.policy`, the policy's resolved parameters.
+- **1.4.0 (5 Dec):** data quality. New `scan` events (kind, location, `missing`, and ground-truth `truth` labels `wrong_location`, `mismatch` and `duplicate`) and `override` events (applied or rejected, with a reason). `pick` gains `face` and `wrong_location`, wait reasons gain `break` and `radio`, agents gain `absent`, and `header.params` gains `absent_pct`, `scans_missing_pct` and `overrides`. KPI events and the summary carry `wrong_location_picks`, and the summary `unseen_picker_catches`.
 - **1.3.0 (5 Dec):** every task class. New events `handle`, `vehicle`, `safety_check`, `truck_arrive`, `truck_depart` and `task_cancelled`, and the gate states `truck` and `backout`. `task_created` gains node, SKU, due time and dock. The layout gains dock, staging, parking and reserve nodes and its overflow slots. Vehicles are agents with a null group. KPI events and the summary split idle time into people and vehicles, and carry orders on time and late.
 
 **Size budget**
 - About 5 MB gzipped per full-shift replay log.
 - **Measured 30 Nov 2026** (`data/scenarios/size-probe.yaml`: the 20-aisle floor, 24 pickers, 8-hour pick-only shift, FIFO): **336 KB gzipped** (3.4 MB raw, 22,857 events), and **6.5 s** wall time on a laptop including uv start-up. Both are well inside budget, so replay logs cover the whole shift, with no time window.
 - **Measured 5 Dec 2026** (`data/scenarios/peak.yaml`, every class of work): 435 to 554 KB gzipped, and 3.3 s (FIFO) to 10.9 s (Hungarian) wall time.
+- **Measured again 5 Dec 2026, with scans, wrong records and breaks** (seed 0): 610 to 741 KB gzipped, and 2.5 s (FIFO) to 10.9 s (Hungarian). With 15% absent, 20% of scans missing and RT3 down from 09:30 to 11:30: 511 to 617 KB, and 2.3 to 9.1 s.
 
 **Determinism**
-- Each source of randomness gets its own stream from `numpy.random.SeedSequence.spawn`: arrivals, task times, scan drops, absences, tie-breaks and wrong-location sampling.
+- Each source of randomness gets its own stream from `numpy.random.SeedSequence.spawn`: arrivals, task times, scan drops, absences, tie-breaks and wrong-location sampling, and since 5 Dec duplicate scans and count mismatches. New streams are only ever appended, so existing ones keep their draws.
 - An override at time t therefore leaves everything before t identical, which is what branching depends on.
 - Tests check both byte-identical reruns and an identical log prefix up to the override time.
 - **Scope of the guarantee (my call).** Byte-identical means on the same machine with the same lockfile. Across machines, the tiny golden logs must match on Linux and on Windows in CI. That catches drift between platforms without promising it for every run.
@@ -539,6 +560,7 @@ That is 120 more runs, reported beside the main grid.
 
 **CLI**
 - `swarmshift run --scenario peak --policy swarmshift --seed 3 [--set staff_absent=0.2 ...] [--overrides file.yaml] -o out.json.gz`
+  - **(my call, 5 Dec)** `--set` takes `staff_absent` and `scans_missing` (0 to 0.5) and `orders` (0.5 to 2), each a share that replaces the scenario's, in whole percentages. `--overrides` is a YAML list of overrides. An unknown key, a value out of range, or an override that doesn't fit the scenario exits 2 and names it.
 - `swarmshift grid`
   - Runs all 6 × 4 × 10 = 240 runs in parallel processes and writes `summary.json`.
   - Writes full replay logs only for seed 0 of each scenario and policy pair (24 logs).
@@ -565,6 +587,7 @@ That is 120 more runs, reported beside the main grid.
 - **`POST /api/runs` is the core of the hosted prototype.** The brief marks the prototype on the mechanism running from the link, so the hosted link must run the real simulation on a reviewer's input, not only replay saved runs (decided 2 Dec). It is built before the KPI board and director mode.
 - One run at a time, from a queue. Results are cached by parameter hash.
 - Parameters are bounded: seeds 0 to 999, absence 0 to 50%, missing scans 0 to 50%, order volume 50% to 200% of the scenario's (so a reviewer can try the brief's "30% more orders") **(my call)**, one shift, at most 20 overrides.
+- **(my call, 5 Dec)** `POST /api/runs` takes `absent_pct`, `scans_missing_pct` and `overrides`, and checks the overrides the way a run does, answering 422 when they don't fit. A run is named after what it changes: `tiny-fifo-3`, then `-o130` for the order volume, `-a15` for absence, `-m20` for missing scans and `-x` with 8 hex digits of the overrides' hash.
 - CORS allows the hosted viewer's address.
 - **Branching** is a normal `POST /api/runs`: the original spec plus one more override at time t. If the base run isn't cached, the API computes it too, and it returns both ids.
 
@@ -778,6 +801,8 @@ Added on 2 Dec: the bounds of the order-volume parameter (§5.9).
 Added on 3 Dec, in the policies plan (§5.5): asking every free person again, policy parameters with untuned defaults and `--param` overrides, Hungarian without a debounce, offering a capped list when every list is capped, and re-sequencing at set-off.
 
 Added on 5 Dec, in the full-floor plan: where the docks, staging, parking, reserve and overflow sit (§5.2); vehicles as agents reserved at assignment; stock levels and replenishment sources; the inbound schedule and free reserve on `peak`; outbound pallets and their close rule; one location per count task and the sweep window; who holds which licence on `peak`; back-out only for pick lists; the gate priority; the urgency formula and c; and Hungarian's lateness for unassigned tasks. The team also decided on 5 Dec to make no cuts (§3).
+
+Added on 5 Dec, in the data-quality plan: the five scan kinds and what the observed state learns from each (§5.4); wrong records as swapped pairs, routed when a list becomes visible; a count fixing both records of a pair; duplicating only SKU scans; how a breakdown goes down and is reported; break groups by id; absences drawn per seed; overrides firing first at their moment, open-floor send targets and the rejection reasons; and the `--set` keys and run ids (§5.9).
 
 Also left to the builder: the exact pydantic field names, the internal structure of the SimPy processes, the viewer's component structure, and the visual details within the Figure 3 palette.
 
