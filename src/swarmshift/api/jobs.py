@@ -1,14 +1,16 @@
 """Run jobs: the hosted API runs one simulation at a time, in a background thread.
 
-A job writes its log into the runs folder under a readable id (`tiny-fifo-3`, or
-`tiny-fifo-3-o130` with a changed order volume). A log already there is reused when its
-params hash matches the request, so asking for a precomputed run costs nothing, and a log
-left by other code or data is recomputed.
+A job writes its log into the runs folder under a readable id: `tiny-fifo-3`, then a suffix
+for each thing the run changes, `-o130` for the order volume, `-a10` for staff absent,
+`-m5` for scans missing and `-x` with 8 hex digits of a hash for overrides. A log already
+there is reused when its params hash matches the request, so asking for a precomputed run
+costs nothing, and a log left by other code or data is recomputed.
 """
 
 from __future__ import annotations
 
 import gzip
+import hashlib
 import json
 import os
 import secrets
@@ -23,6 +25,7 @@ from pydantic import BaseModel
 from swarmshift.log.index import LOG_SUFFIX
 from swarmshift.log.writer import write_log
 from swarmshift.sim.engine import RunResult, RunSpec, params_hash
+from swarmshift.sim.overrides import as_strings
 
 KEEP_FINISHED = 500  # finished jobs remembered for polling; older ones are forgotten
 
@@ -42,8 +45,17 @@ class QueueFull(Exception):
 
 
 def run_id_for(scenario: str, spec: RunSpec) -> str:
-    base = f"{scenario}-{spec.policy}-{spec.seed}"
-    return base if spec.orders_pct == 100 else f"{base}-o{spec.orders_pct}"
+    run_id = f"{scenario}-{spec.policy}-{spec.seed}"
+    if spec.orders_pct != 100:
+        run_id += f"-o{spec.orders_pct}"
+    if spec.absent_pct is not None:
+        run_id += f"-a{spec.absent_pct}"
+    if spec.scans_missing_pct is not None:
+        run_id += f"-m{spec.scans_missing_pct}"
+    if spec.overrides:
+        text = json.dumps([as_strings(o) for o in spec.overrides], sort_keys=True)
+        run_id += f"-x{hashlib.sha256(text.encode()).hexdigest()[:8]}"
+    return run_id
 
 
 def _has_run(path: Path, expected_hash: str) -> bool:

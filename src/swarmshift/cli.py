@@ -3,11 +3,23 @@
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from swarmshift import __version__
-from swarmshift.sim.rng import MAX_ORDERS_PCT, MAX_SEED, MIN_ORDERS_PCT, MIN_SEED
+from swarmshift.sim.rng import MAX_FAULT_PCT, MAX_ORDERS_PCT, MAX_SEED, MIN_ORDERS_PCT, MIN_SEED
+
+if TYPE_CHECKING:
+    from swarmshift.sim.scenario import Override
+
+# `--set KEY=VALUE`: a share of the scenario's, as a fraction, and its bounds in percent.
+SET_KEYS = {
+    "orders": (MIN_ORDERS_PCT, MAX_ORDERS_PCT),
+    "scans_missing": (0, MAX_FAULT_PCT),
+    "staff_absent": (0, MAX_FAULT_PCT),
+}
 
 
 def _seed(value: str) -> int:
@@ -32,6 +44,48 @@ def _orders_pct(value: str) -> int:
     return pct
 
 
+def _set_pct(item: str) -> tuple[str, int]:
+    """`staff_absent=0.15` -> ("staff_absent", 15). ValueError names what is wrong."""
+    key, sep, value = item.partition("=")
+    if not (key and sep):
+        raise ValueError(f"--set wants KEY=VALUE, got '{item}'")
+    if key not in SET_KEYS:
+        raise ValueError(f"unknown --set key '{key}'; known keys: {', '.join(sorted(SET_KEYS))}")
+    lo, hi = SET_KEYS[key]
+    try:
+        share = float(value)
+    except ValueError:
+        raise ValueError(f"{key} must be a number, got '{value}'") from None
+    if not (math.isfinite(share) and lo / 100 <= share <= hi / 100):
+        raise ValueError(f"{key} must be between {lo / 100:g} and {hi / 100:g}, got {value}")
+    pct = share * 100
+    if abs(pct - round(pct)) > 1e-6:
+        raise ValueError(f"{key} must be a whole percentage, e.g. 0.15")
+    return key, round(pct)
+
+
+def _load_overrides(path: Path) -> tuple[Override, ...]:
+    import yaml
+    from pydantic import TypeAdapter, ValidationError
+
+    from swarmshift.sim.scenario import Override
+
+    try:
+        raw = yaml.safe_load(path.read_text())
+    except OSError as exc:
+        raise ValueError(f"--overrides {path}: {exc.strerror}") from None
+    except yaml.YAMLError:
+        raise ValueError(f"--overrides {path}: not valid YAML") from None
+    if not isinstance(raw, list):
+        raise ValueError(f"--overrides {path}: wants a list of overrides")
+    try:
+        return tuple(TypeAdapter(list[Override]).validate_python(raw))
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        where = ".".join(str(part) for part in first["loc"])
+        raise ValueError(f"--overrides {path}: {where}: {first['msg']}") from None
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="swarmshift", description=__doc__)
     parser.add_argument("--version", action="store_true", help="print the version and exit")
@@ -50,6 +104,17 @@ def build_parser() -> argparse.ArgumentParser:
         default=[],
         metavar="NAME=VALUE",
         help="override one of the policy's parameters, e.g. k_star=2 (repeatable)",
+    )
+    run.add_argument(
+        "--set",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="staff_absent or scans_missing (0 to 0.5), or orders (0.5 to 2), as a share "
+        "replacing the scenario's, e.g. staff_absent=0.15 (repeatable)",
+    )
+    run.add_argument(
+        "--overrides", type=Path, metavar="FILE", help="a YAML list of supervisor overrides"
     )
     run.add_argument("-o", "--out", type=Path, required=True)
 
@@ -115,6 +180,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
     from swarmshift.log.writer import write_log
     from swarmshift.policies.base import policy_names, policy_params
     from swarmshift.sim.engine import RunSpec, run
+    from swarmshift.sim.overrides import run_overrides
+    from swarmshift.sim.scenario import load_scenario
 
     if args.policy not in policy_names():
         known = ", ".join(policy_names())
@@ -135,6 +202,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
             return 2
     try:
         policy_params(args.policy, overrides)
+        shares = dict(_set_pct(item) for item in args.set)
+        scripted = _load_overrides(args.overrides) if args.overrides else ()
+        run_overrides(load_scenario(args.scenario), scripted)
     except ValueError as exc:
         print(f"swarmshift run: {exc}", file=sys.stderr)
         return 2
@@ -142,8 +212,11 @@ def _cmd_run(args: argparse.Namespace) -> int:
         scenario=args.scenario,
         policy=args.policy,
         seed=args.seed,
-        orders_pct=args.orders_pct,
+        orders_pct=shares.get("orders", args.orders_pct),
         policy_params=overrides,
+        absent_pct=shares.get("staff_absent"),
+        scans_missing_pct=shares.get("scans_missing"),
+        overrides=scripted,
     )
     result = run(spec)
     write_log(result.log, args.out)

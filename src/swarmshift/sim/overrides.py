@@ -10,9 +10,16 @@ from typing import TYPE_CHECKING
 import simpy
 from simpy.events import URGENT
 
+from swarmshift.floor.layout import Layout, load_layout
 from swarmshift.log.models import OverrideEvent
 from swarmshift.observe.state import TASK_LICENCE
-from swarmshift.sim.scenario import Override, ReassignOverride, ScenarioSpec, SendVehicleOverride
+from swarmshift.sim.scenario import (
+    Override,
+    ReassignOverride,
+    ScenarioSpec,
+    SendVehicleOverride,
+    check_overrides,
+)
 
 if TYPE_CHECKING:
     from swarmshift.sim.motion import SimGen
@@ -22,6 +29,15 @@ if TYPE_CHECKING:
 def resolve(scenario: ScenarioSpec, extra: tuple[Override, ...]) -> list[Override]:
     """The scenario's overrides and the run's, sorted stably by time."""
     return sorted([*scenario.overrides, *extra], key=lambda o: scenario.at_s(o.t))
+
+
+def run_overrides(
+    scenario: ScenarioSpec, extra: tuple[Override, ...], layout: Layout | None = None
+) -> list[Override]:
+    """The overrides a run applies, checked against its scenario: ValueError if they don't fit."""
+    items = resolve(scenario, extra)
+    check_overrides(items, scenario, layout or load_layout(scenario.layout))
+    return items
 
 
 def as_strings(o: Override) -> dict[str, str]:

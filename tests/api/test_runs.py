@@ -2,6 +2,7 @@
 
 import gzip
 import json
+import re
 import shutil
 import threading
 import time
@@ -15,6 +16,7 @@ from swarmshift.sim.engine import run
 
 GOLDEN = Path("tests/golden/tiny-fifo-0.json.gz")
 PAGES = "https://swarmshift.pages.dev"
+OVERRIDE = {"t": "06:20", "type": "reassign", "task": "T0030", "worker": "W01"}
 
 
 @pytest.fixture
@@ -42,7 +44,7 @@ def test_options_list_scenarios_policies_and_bounds(runs):
     options = TestClient(create_app(runs)).get("/api/options").json()
     assert "tiny" in options["scenarios"]
     assert "fifo" in options["policies"]
-    assert options["bounds"] == {"seed": [0, 999], "orders_pct": [50, 200]}
+    assert options["bounds"]["seed"] == [0, 999]  # all of them: test_options_report_the_new_bounds
 
 
 def test_a_new_run_is_computed_and_served(runs):
@@ -102,6 +104,12 @@ def test_a_stale_run_is_recomputed(runs):
         {"scenario": "../secret"},
         {"scenario": "no-such-scenario"},
         {"scenario": "tiny", "staff": 99},
+        {"scenario": "tiny", "absent_pct": 51},
+        {"scenario": "tiny", "scans_missing_pct": -1},
+        {"scenario": "tiny", "overrides": [OVERRIDE] * 21},
+        {"scenario": "tiny", "overrides": [{**OVERRIDE, "worker": "W09"}]},
+        {"scenario": "tiny", "overrides": [{**OVERRIDE, "t": "09:00"}]},
+        {"scenario": "tiny", "overrides": [{"t": "06:20", "type": "teleport"}]},
     ],
 )
 def test_bad_requests_are_rejected(runs, body):
@@ -166,3 +174,45 @@ def test_the_viewer_origin_may_post_json(runs):
     )
     assert r.status_code == 200
     assert r.headers["access-control-allow-origin"] == PAGES
+
+
+def test_options_report_the_new_bounds(runs):
+    bounds = TestClient(create_app(runs)).get("/api/options").json()["bounds"]
+    assert bounds == {
+        "seed": [0, 999],
+        "orders_pct": [50, 200],
+        "absent_pct": [0, 50],
+        "scans_missing_pct": [0, 50],
+    }
+
+
+def test_api_takes_absence_missing_scans_and_overrides(runs):
+    client = TestClient(create_app(runs))
+    body = {"scenario": "tiny", "absent_pct": 34, "scans_missing_pct": 20, "overrides": [OVERRIDE]}
+    job = wait_for(client, client.post("/api/runs", json=body).json()["id"])
+    assert job["status"] == "done"
+    params = header_of(runs / f"{job['run_id']}.json.gz")["params"]
+    assert (params["absent_pct"], params["scans_missing_pct"]) == (34, 20)
+    assert params["overrides"] == [OVERRIDE]
+
+
+def test_api_run_ids_name_what_changed():
+    from swarmshift.api.jobs import run_id_for
+    from swarmshift.sim.engine import RunSpec
+    from swarmshift.sim.scenario import ReassignOverride
+
+    tiny = Path("data/scenarios/tiny.yaml")
+    reassign = ReassignOverride(**OVERRIDE)
+    spec = RunSpec(
+        scenario=tiny,
+        seed=2,
+        orders_pct=130,
+        absent_pct=10,
+        scans_missing_pct=0,
+        overrides=(reassign,),
+    )
+    rid = run_id_for("tiny", spec)
+    assert re.fullmatch(r"tiny-fifo-2-o130-a10-m0-x[0-9a-f]{8}", rid)
+    other = spec.model_copy(update={"overrides": (reassign.model_copy(update={"t": "06:21"}),)})
+    assert run_id_for("tiny", other) != rid
+    assert run_id_for("tiny", RunSpec(scenario=tiny, seed=2)) == "tiny-fifo-2"

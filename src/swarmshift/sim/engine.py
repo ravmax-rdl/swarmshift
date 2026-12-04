@@ -44,11 +44,18 @@ from swarmshift.sim.flows import (
 )
 from swarmshift.sim.motion import Mover
 from swarmshift.sim.outbound import Outbound
-from swarmshift.sim.overrides import as_strings, overrides, resolve
+from swarmshift.sim.overrides import as_strings, overrides, resolve, run_overrides
 from swarmshift.sim.people import absent_people, break_starts, worker
 from swarmshift.sim.records import Records
-from swarmshift.sim.rng import MAX_ORDERS_PCT, MAX_SEED, MIN_ORDERS_PCT, MIN_SEED, Streams
-from swarmshift.sim.scenario import Override, check_overrides, load_scenario
+from swarmshift.sim.rng import (
+    MAX_FAULT_PCT,
+    MAX_ORDERS_PCT,
+    MAX_SEED,
+    MIN_ORDERS_PCT,
+    MIN_SEED,
+    Streams,
+)
+from swarmshift.sim.scenario import Override, load_scenario
 from swarmshift.sim.scenario import fleet as fleet_of
 from swarmshift.sim.stock import Stock, Storage
 from swarmshift.sim.vehicles import Vehicle, VehiclePool
@@ -65,6 +72,8 @@ class RunSpec(BaseModel):
     orders_pct: int = Field(default=100, ge=MIN_ORDERS_PCT, le=MAX_ORDERS_PCT)
     policy_params: dict[str, float] = Field(default_factory=dict)  # overrides of the defaults
     overrides: tuple[Override, ...] = ()  # supervisor overrides, after the scenario's own
+    absent_pct: int | None = Field(default=None, ge=0, le=MAX_FAULT_PCT)  # else the scenario's
+    scans_missing_pct: int | None = Field(default=None, ge=0, le=MAX_FAULT_PCT)
 
 
 @dataclass(frozen=True)
@@ -96,6 +105,9 @@ def params_hash(spec: RunSpec) -> str:
     }
     if resolved is not None:  # policies without parameters keep their thin-slice hashes
         key["policy_params"] = resolved
+    for name in ("absent_pct", "scans_missing_pct"):  # only when set, as with overrides
+        if getattr(spec, name) is not None:
+            key[name] = getattr(spec, name)
     scripted = resolve(scenario, spec.overrides)
     if scripted:  # runs without overrides keep their hashes
         key["overrides"] = [as_strings(o) for o in scripted]
@@ -146,8 +158,7 @@ def _vehicle_pool(world: World, fleet: list[tuple[str, str]]) -> VehiclePool:
 def run(spec: RunSpec) -> RunResult:
     scenario = load_scenario(spec.scenario)
     layout = load_layout(scenario.layout)
-    scripted = resolve(scenario, spec.overrides)
-    check_overrides(scripted, scenario, layout)
+    scripted = run_overrides(scenario, spec.overrides, layout)
     assumptions = load_assumptions(scenario.assumptions)
     streams = Streams(spec.seed)
     estimator = Estimator.from_assumptions(layout, assumptions)
@@ -165,7 +176,8 @@ def run(spec: RunSpec) -> RunResult:
         tasks = assign_routes(tasks, scenario.outbound.docks, trucks, streams.routes)
     shift_s = scenario.shift.length_s
     people = sorted(scenario.people, key=lambda p: p.id)
-    absent = absent_people(people, scenario.absent, streams.absences)
+    absent_share = scenario.absent if spec.absent_pct is None else spec.absent_pct / 100
+    absent = absent_people(people, absent_share, streams.absences)
     present = [p for p in people if p.id not in absent]
     fleet = fleet_of(scenario.vehicles)
 
@@ -196,6 +208,8 @@ def run(spec: RunSpec) -> RunResult:
             params=RunParams(
                 orders_pct=spec.orders_pct,
                 policy=policy.params,
+                absent_pct=spec.absent_pct,
+                scans_missing_pct=spec.scans_missing_pct,
                 overrides=[as_strings(o) for o in scripted] or None,
             ),
         )
@@ -203,7 +217,9 @@ def run(spec: RunSpec) -> RunResult:
     env = simpy.Environment()
     kpi = KpiCounters({p.id: frozenset(p.licences) for p in people}, vehicles=dict(fleet))
     world = World(env, layout, assumptions, streams, writer, kpi, policy, tasks)
-    world.scans_missing = scenario.scans_missing
+    world.scans_missing = (
+        scenario.scans_missing if spec.scans_missing_pct is None else spec.scans_missing_pct / 100
+    )
     world.absent = absent
     world.licences = {p.id: frozenset(p.licences) for p in people}
     if scenario.breaks is not None:
