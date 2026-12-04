@@ -4,6 +4,13 @@ Aisle k (0-based) sits at x = k * pitch. Its slots run from the front end (y = 0
 back end (y = (bays + 1) * bay_width). Even aisles are entered at the front, odd aisles at
 the back (one-way, alternating: S-shape routing). Lane slots are never part of the open
 graph; movers reach an aisle's entry through the cross-aisles and the side corridors.
+
+A floor with docks also has, all on the open graph (spec §5.2):
+- a staging row 4 m in front of the front cross-aisle, one staging lane per dock, and the
+  dock doors 4 m beyond it, each in front of an evenly spaced aisle;
+- vehicle parking `PK` at the east end of the staging row;
+- bulk reserve: a column of locations one pitch east of the floor, between `R.f` and `R.b`;
+- overflow positions: spare top-level spaces at evenly spaced bays in every aisle.
 """
 
 from __future__ import annotations
@@ -17,7 +24,10 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
-NodeKind = Literal["slot", "end", "corridor", "depot"]
+NodeKind = Literal["slot", "end", "corridor", "depot", "dock", "staging", "parking", "reserve"]
+
+STAGING_Y_M = -4.0
+DOCK_Y_M = -8.0
 
 
 class LayoutSpec(BaseModel):
@@ -29,6 +39,10 @@ class LayoutSpec(BaseModel):
     levels: int = Field(ge=1)
     bay_width_m: float = Field(gt=0)
     aisle_pitch_m: float = Field(gt=0)
+    docks: int = Field(0, ge=0)
+    reserve_locations: int = Field(0, ge=0)
+    reserve_positions: int = Field(0, ge=0)  # pallet positions at each reserve location
+    overflow_per_aisle: int = Field(0, ge=0)
 
 
 @dataclass(frozen=True)
@@ -64,6 +78,12 @@ class Layout:
     nodes: dict[str, Node]
     aisles: list[Aisle]
     faces: dict[str, Face]
+    docks: list[str] = field(default_factory=list)
+    staging: dict[str, str] = field(default_factory=dict)  # dock -> its staging lane
+    parking: str | None = None
+    reserve: list[str] = field(default_factory=list)
+    reserve_positions: int = 0
+    overflow: list[str] = field(default_factory=list)  # slots with an overflow position
     _adjacent: dict[str, list[tuple[str, float]]] = field(default_factory=dict, repr=False)
 
     def aisle(self, aisle_id: str) -> Aisle:
@@ -148,6 +168,7 @@ def build_layout(spec: LayoutSpec) -> Layout:
     back = ["W.b", *[f"{a.id}.b" for a in aisles], "E.b"]
     edges = list(zip(front, front[1:], strict=False)) + list(zip(back, back[1:], strict=False))
     edges += [("W.f", "W.b"), ("E.f", "E.b"), ("depot", "W.f")]
+    edges += _add_areas(spec, layout, back_y)
     adjacent: dict[str, list[tuple[str, float]]] = {}
     for u, v in edges:
         length = layout.distance_m(u, v)
@@ -155,6 +176,60 @@ def build_layout(spec: LayoutSpec) -> Layout:
         adjacent.setdefault(v, []).append((u, length))
     layout._adjacent = {n: sorted(adj) for n, adj in adjacent.items()}
     return layout
+
+
+def _spread(k: int, n: int, over: int) -> int:
+    """Index of the k-th of n points spread evenly over `over` positions (0-based)."""
+    return math.floor((k + 0.5) * over / n)
+
+
+def _add_areas(spec: LayoutSpec, layout: Layout, back_y: float) -> list[tuple[str, str]]:
+    """Add docks, staging, parking, reserve and overflow to `layout`; return the new edges."""
+    pitch, nodes = spec.aisle_pitch_m, layout.nodes
+    edges: list[tuple[str, str]] = []
+
+    def add(node_id: str, x: float, y: float, kind: NodeKind) -> None:
+        nodes[node_id] = Node(node_id, x, y, kind)
+
+    for i in range(spec.overflow_per_aisle):
+        bay = math.floor((i + 1) * spec.bays_per_side / (spec.overflow_per_aisle + 1) + 0.5) - 1
+        for aisle in layout.aisles:
+            layout.overflow.append(f"{aisle.id}.s{bay:02d}")
+    layout.overflow.sort(key=lambda s: (s.split(".")[0], s))
+
+    if spec.docks:
+        staging_row: list[str] = []
+        for k in range(spec.docks):
+            aisle = layout.aisles[_spread(k, spec.docks, spec.aisles)]
+            x = nodes[f"{aisle.id}.f"].x_m
+            dock, lane = f"D{k + 1}", f"ST{k + 1}"
+            add(lane, x, STAGING_Y_M, "staging")
+            add(dock, x, DOCK_Y_M, "dock")
+            edges += [(lane, dock), (lane, f"{aisle.id}.f")]
+            layout.docks.append(dock)
+            layout.staging[dock] = lane
+            staging_row.append(lane)
+        edges += list(zip(staging_row, staging_row[1:], strict=False))
+        add("PK", spec.aisles * pitch, STAGING_Y_M, "parking")
+        edges += [("PK", staging_row[-1]), ("PK", "E.f")]
+        layout.parking = "PK"
+
+    if spec.reserve_locations:
+        x = (spec.aisles + 1) * pitch
+        add("R.f", x, 0.0, "corridor")
+        add("R.b", x, back_y, "corridor")
+        chain = ["R.f"]
+        n = spec.reserve_locations
+        for i in range(n):
+            loc = f"RS{i + 1:02d}"
+            add(loc, x, (i + 1) * back_y / (n + 1), "reserve")
+            layout.reserve.append(loc)
+            chain.append(loc)
+        chain.append("R.b")
+        edges += list(zip(chain, chain[1:], strict=False))
+        edges += [("R.f", "E.f"), ("R.b", "E.b")]
+        layout.reserve_positions = spec.reserve_positions
+    return edges
 
 
 def load_layout(path: Path) -> Layout:

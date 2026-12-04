@@ -67,6 +67,7 @@ def _log_layout(layout: Layout) -> LogLayout:
             LayoutAisle(id=a.id, entry=a.entry, exit=a.exit, slots=list(a.slots))
             for a in layout.aisles
         ],
+        overflow=list(layout.overflow) or None,
     )
 
 
