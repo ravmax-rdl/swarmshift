@@ -1,4 +1,6 @@
 import itertools
+import re
+from pathlib import Path
 
 import pytest
 import yaml
@@ -32,16 +34,31 @@ def test_sweep_wraps_around():
     assert lists[4] == lists[0]
 
 
-def count_log(tmp_path, people):
+def count_log(tmp_path, people, per_task=None):
     raw = {k: v for k, v in FULL.items() if k not in ("replenish", "inbound", "outbound")}
     raw["people"] = people
+    if per_task is not None:  # count lists of several locations instead of the default one
+        text = Path(FULL["assumptions"]).read_text()
+        text = re.sub(
+            r"count_list_locations: \{value: \d+",
+            f"count_list_locations: {{value: {per_task}",
+            text,
+        )
+        (tmp_path / "a.yaml").write_text(text)
+        raw["assumptions"] = str(tmp_path / "a.yaml")
     path = tmp_path / "s.yaml"
     path.write_text(yaml.safe_dump(raw))
     return run(RunSpec(scenario=path)).log
 
 
+def test_a_count_task_is_one_location():
+    from swarmshift.assumptions import load_assumptions
+
+    assert load_assumptions(Path(FULL["assumptions"])).count_list_locations == 1
+
+
 def test_window_keeps_two_lists_waiting(tmp_path):
-    nobody = count_log(tmp_path, FULL["people"][:1])
+    nobody = count_log(tmp_path, FULL["people"][:1], per_task=8)
     created = of(nobody, "task_created", cls="count")
     assert [(e.task, e.t, e.lines) for e in created] == [("CC0001", 0, 8), ("CC0002", 0, 2)]
     log = count_log(tmp_path, FULL["people"][:1] + [COUNTER])
@@ -55,7 +72,16 @@ def test_window_keeps_two_lists_waiting(tmp_path):
 
 @pytest.fixture
 def counted(tmp_path):
-    return count_log(tmp_path, FULL["people"][:1] + [COUNTER])
+    return count_log(tmp_path, FULL["people"][:1] + [COUNTER], per_task=8)
+
+
+def test_one_location_counts_stop_once_for_ninety_seconds(tmp_path):
+    log = count_log(tmp_path, FULL["people"][:1] + [COUNTER])
+    done = [e.task for e in of(log, "task_done") if e.task.startswith("CC")]
+    assert len(done) > 10
+    for task in done:
+        [h] = of(log, "handle", task=task)
+        assert (h.action, h.t1 - h.t) == ("count", 90_000)
 
 
 def test_count_stop_takes_ninety_seconds_per_location(counted):

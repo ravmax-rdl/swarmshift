@@ -11,7 +11,7 @@ reach_handle_s: {value: 40, source: assumption}  # to lift or to lower one palle
 forklift_speed_mps: {value: 2.5, source: assumption}
 forklift_handle_s: {value: 60, source: assumption}  # to load or unload one pallet
 count_time_s: {value: 90, source: assumption}  # per location
-count_list_locations: {value: 8, source: assumption}  # locations in one sweep count list
+count_list_locations: {value: 1, source: assumption}  # per count task; spec §5.3: one location
 count_sweep_window: {value: 2, source: assumption}  # sweep lists waiting at any time
 outbound_pallet_orders: {value: 8, source: assumption}  # orders on one outbound pallet
 outbound_close_lead_s: {value: 1800, source: assumption}  # close part-full pallets this early
