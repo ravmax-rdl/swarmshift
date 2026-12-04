@@ -8,6 +8,7 @@ const plain: RunParams = {
   absent_pct: null,
   scans_missing_pct: null,
   overrides: null,
+  orders_file: null,
 };
 
 test("a run with the scenario's own settings adds nothing to its label", () => {

@@ -71,6 +71,7 @@ def test_order_volume_is_part_of_the_run(runs):
         "absent_pct": None,
         "scans_missing_pct": None,
         "overrides": None,
+        "orders_file": None,
     }
 
 
