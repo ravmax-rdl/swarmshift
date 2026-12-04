@@ -9,6 +9,7 @@ time per line, the count time per location, or the pallet handling of the vehicl
 
 from __future__ import annotations
 
+from swarmshift.assumptions import Assumptions
 from swarmshift.floor.layout import Layout
 from swarmshift.observe.state import TaskView
 
@@ -41,6 +42,20 @@ class Estimator:
         self._metres: dict[tuple[str, str], float] = {}
         self._task: dict[tuple[object, ...], float] = {}
         self._ends: dict[str, tuple[str, str, float]] = {}
+
+    @classmethod
+    def from_assumptions(cls, layout: Layout, a: Assumptions) -> Estimator:
+        return cls(
+            layout,
+            a.picker_speed_mps,
+            a.pick_time_mean_s,
+            reach_open_mps=a.reach_speed_open_mps,
+            reach_aisle_mps=a.reach_speed_aisle_mps,
+            reach_handle_s=a.reach_handle_s,
+            forklift_mps=a.forklift_speed_mps,
+            forklift_handle_s=a.forklift_handle_s,
+            count_s=a.count_time_s,
+        )
 
     def _aisle(self, aisle_id: str) -> tuple[str, str, float]:
         """Entry, exit and lane length of an aisle."""

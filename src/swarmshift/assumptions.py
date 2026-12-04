@@ -17,6 +17,17 @@ class Assumptions(BaseModel):
     pick_time_sigma: float
     wms_export_interval_s: int
     kpi_tick_s: int
+    reach_speed_open_mps: float
+    reach_speed_aisle_mps: float
+    reach_handle_s: float
+    forklift_speed_mps: float
+    forklift_handle_s: float
+    count_time_s: float
+    count_list_locations: int
+    count_sweep_window: int
+    outbound_pallet_orders: int
+    outbound_close_lead_s: float
+    backout_recheck_s: float
 
 
 def _entry(raw: dict[str, Any], key: str) -> dict[str, Any]:
@@ -37,4 +48,20 @@ def load_assumptions(path: Path) -> Assumptions:
         pick_time_sigma=pick["sigma"],
         wms_export_interval_s=_entry(raw, "wms_export_interval_s")["value"],
         kpi_tick_s=_entry(raw, "kpi_tick_s")["value"],
+        **{key: _entry(raw, key)["value"] for key in _PLAIN},
     )
+
+
+_PLAIN = (
+    "reach_speed_open_mps",
+    "reach_speed_aisle_mps",
+    "reach_handle_s",
+    "forklift_speed_mps",
+    "forklift_handle_s",
+    "count_time_s",
+    "count_list_locations",
+    "count_sweep_window",
+    "outbound_pallet_orders",
+    "outbound_close_lead_s",
+    "backout_recheck_s",
+)
