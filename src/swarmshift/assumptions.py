@@ -28,6 +28,14 @@ class Assumptions(BaseModel):
     outbound_pallet_orders: int
     outbound_close_lead_s: float
     backout_recheck_s: float
+    wrong_location_share: float
+    duplicate_scan_share: float
+    count_mismatch_share: float
+    search_penalty_s: float
+    temporary_search_factor: float
+    temporary_pick_factor: float
+    radio_in_s: float
+    breakdown_report_s: float
 
 
 def _entry(raw: dict[str, Any], key: str) -> dict[str, Any]:
@@ -64,4 +72,12 @@ _PLAIN = (
     "outbound_pallet_orders",
     "outbound_close_lead_s",
     "backout_recheck_s",
+    "wrong_location_share",
+    "duplicate_scan_share",
+    "count_mismatch_share",
+    "search_penalty_s",
+    "temporary_search_factor",
+    "temporary_pick_factor",
+    "radio_in_s",
+    "breakdown_report_s",
 )

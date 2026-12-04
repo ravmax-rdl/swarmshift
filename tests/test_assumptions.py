@@ -18,6 +18,15 @@ count_sweep_window: {value: 2, source: assumption}
 outbound_pallet_orders: {value: 8, source: assumption}
 outbound_close_lead_s: {value: 1800, source: assumption}
 backout_recheck_s: {value: 5, source: design}
+# Data quality (spec §5.2, §5.3, §5.4). All assumptions until checked on a site.
+wrong_location_share: {value: 0.05, source: assumption}  # SKUs whose recorded face is wrong
+duplicate_scan_share: {value: 0.01, source: assumption}  # pick and count scans sent twice
+count_mismatch_share: {value: 0.02, source: assumption}  # count scans off by 1-3 units
+search_penalty_s: {value: 180, source: assumption}  # at a face where the SKU isn't
+temporary_search_factor: {value: 1.5, source: assumption}  # temporary staff search longer
+temporary_pick_factor: {value: 1.15, source: assumption}  # and pick 15% slower
+radio_in_s: {value: 180, source: assumption}  # a free person whose done scan was lost
+breakdown_report_s: {value: 120, source: assumption}  # until the system hears of a breakdown
 """
 
 
@@ -64,3 +73,17 @@ def test_estimator_from_assumptions():
         docks_layout(), load_assumptions(Path("data/assumptions.yaml"))
     )
     assert est.speed_for("reach_truck") == 2.0 and est.speed_for(None) == 1.0
+
+
+def test_data_quality_assumptions():
+    from pathlib import Path
+
+    a = load_assumptions(Path("data/assumptions.yaml"))
+    shares = (a.wrong_location_share, a.duplicate_scan_share, a.count_mismatch_share)
+    assert shares == (0.05, 0.01, 0.02)
+    assert (a.search_penalty_s, a.temporary_search_factor, a.temporary_pick_factor) == (
+        180,
+        1.5,
+        1.15,
+    )
+    assert (a.radio_in_s, a.breakdown_report_s) == (180, 120)

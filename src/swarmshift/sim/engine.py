@@ -39,7 +39,8 @@ from swarmshift.sim.motion import Mover
 from swarmshift.sim.outbound import Outbound
 from swarmshift.sim.people import worker
 from swarmshift.sim.rng import MAX_ORDERS_PCT, MAX_SEED, MIN_ORDERS_PCT, MIN_SEED, Streams
-from swarmshift.sim.scenario import VehiclesSpec, load_scenario
+from swarmshift.sim.scenario import fleet as fleet_of
+from swarmshift.sim.scenario import load_scenario
 from swarmshift.sim.stock import Stock, Storage
 from swarmshift.sim.vehicles import Vehicle, VehiclePool
 from swarmshift.sim.work import assign_routes, draw_units, generate_pick_tasks, sweep_lists
@@ -89,15 +90,6 @@ def params_hash(spec: RunSpec) -> str:
     for path in (spec.scenario, scenario.layout, scenario.assumptions):
         digest.update(b"\0" + Path(path).read_bytes())
     return digest.hexdigest()[:16]
-
-
-def _fleet(vehicles: VehiclesSpec | None) -> list[tuple[str, str]]:
-    """(id, kind) of every vehicle, sorted by id: FL1… forklifts and RT1… reach trucks."""
-    if vehicles is None:
-        return []
-    fleet = [(f"RT{i + 1}", "reach_truck") for i in range(vehicles.reach_truck)]
-    fleet += [(f"FL{i + 1}", "forklift") for i in range(vehicles.forklift)]
-    return sorted(fleet)
 
 
 def _vehicle_pool(world: World, fleet: list[tuple[str, str]]) -> VehiclePool:
@@ -151,7 +143,7 @@ def run(spec: RunSpec) -> RunResult:
         tasks = assign_routes(tasks, scenario.outbound.docks, trucks, streams.routes)
     shift_s = scenario.shift.length_s
     people = sorted(scenario.people, key=lambda p: p.id)
-    fleet = _fleet(scenario.vehicles)
+    fleet = fleet_of(scenario.vehicles)
 
     writer = LogWriter(
         RunHeader(
