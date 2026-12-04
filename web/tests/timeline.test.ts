@@ -18,6 +18,7 @@ function syntheticLog(): RunLog {
         name: "t",
         bay_width_m: 2,
         aisles: [],
+        overflow: null,
         nodes: [
           { id: "s", x: -5, y: 0, kind: "depot" },
           { id: "a", x: 0, y: 0, kind: "end" },
@@ -32,7 +33,18 @@ function syntheticLog(): RunLog {
       { type: "wait", t: 30_000, t1: 35_000, agent: "P1", reason: "slot", node: "c" },
       { type: "pick", t: 36_000, t1: 40_000, agent: "P1", task: "T1", sku: "S1", node: "c" },
     ],
-    summary: { idle_while_queued_ms: 0, blocked_ms: 0, tasks_created: 0, tasks_done: 0, tasks_unfinished: 0 },
+    summary: {
+      idle_while_queued_ms: 0,
+      blocked_ms: 0,
+      tasks_created: 0,
+      tasks_done: 0,
+      tasks_unfinished: 0,
+      idle_people_ms: null,
+      idle_vehicles_ms: null,
+      orders_due: null,
+      orders_on_time: null,
+      orders_late: null,
+    },
   };
 }
 

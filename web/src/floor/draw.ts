@@ -10,7 +10,7 @@ export const COLORS = {
   lane: 0x1b1b1b,
   tick: 0x3e3e3e,
   state: { moving: 0xe6e6e6, waiting: 0xffb020, picking: 0x6be0a0, idle: 0x6e6e6e } satisfies Record<AgentState, number>,
-  gate: { open: 0x6be0a0, closed: 0xff5a4f } satisfies Record<GateState, number>,
+  gate: { open: 0x6be0a0, closed: 0xff5a4f, truck: 0xf5a623, backout: 0x8ab4ff } satisfies Record<GateState, number>,
 };
 
 export interface Fit {

@@ -78,7 +78,7 @@ def test_idle_scenario_runs_clean():  # Review Focus 3
     assert [(w.agent, w.reason, w.t, w.t1) for w in waits] == [
         (agent, "assignment", 0, SHIFT_MS) for agent in ("W01", "W02", "W03")
     ]
-    assert log.summary.model_dump() == {
+    assert log.summary.model_dump(exclude_none=True) == {
         "idle_while_queued_ms": 0,
         "blocked_ms": 0,
         "tasks_created": 0,

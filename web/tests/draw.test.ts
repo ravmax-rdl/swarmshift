@@ -6,6 +6,7 @@ const layout: LogLayout = {
   name: "t",
   bay_width_m: 2,
   aisles: [],
+  overflow: null,
   nodes: [
     { id: "a", x: -3, y: -2, kind: "depot" },
     { id: "b", x: 6, y: 12, kind: "end" },

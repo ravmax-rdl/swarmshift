@@ -14,7 +14,11 @@
           "type": "string"
         },
         "kind": {
-          "const": "picker",
+          "enum": [
+            "picker",
+            "reach_truck",
+            "forklift"
+          ],
           "type": "string"
         },
         "licences": {
@@ -88,7 +92,9 @@
         "state": {
           "enum": [
             "open",
-            "closed"
+            "closed",
+            "truck",
+            "backout"
           ],
           "type": "string"
         },
@@ -110,14 +116,105 @@
       "title": "GateEvent",
       "type": "object"
     },
+    "HandleEvent": {
+      "additionalProperties": false,
+      "description": "Added in 1.3.0: a person or vehicle handling a pallet or counting, in place.",
+      "properties": {
+        "action": {
+          "enum": [
+            "lift",
+            "lower",
+            "count",
+            "load",
+            "unload"
+          ],
+          "type": "string"
+        },
+        "agent": {
+          "type": "string"
+        },
+        "node": {
+          "type": "string"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "t1": {
+          "type": "integer"
+        },
+        "task": {
+          "type": "string"
+        },
+        "type": {
+          "const": "handle",
+          "default": "handle",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "t1",
+        "agent",
+        "task",
+        "node",
+        "action"
+      ],
+      "title": "HandleEvent",
+      "type": "object"
+    },
     "KpiEvent": {
       "additionalProperties": false,
       "properties": {
         "blocked_ms": {
           "type": "integer"
         },
+        "idle_people_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "idle_vehicles_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "idle_while_queued_ms": {
           "type": "integer"
+        },
+        "orders_late": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "orders_on_time": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "t": {
           "type": "integer"
@@ -140,7 +237,11 @@
         "idle_while_queued_ms",
         "blocked_ms",
         "tasks_done",
-        "tasks_waiting"
+        "tasks_waiting",
+        "idle_people_ms",
+        "idle_vehicles_ms",
+        "orders_on_time",
+        "orders_late"
       ],
       "title": "KpiEvent",
       "type": "object"
@@ -184,7 +285,11 @@
             "slot",
             "end",
             "corridor",
-            "depot"
+            "depot",
+            "dock",
+            "staging",
+            "parking",
+            "reserve"
           ],
           "type": "string"
         },
@@ -224,13 +329,28 @@
             "$ref": "#/$defs/LayoutNode"
           },
           "type": "array"
+        },
+        "overflow": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
         "name",
         "bay_width_m",
         "nodes",
-        "aisles"
+        "aisles",
+        "overflow"
       ],
       "title": "LogLayout",
       "type": "object"
@@ -422,8 +542,63 @@
         "blocked_ms": {
           "type": "integer"
         },
+        "idle_people_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "idle_vehicles_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "idle_while_queued_ms": {
           "type": "integer"
+        },
+        "orders_due": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "orders_late": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "orders_on_time": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "tasks_created": {
           "type": "integer"
@@ -440,20 +615,139 @@
         "blocked_ms",
         "tasks_created",
         "tasks_done",
-        "tasks_unfinished"
+        "tasks_unfinished",
+        "idle_people_ms",
+        "idle_vehicles_ms",
+        "orders_due",
+        "orders_on_time",
+        "orders_late"
       ],
       "title": "RunSummary",
+      "type": "object"
+    },
+    "SafetyCheckEvent": {
+      "additionalProperties": false,
+      "description": "Added in 1.3.0: the driver's look down the aisle found pickers the data missed.",
+      "properties": {
+        "aisle": {
+          "type": "string"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "truck": {
+          "type": "string"
+        },
+        "type": {
+          "const": "safety_check",
+          "default": "safety_check",
+          "type": "string"
+        },
+        "unseen": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "aisle",
+        "truck",
+        "unseen"
+      ],
+      "title": "SafetyCheckEvent",
+      "type": "object"
+    },
+    "TaskCancelledEvent": {
+      "additionalProperties": false,
+      "description": "Added in 1.3.0: a task that can no longer be done, and why.",
+      "properties": {
+        "reason": {
+          "type": "string"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "task": {
+          "type": "string"
+        },
+        "type": {
+          "const": "task_cancelled",
+          "default": "task_cancelled",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "task",
+        "reason"
+      ],
+      "title": "TaskCancelledEvent",
       "type": "object"
     },
     "TaskCreatedEvent": {
       "additionalProperties": false,
       "properties": {
         "cls": {
-          "const": "pick",
+          "enum": [
+            "pick",
+            "replenish",
+            "putaway",
+            "unload",
+            "load",
+            "count"
+          ],
           "type": "string"
+        },
+        "dock": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "due": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "lines": {
           "type": "integer"
+        },
+        "node": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sku": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "t": {
           "type": "integer"
@@ -472,7 +766,11 @@
         "t",
         "task",
         "cls",
-        "lines"
+        "lines",
+        "node",
+        "sku",
+        "due",
+        "dock"
       ],
       "title": "TaskCreatedEvent",
       "type": "object"
@@ -554,6 +852,113 @@
       "title": "TaskVisibleEvent",
       "type": "object"
     },
+    "TruckArriveEvent": {
+      "additionalProperties": false,
+      "description": "Added in 1.3.0: an inbound truck at a dock.",
+      "properties": {
+        "dock": {
+          "type": "string"
+        },
+        "pallets": {
+          "type": "integer"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "type": {
+          "const": "truck_arrive",
+          "default": "truck_arrive",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "dock",
+        "pallets"
+      ],
+      "title": "TruckArriveEvent",
+      "type": "object"
+    },
+    "TruckDepartEvent": {
+      "additionalProperties": false,
+      "description": "Added in 1.3.0: an outbound truck leaves; its orders are on time or late.",
+      "properties": {
+        "dock": {
+          "type": "string"
+        },
+        "orders_late": {
+          "type": "integer"
+        },
+        "orders_on_time": {
+          "type": "integer"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "type": {
+          "const": "truck_depart",
+          "default": "truck_depart",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "dock",
+        "orders_on_time",
+        "orders_late"
+      ],
+      "title": "TruckDepartEvent",
+      "type": "object"
+    },
+    "VehicleEvent": {
+      "additionalProperties": false,
+      "description": "Added in 1.3.0. A driver rides the vehicle between `taken` and `parked`.",
+      "properties": {
+        "driver": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "state": {
+          "enum": [
+            "taken",
+            "parked",
+            "up",
+            "down",
+            "reported_down"
+          ],
+          "type": "string"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "type": {
+          "const": "vehicle",
+          "default": "vehicle",
+          "type": "string"
+        },
+        "vehicle": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "vehicle",
+        "state",
+        "driver"
+      ],
+      "title": "VehicleEvent",
+      "type": "object"
+    },
     "WaitEvent": {
       "additionalProperties": false,
       "properties": {
@@ -569,7 +974,8 @@
             "entry",
             "truck",
             "gate",
-            "assignment"
+            "assignment",
+            "vehicle"
           ],
           "type": "string"
         },
@@ -605,13 +1011,19 @@
           "mapping": {
             "assign": "#/$defs/AssignEvent",
             "gate": "#/$defs/GateEvent",
+            "handle": "#/$defs/HandleEvent",
             "kpi": "#/$defs/KpiEvent",
             "move": "#/$defs/MoveEvent",
             "pick": "#/$defs/PickEvent",
+            "safety_check": "#/$defs/SafetyCheckEvent",
+            "task_cancelled": "#/$defs/TaskCancelledEvent",
             "task_created": "#/$defs/TaskCreatedEvent",
             "task_done": "#/$defs/TaskDoneEvent",
             "task_start": "#/$defs/TaskStartEvent",
             "task_visible": "#/$defs/TaskVisibleEvent",
+            "truck_arrive": "#/$defs/TruckArriveEvent",
+            "truck_depart": "#/$defs/TruckDepartEvent",
+            "vehicle": "#/$defs/VehicleEvent",
             "wait": "#/$defs/WaitEvent"
           },
           "propertyName": "type"
@@ -643,6 +1055,24 @@
           },
           {
             "$ref": "#/$defs/GateEvent"
+          },
+          {
+            "$ref": "#/$defs/HandleEvent"
+          },
+          {
+            "$ref": "#/$defs/VehicleEvent"
+          },
+          {
+            "$ref": "#/$defs/SafetyCheckEvent"
+          },
+          {
+            "$ref": "#/$defs/TruckArriveEvent"
+          },
+          {
+            "$ref": "#/$defs/TruckDepartEvent"
+          },
+          {
+            "$ref": "#/$defs/TaskCancelledEvent"
           },
           {
             "$ref": "#/$defs/KpiEvent"

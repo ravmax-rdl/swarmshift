@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
@@ -163,4 +165,46 @@ def test_a_1_1_header_without_policy_params_still_loads():
 def test_schema_version():
     from swarmshift.log.models import SCHEMA_VERSION
 
-    assert SCHEMA_VERSION == "1.2.0"
+    assert SCHEMA_VERSION == "1.3.0"
+
+
+NEW_EVENTS = [
+    {
+        "type": "handle",
+        "t": 1_000,
+        "t1": 41_000,
+        "agent": "RT1",
+        "task": "RP0001",
+        "node": "RS01",
+        "action": "lift",
+    },
+    {"type": "vehicle", "t": 1_000, "vehicle": "RT1", "state": "taken", "driver": "W25"},
+    {"type": "vehicle", "t": 2_000, "vehicle": "FL2", "state": "down"},
+    {"type": "safety_check", "t": 1_000, "aisle": "A03", "truck": "RT2", "unseen": ["W14"]},
+    {"type": "truck_arrive", "t": 1_800_000, "dock": "D4", "pallets": 18},
+    {"type": "truck_depart", "t": 14_400_000, "dock": "D1", "orders_on_time": 40, "orders_late": 3},
+    {"type": "task_cancelled", "t": 14_400_000, "task": "LD0007", "reason": "truck departed"},
+]
+
+
+@pytest.mark.parametrize("raw", NEW_EVENTS, ids=lambda r: f"{r['type']}")
+def test_new_events_parse_from_the_union(raw):
+    from pydantic import TypeAdapter
+
+    from swarmshift.log.models import Event
+
+    event = TypeAdapter(Event).validate_python(raw)
+    assert event.model_dump(exclude_none=True) == raw
+
+
+def test_task_created_takes_every_class_and_its_place():
+    e = TaskCreatedEvent(
+        t=0, task="RP0001", cls="replenish", lines=0, node="RS01", sku="S0001", due=None
+    )
+    assert (e.cls, e.node, e.sku, e.due, e.dock) == ("replenish", "RS01", "S0001", None, None)
+
+
+def test_a_1_2_log_still_loads():
+    log = read_log(Path("tests/fixtures/log-1.2.0.json.gz"))
+    assert log.header.schema_version == "1.2.0"
+    assert log.summary.idle_people_ms is None and log.summary.orders_due is None
