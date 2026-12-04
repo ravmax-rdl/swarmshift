@@ -34,7 +34,14 @@ from swarmshift.log.track import Track
 from swarmshift.log.writer import LogWriter
 from swarmshift.policies.base import PolicyContext, get_policy, policy_params
 from swarmshift.policies.estimate import Estimator
-from swarmshift.sim.flows import arrivals, departures, exports, inbound, kpi_ticks
+from swarmshift.sim.flows import (
+    arrivals,
+    breakdowns,
+    departures,
+    exports,
+    inbound,
+    kpi_ticks,
+)
 from swarmshift.sim.motion import Mover
 from swarmshift.sim.outbound import Outbound
 from swarmshift.sim.people import worker
@@ -121,7 +128,14 @@ def _vehicle_pool(world: World, fleet: list[tuple[str, str]]) -> VehiclePool:
     def changed(vid: str, free: bool) -> None:
         world.kpi.set_vehicle_free(world.env.now, vid, free)
 
-    return VehiclePool(world.env, world.writer, vehicles, layout.parking, on_change=changed)
+    return VehiclePool(
+        world.env,
+        world.writer,
+        vehicles,
+        layout.parking,
+        on_change=changed,
+        report_s=a.breakdown_report_s,
+    )
 
 
 def run(spec: RunSpec) -> RunResult:
@@ -205,6 +219,8 @@ def run(spec: RunSpec) -> RunResult:
     env.process(arrivals(world, tasks))
     if scenario.inbound is not None:
         env.process(inbound(world, scenario))
+    if scenario.breakdowns:
+        env.process(breakdowns(world, scenario))
     if scenario.counts is not None and scenario.counts.sweep:
         world.sweep = sweep_lists(layout, assumptions.count_list_locations)
         for _ in range(assumptions.count_sweep_window):

@@ -26,6 +26,9 @@ def worker(world: World, person: PersonSpec, foot: Mover) -> SimGen:
     riding: Vehicle | None = None
     just_freed = True
     while True:
+        if riding is not None and riding.failing:  # broken down: park it, report it
+            yield from park(world, foot, riding)
+            riding = None
         node = riding.mover.node if riding else foot.node
         view = PersonView(
             id=person.id,
@@ -108,6 +111,9 @@ def collect(
     pool = world.pool
     assert pool is not None
     yield from foot.walk_open(pool.parking)
+    if reserved is not None and not reserved.up:  # it broke down while they walked over
+        pool.release(reserved)
+        reserved = pool.reserve(kind)
     while reserved is None:
         foot.start_wait("vehicle")
         yield pool.freed()
