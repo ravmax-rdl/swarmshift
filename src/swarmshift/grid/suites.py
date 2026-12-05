@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from pathlib import Path
 
 from swarmshift.sim.rng import MAX_SEED, MIN_SEED
 
@@ -57,6 +58,7 @@ SUITES = {
     ),
 }
 TEST_SEEDS = range(10)
+DEFAULT_SCENARIOS = Path("data/scenarios")
 
 
 def suite_runs(
@@ -101,6 +103,22 @@ def parse_seeds(text: str) -> list[int]:
     if not seeds or seeds[0] < MIN_SEED or seeds[-1] > MAX_SEED:
         raise ValueError(f"seeds must be between {MIN_SEED} and {MAX_SEED}, got {text}")
     return seeds
+
+
+def grid_command(
+    suite: str,
+    seeds: list[int],
+    scenarios: Iterable[str] | None,
+    policies: Iterable[str] | None,
+    scenarios_dir: Path,
+) -> str:
+    """The `swarmshift grid` command that makes these runs."""
+    command = f"swarmshift grid --suite {suite} --seeds {format_seeds(seeds)}"
+    command += "".join(f" --scenario {n}" for n in scenarios or ())
+    command += "".join(f" --policy {n}" for n in policies or ())
+    if Path(scenarios_dir) != DEFAULT_SCENARIOS:
+        command += f" --scenarios {scenarios_dir}"
+    return command
 
 
 def format_seeds(seeds: list[int]) -> str:

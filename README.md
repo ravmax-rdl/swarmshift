@@ -106,7 +106,7 @@ uv sync
 uv run swarmshift demo
 ```
 
-`demo` simulates one hour on a 2-aisle test floor with three FIFO pickers if `runs/` is empty. It then serves the replay viewer at http://127.0.0.1:8000 and opens it. A later release will ship the viewer already built, so reviewers won't need bun. Without the viewer, `demo` serves the API only and says so.
+If `runs/` is empty, `demo` first runs the peak day and the 20%-missing-scans day under all four policies at seed 0 (8 runs, about 15 s on 4 cores), with their `summary.json`. It then serves the replay viewer at http://127.0.0.1:8000 and opens it. A later release will ship the viewer already built, so reviewers won't need bun. Without the viewer, `demo` serves the API only and says so.
 
 **Run your own scenario.** Under the replay, a form runs a new shift: choose a scenario, policy, seed and order volume (50–200% of the scenario's, so "30% more orders" is 130). The server simulates it, usually in a few seconds, and the viewer opens the new run. The hosted link has the same form.
 

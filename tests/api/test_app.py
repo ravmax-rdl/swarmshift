@@ -1,3 +1,4 @@
+import json
 import shutil
 from pathlib import Path
 
@@ -69,7 +70,18 @@ def test_cors_allows_configured_origin(runs):
 
 def test_demo_runs_are_created_only_when_missing(tmp_path):
     runs = tmp_path / "runs"
-    made = ensure_demo_runs(runs)
-    assert [p.name for p in made] == ["tiny-fifo-0.json.gz"]
+    made = ensure_demo_runs(runs, scenarios=("tiny",), workers=2)
+    names = [f"tiny-{p}-0.json.gz" for p in ("fifo", "greedy", "hungarian", "swarmshift")]
+    assert [p.name for p in made] == names
+    summary = json.loads((runs / "summary.json").read_text())
+    assert summary["command"] == "swarmshift grid --suite main --seeds 0 --scenario tiny"
+    assert len(summary["runs"]) == 4
     before = made[0].stat().st_mtime_ns
     assert ensure_demo_runs(runs) == made and made[0].stat().st_mtime_ns == before
+
+
+@pytest.mark.slow
+def test_demo_runs_peak_and_scans20_under_every_policy(tmp_path):
+    made = ensure_demo_runs(tmp_path)
+    assert len(made) == 8 and made[0].name == "peak-fifo-0.json.gz"
+    assert {p.name.split("-")[0] for p in made} == {"peak", "scans20"}

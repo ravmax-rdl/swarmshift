@@ -7,6 +7,7 @@ scenario name, never by path, and every parameter is bounded (spec §5.9).
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -30,8 +31,7 @@ from swarmshift.sim.scenario import MAX_OVERRIDES, Override, load_scenario
 RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,100}$")
 SCENARIO_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
 SCENARIOS_DIR = Path("data/scenarios")
-DEMO_SCENARIO = SCENARIOS_DIR / "tiny.yaml"
-DEMO_RUN = "tiny-fifo-0"
+DEMO_SCENARIOS = ("peak", "scans20")  # the reviewer path's subset (spec §5.9), at seed 0
 MAX_PENDING = 8  # queued or running jobs; more answer 429 so a busy Space stays responsive
 
 
@@ -144,14 +144,26 @@ def create_app(
     return app
 
 
-def ensure_demo_runs(runs_dir: Path) -> list[Path]:
-    """Make sure there is something to replay: run the tiny scenario if the folder is empty."""
-    from swarmshift.log.writer import write_log
+def ensure_demo_runs(
+    runs_dir: Path,
+    scenarios: tuple[str, ...] = DEMO_SCENARIOS,
+    scenarios_dir: Path = SCENARIOS_DIR,
+    workers: int | None = None,
+) -> list[Path]:
+    """The logs to replay, sorted. With none in the folder, run the demo's subset first:
+    each scenario under every policy at seed 0, as `swarmshift grid` would, with its
+    summary.json."""
+    from swarmshift.grid.runner import run_grid, write_summary
+    from swarmshift.grid.suites import SUITES, grid_command, suite_runs
+    from swarmshift.grid.summary import summarize
 
     runs_dir = Path(runs_dir)
     existing = sorted(runs_dir.glob(f"*{LOG_SUFFIX}"))
     if existing:
         return existing
-    out = runs_dir / f"{DEMO_RUN}{LOG_SUFFIX}"
-    write_log(run(RunSpec(scenario=DEMO_SCENARIO, seed=0)).log, out)
-    return [out]
+    print(f"no runs in {runs_dir}: running {', '.join(scenarios)} under every policy, seed 0")
+    runs = suite_runs("main", [0], scenarios)
+    rows = run_grid(runs, runs_dir, workers or os.cpu_count() or 1, scenarios_dir)
+    command = grid_command("main", [0], scenarios, None, scenarios_dir)
+    write_summary(summarize("main", command, rows), runs_dir / SUITES["main"].summary_file)
+    return sorted(runs_dir.glob(f"*{LOG_SUFFIX}"))

@@ -101,9 +101,9 @@ jobs:
         env:
           VITE_API_BASE: ${{ vars.API_BASE }}
       - name: Add precomputed runs
-        run: |
-          uv run swarmshift run --scenario data/scenarios/tiny.yaml --seed 0 -o web/dist/runs/tiny-fifo-0.json.gz
-          uv run swarmshift index --runs web/dist/runs
+        # The 240-run grid: summary.json, the 24 seed-0 logs and index.json, made by the
+        # code this deploy ships.
+        run: uv run swarmshift grid --runs web/dist/runs
       - uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}

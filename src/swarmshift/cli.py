@@ -101,7 +101,7 @@ def _cmd_grid(args: argparse.Namespace) -> int:
     from concurrent.futures.process import BrokenProcessPool
 
     from swarmshift.grid.runner import GridError, run_grid, write_summary
-    from swarmshift.grid.suites import SUITES, format_seeds, parse_seeds, suite_runs
+    from swarmshift.grid.suites import SUITES, grid_command, parse_seeds, suite_runs
     from swarmshift.grid.summary import summarize
     from swarmshift.policies.base import policy_names
     from swarmshift.sim.scenario import load_scenario
@@ -131,11 +131,7 @@ def _cmd_grid(args: argparse.Namespace) -> int:
         except Exception as exc:
             return refuse(f"scenario '{name}': {exc}")
 
-    command = f"swarmshift grid --suite {args.suite} --seeds {format_seeds(seeds)}"
-    command += "".join(f" --scenario {n}" for n in args.scenario or ())
-    command += "".join(f" --policy {n}" for n in args.policy or ())
-    if args.scenarios != Path("data/scenarios"):
-        command += f" --scenarios {args.scenarios}"
+    command = grid_command(args.suite, seeds, args.scenario, args.policy, args.scenarios)
     runs = suite_runs(args.suite, seeds, args.scenario, args.policy)
 
     def progress(row, k: int, n: int) -> None:
@@ -306,7 +302,7 @@ def _serve(args: argparse.Namespace, open_path: str | None = None) -> int:
 def _cmd_demo(args: argparse.Namespace) -> int:
     from swarmshift.api.app import ensure_demo_runs
 
-    runs = ensure_demo_runs(args.runs)
+    runs = ensure_demo_runs(args.runs, scenarios_dir=args.scenarios)
     first = runs[0].name.removesuffix(".json.gz")
     return _serve(args, open_path=None if args.no_browser else f"/?run={first}")
 
