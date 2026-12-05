@@ -13,7 +13,7 @@ function Swatch({ color, label, shape = "dot" }: { color: number; label: string;
 }
 
 // What the floor's colours mean. Text stays grey; the swatch beside it carries the colour.
-export function Legend({ kStar }: { kStar: number }) {
+export function Legend({ kStar }: { kStar: string }) {
   return (
     <div className="mt-2 flex flex-col gap-1 text-[11px]" data-testid="legend">
       <div className="flex flex-wrap gap-x-4 gap-y-1">

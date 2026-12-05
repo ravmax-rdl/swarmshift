@@ -28,3 +28,9 @@ export class PlaybackClock {
     this.tMs = Math.min(this.durationMs, Math.max(0, tMs));
   }
 }
+
+// One clock for runs played side by side: it runs to the longest shift, and a shorter run
+// holds its last frame.
+export function sharedClock(durationsMs: number[]): PlaybackClock {
+  return new PlaybackClock(Math.max(0, ...durationsMs));
+}

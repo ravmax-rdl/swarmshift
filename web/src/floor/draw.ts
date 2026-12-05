@@ -304,6 +304,13 @@ export class TruckLayer {
 
   update(trucks: Truck[]): void {
     const nodes = new Map(this.layout.nodes.map((n) => [n.id, n]));
+    // Alternate docks' labels sit a row lower, so neighbours' labels don't run together.
+    const row = new Map(
+      this.layout.nodes
+        .filter((n) => n.kind === "dock")
+        .sort((a, b) => a.x - b.x)
+        .map((n, i) => [n.id, i % 2]),
+    );
     const unit = Math.max(3, this.fit.scale);
     this.g.clear();
     for (const label of this.labels.values()) label.visible = false;
@@ -323,7 +330,7 @@ export class TruckLayer {
       label.text =
         truck.kind === "inbound" ? `in ${truck.pallets ?? "?"}` : `out ${truck.departs !== null ? this.clockText(truck.departs).slice(0, 5) : "?"}`;
       label.anchor.set(0.5, 0);
-      label.position.set(p.x, p.y + unit * 1.45);
+      label.position.set(p.x, p.y + unit * 1.45 + (row.get(truck.dock) ?? 0) * 10);
       label.visible = true;
     }
   }

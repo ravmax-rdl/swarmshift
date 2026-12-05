@@ -1,21 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BoardView } from "./board/BoardView";
-import { FloorView } from "./floor/FloorView";
-import { Legend } from "./floor/Legend";
-import { KpiStrip } from "./panels/KpiStrip";
-import { OverrideCards } from "./panels/OverrideCards";
-import { ReasonCard } from "./panels/ReasonCard";
-import { Playback } from "./controls/Playback";
 import { RunForm } from "./controls/RunForm";
 import { loadLogFromBytes, loadLogFromUrl } from "./log/load";
 import type { RunLog } from "./log/types";
-import { formatClock, PlaybackClock } from "./replay/clock";
-import { agentCount, runNotes } from "./replay/label";
-import { buildFloorState } from "./replay/floorstate";
-import { buildTimeline } from "./replay/timeline";
+import { ReplayView } from "./ReplayView";
 import { currentRun, waitForApi } from "./runs";
 import { cn } from "@/lib/utils";
-import { loadSummary, type RunInfo, resolveSource, type SourceKind } from "./source";
+import { loadSummary, type RunInfo, resolveSource, type Source, type SourceKind } from "./source";
 import "./app.css";
 
 export const API_BASE: string = import.meta.env.VITE_API_BASE ?? "";
@@ -25,69 +16,12 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 // asleep; saved runs play while the viewer keeps asking. down: it never answered.
 type ApiState = "none" | "up" | "waking" | "down";
 
-function Replay({ log, startMs }: { log: RunLog; startMs: number }) {
-  const timeline = useMemo(() => buildTimeline(log), [log]);
-  const floor = useMemo(() => buildFloorState(log, timeline), [log, timeline]);
-  const [selected, setSelected] = useState<string | null>(null);
-  const clock = useMemo(() => {
-    const c = new PlaybackClock(timeline.durationMs);
-    c.seek(startMs); // starts paused
-    return c;
-  }, [timeline, startMs]);
-  const [view, setView] = useState({ tMs: clock.tMs, playing: clock.playing });
-  const sync = () => setView({ tMs: clock.tMs, playing: clock.playing });
-  useEffect(() => {
-    const id = setInterval(() => setView({ tMs: clock.tMs, playing: clock.playing }), 100);
-    return () => clearInterval(id);
-  }, [clock]);
-  const { run, params } = log.header;
-  return (
-    <section>
-      <header className="mb-2 flex justify-between gap-6 text-foreground">
-        <span data-testid="run-label">
-          {run.scenario} · {run.policy} · seed {run.seed}
-          {runNotes(params)}
-        </span>
-        <span data-testid="agent-count">{agentCount(timeline)}</span>
-        <span data-testid="clock">{formatClock(log.header.shift_start, view.tMs)}</span>
-      </header>
-      <KpiStrip series={floor.kpiSeries} durationMs={timeline.durationMs} tMs={view.tMs} />
-      <div className="mt-3 grid gap-3 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <div>
-          <FloorView
-            layout={log.header.layout}
-            shiftStart={log.header.shift_start}
-            timeline={timeline}
-            floor={floor}
-            clock={clock}
-            selected={selected}
-            onSelect={setSelected}
-          />
-          <Playback clock={clock} playing={view.playing} tMs={view.tMs} onChange={sync} />
-          <Legend kStar={floor.kStar} />
-        </div>
-        <aside className="flex flex-col gap-3">
-          <ReasonCard
-            agents={log.header.agents}
-            shiftStart={log.header.shift_start}
-            floor={floor}
-            timeline={timeline}
-            agent={selected}
-            tMs={view.tMs}
-            onPick={setSelected}
-          />
-          <OverrideCards overrides={floor.overrides} tMs={view.tMs} />
-        </aside>
-      </div>
-    </section>
-  );
-}
-
 export function App() {
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
   const view = params.get("view") === "board" ? "board" : "replay";
   const [kind, setKind] = useState<SourceKind | null>(null);
-  const [log, setLog] = useState<RunLog | null>(null);
+  const [logs, setLogs] = useState<RunLog[] | null>(null);
+  const [source, setSource] = useState<Source | null>(null);
   const [runs, setRuns] = useState<RunInfo[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
@@ -98,12 +32,17 @@ export function App() {
       .then(async (source) => {
         setRuns(source.runs);
         setKind(source.kind);
+        setSource(source);
+        if (source.missing.length) setError(`Not among these runs: ${source.missing.join(", ")}`);
         if (source.kind === "api") setApi("up");
         else if (API_BASE) {
           setApi("waking");
           void waitForApi(API_BASE).then((up) => setApi(up ? "up" : "down"));
         }
-        if (view === "replay" && source.logUrl) setLog(await loadLogFromUrl(source.logUrl));
+        if (view === "replay" && source.logUrl) {
+          const urls = [source.logUrl, ...(source.vsUrl ? [source.vsUrl] : [])];
+          setLogs(await Promise.all(urls.map(loadLogFromUrl)));
+        }
       })
       .catch((e) => setError(message(e)))
       .finally(() => setReady(true));
@@ -114,7 +53,8 @@ export function App() {
     if (!file) return;
     try {
       setError(null);
-      setLog(await loadLogFromBytes(new Uint8Array(await file.arrayBuffer())));
+      setSource(null);
+      setLogs([await loadLogFromBytes(new Uint8Array(await file.arrayBuffer()))]);
     } catch (e) {
       setError(message(e));
     }
@@ -156,8 +96,8 @@ export function App() {
       )}
       {view === "board" ? (
         ready && <BoardView load={loadBoard} />
-      ) : log ? (
-        <Replay log={log} startMs={Number(params.get("t") ?? 0) || 0} />
+      ) : logs ? (
+        <ReplayView logs={logs} startMs={Number(params.get("t") ?? 0) || 0} runs={runs} runId={source?.runId} />
       ) : (
         ready && (
           <label className="block rounded-2xl border border-dashed border-input p-12 text-center">
@@ -168,9 +108,9 @@ export function App() {
       )}
       {view === "replay" && api === "up" && (
         <RunForm
-          key={log?.header.params_hash ?? "none"}
+          key={logs?.[0]?.header.params_hash ?? "none"}
           apiBase={API_BASE}
-          current={log ? currentRun(log.header) : undefined}
+          current={logs?.[0] ? currentRun(logs[0].header) : undefined}
         />
       )}
       {view === "replay" && api === "waking" && (

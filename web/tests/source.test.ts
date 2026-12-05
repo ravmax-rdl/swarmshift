@@ -39,3 +39,30 @@ test("source survives a fetch that throws and ends at none", async () => {
   const s = await resolveSource(new URLSearchParams(""), "", fetchFn);
   expect([s.kind, s.runs]).toEqual(["none", []]);
 });
+
+const run = (id: string) => ({ ...RUN, id });
+
+test("without ?run the viewer opens peak-fifo-0 when it is there, else the first run", async () => {
+  const withPeak = fakeFetch({ "/api/health": 503, "runs/index.json": [run("absent15-fifo-0"), run("peak-fifo-0")] });
+  expect((await resolveSource(new URLSearchParams(""), "", withPeak)).logUrl).toBe("runs/peak-fifo-0.json.gz");
+  const without = fakeFetch({ "/api/health": 503, "runs/index.json": [run("absent15-fifo-0")] });
+  expect((await resolveSource(new URLSearchParams(""), "", without)).logUrl).toBe("runs/absent15-fifo-0.json.gz");
+});
+
+test("?vs names a second run to play beside the first, from the API or the static index", async () => {
+  const api = fakeFetch({
+    "https://api.test/api/health": { status: "ok" },
+    "https://api.test/api/runs": [run("a"), run("b")],
+  });
+  const s = await resolveSource(new URLSearchParams("run=a&vs=b"), "https://api.test", api);
+  expect([s.logUrl, s.vsUrl]).toEqual(["https://api.test/api/runs/a", "https://api.test/api/runs/b"]);
+  const files = fakeFetch({ "/api/health": 503, "runs/index.json": [run("a"), run("b")] });
+  const t = await resolveSource(new URLSearchParams("run=a&vs=b"), "", files);
+  expect([t.logUrl, t.vsUrl, t.missing]).toEqual(["runs/a.json.gz", "runs/b.json.gz", []]);
+});
+
+test("runs asked for but not there are named, so the viewer can say so", async () => {
+  const files = fakeFetch({ "/api/health": 503, "runs/index.json": [run("a")] });
+  const s = await resolveSource(new URLSearchParams("run=nope&vs=gone"), "", files);
+  expect([s.logUrl, s.vsUrl, s.missing]).toEqual(["runs/a.json.gz", undefined, ["nope", "gone"]]);
+});
