@@ -116,6 +116,9 @@ def _cmd_grid(args: argparse.Namespace) -> int:
         return refuse(str(exc))
     if args.workers < 1:
         return refuse("--workers must be at least 1")
+    # A name given twice runs once.
+    args.scenario = list(dict.fromkeys(args.scenario)) if args.scenario else None
+    args.policy = list(dict.fromkeys(args.policy)) if args.policy else None
     suite = SUITES[args.suite]
     for policy in args.policy or ():
         if policy not in policy_names():

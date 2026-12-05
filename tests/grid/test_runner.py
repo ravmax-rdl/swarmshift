@@ -172,3 +172,12 @@ def test_the_grid_refuses_what_it_cannot_run(tmp_path, capsys, args, message):
     assert main(["grid", "--runs", str(tmp_path / "runs"), *args]) == 2
     assert message in capsys.readouterr().err
     assert not (tmp_path / "runs").exists()
+
+
+def test_a_scenario_or_policy_named_twice_runs_once(tmp_path):
+    args = ["grid", "--runs", str(tmp_path), "--workers", "1", "--seeds", "0"]
+    args += ["--scenario", "tiny", "--scenario", "tiny", "--policy", "fifo", "--policy", "fifo"]
+    assert main(args) == 0
+    summary = json.loads((tmp_path / "summary.json").read_text())
+    assert [r["id"] for r in summary["runs"]] == ["tiny-fifo-0"]
+    assert summary["command"].endswith("--seeds 0 --scenario tiny --policy fifo")

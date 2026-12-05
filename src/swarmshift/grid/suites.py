@@ -68,6 +68,8 @@ def suite_runs(
     policies: Iterable[str] | None = None,
 ) -> list[GridRun]:
     spec = SUITES[suite]
+    scenarios = dict.fromkeys(spec.scenarios if scenarios is None else scenarios)
+    policies = dict.fromkeys(spec.policies if policies is None else policies)
     return [
         GridRun(
             suite=suite,
@@ -79,10 +81,10 @@ def suite_runs(
             staff_pct=staff_pct,
             keep_log=seed == spec.log_seed,
         )
-        for scenario in (spec.scenarios if scenarios is None else scenarios)
+        for scenario in scenarios
         for variant, (task_time_pct, staff_pct) in spec.variants.items()
-        for policy in (spec.policies if policies is None else policies)
-        for seed in seeds
+        for policy in policies
+        for seed in dict.fromkeys(seeds)
     ]
 
 
