@@ -108,4 +108,5 @@ def test_driver_checks_count_as_unseen_picker_catches(tmp_path):
 
     log = full_log(tmp_path, "swarmshift", scans_missing=0.5, people=EVERYONE)
     checks = of(log, "safety_check")
-    assert checks and log.summary.unseen_picker_catches == len(checks)
+    caught = [c for c in checks if c.unseen]
+    assert caught and log.summary.unseen_picker_catches == len(caught)

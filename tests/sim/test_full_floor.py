@@ -136,3 +136,21 @@ def test_large_runs_an_hour(tmp_path):
     assert len(log.header.layout.aisles) == 40
     assert sum(1 for e in log.events if e.type == "task_done") > 50
     assert all(e.path[-1] in nodes for e in log.events if e.type == "move")
+
+
+def test_lost_check_outs_never_stall_the_floor(tmp_path):
+    """scans20 under Swarmshift: a lost check-out left a picker seen in A01, a truck waited
+    at A01 for the record to clear, and every picker queued behind the truck for the rest
+    of the shift. The driver now reports the aisle empty and the truck goes in."""
+    raw = {"name": "scans20-4h", "extends": str(Path("data/scenarios/scans20.yaml").resolve())}
+    raw["shift"] = {"start": "06:00", "length_s": 4 * 3600}
+    raw["inbound"] = {"last": "09:30"}
+    raw["outbound"] = {"departures": [{"depart": "09:45", "orders_until": "08:30"}]}
+    raw["breaks"] = {"starts": ["08:15", "08:45", "09:15"], "length_min": 30}
+    path = tmp_path / "scans20-4h.yaml"
+    path.write_text(yaml.safe_dump(raw))
+    log = run(RunSpec(scenario=path, policy="swarmshift")).log
+    holds = [e.t1 - e.t for e in log.events if e.type == "wait" and e.reason == "gate"]
+    assert max(holds) < 15 * 60_000
+    stale = [e for e in log.events if e.type == "safety_check" and e.stale]
+    assert stale and all(not e.unseen for e in stale)

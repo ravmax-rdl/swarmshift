@@ -72,7 +72,7 @@ def test_baselines_do_share_aisles(tmp_path):
 
 def test_driver_check_catches_an_unseen_picker(tmp_path):
     log = full_log(tmp_path, "swarmshift", scans_missing=0.5)
-    checks = of(log, "safety_check")
+    checks = [c for c in of(log, "safety_check") if not c.stale]
     assert checks and all(c.unseen and c.truck[:2] in ("RT", "FL") for c in checks)
     assert all(u.startswith("W") for c in checks for u in c.unseen)
     assert overlaps(log) == []  # the driver waited each time
@@ -103,3 +103,27 @@ def test_back_out_moves_owed_lines_to_the_end(tmp_path):
     assert again  # an aisle left part-done came back after the others
     assert all(r[-1] in r[:-1] for r in again)
     assert revisits(full_log(tmp_path, "fifo", LONG_ORDERS))[1] == []  # no back-out, no revisit
+
+
+def test_a_driver_who_finds_the_aisle_empty_clears_a_stale_record():
+    """A lost check-out leaves W01 seen in A01 after they left. The driver looks, sees no one,
+    and reports it, so the truck goes in instead of waiting on the record for ever."""
+    from support import bare_world
+
+    from swarmshift.log.track import Track
+    from swarmshift.sim.jobs import truck_admitted
+    from swarmshift.sim.motion import Mover
+
+    w = bare_world(policy="swarmshift")
+    w._place("W01", "check_in", "A01")  # the check-in arrived; the check-out never did
+    assert w.occupancy["A01"] == 1 and not w.inside["A01"]
+    truck = Mover(
+        w.env, w.layout, w.lanes, Track(w.writer, "RT1"), 2.0, "A01.f", kind="reach_truck"
+    )
+    entered = w.env.process(truck_admitted(w, truck, w.layout.aisle("A01")))
+    w.env.run(until=60)
+    assert entered.triggered
+    assert w.occupancy["A01"] == 0 and w.seen_at.get("W01") is None
+    [check] = [e for e in w.writer._events if e.type == "safety_check"]
+    assert (check.aisle, check.truck, check.unseen, check.stale) == ("A01", "RT1", [], ["W01"])
+    assert w.kpi.summary(60, 0, 0).unseen_picker_catches == 0

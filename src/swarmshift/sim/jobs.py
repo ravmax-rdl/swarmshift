@@ -112,12 +112,32 @@ def lane_stops(
 def truck_admitted(world: World, mover: Mover, aisle: Aisle) -> SimGen:
     """Hold a truck at an aisle's entry while the policy says so. A policy that keeps
     trucks and pickers apart has the driver look down the aisle first: anyone truly inside
-    (seen by the data or not) is reported, and the driver waits until the aisle is empty."""
+    (seen by the data or not) is reported, and the driver waits until the aisle is empty.
+    If the data places pickers inside but the driver sees no one, the driver reports the
+    aisle empty and the system drops those stale records, so a lost check-out can't hold
+    a truck, and the pickers queued behind it, for the rest of the shift."""
     env = world.env
     arrived_ms = world.now_ms()
     while hold_ms := world.policy.admit_truck(
         world.observed_state(), aisle.id, world.now_ms() - arrived_ms
     ):
+        if (
+            world.policy.separates_trucks
+            and world.seen[aisle.id]
+            and not world.inside[aisle.id]
+            and not world.backout[aisle.id]
+        ):
+            stale = world.report_empty(aisle.id)
+            world.writer.emit(
+                SafetyCheckEvent(
+                    t=world.now_ms(),
+                    aisle=aisle.id,
+                    truck=mover.track.agent,
+                    unseen=[],
+                    stale=stale,
+                )
+            )
+            continue
         mover.start_wait("gate")
         yield env.any_of([world.floor_changed(), env.timeout(hold_ms / 1000)])
     if world.policy.separates_trucks and world.inside[aisle.id]:

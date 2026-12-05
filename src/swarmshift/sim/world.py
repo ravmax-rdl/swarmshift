@@ -430,6 +430,15 @@ class World:
             changed.append(now)
         return changed
 
+    def report_empty(self, aisle_id: str) -> list[str]:
+        """A driver looked down an aisle the data says is occupied and saw no one there. The
+        system takes those people out of it, as their lost check-outs would have."""
+        stale = sorted(self.seen[aisle_id])
+        for who in stale:
+            self._place(who, "check_out", None)
+        self.refresh_gate(aisle_id)
+        return stale
+
     def truck_at(self, aisle_id: str, delta: int) -> None:
         """A truck arrives at an aisle's entry (+1), or leaves the aisle (-1)."""
         self.trucks[aisle_id] += delta

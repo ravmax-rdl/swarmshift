@@ -886,10 +886,24 @@
     },
     "SafetyCheckEvent": {
       "additionalProperties": false,
-      "description": "Added in 1.3.0: the driver's look down the aisle found pickers the data missed.",
+      "description": "Added in 1.3.0: the driver's look down the aisle found pickers the data missed. Since\n1.5.0 it can also find the aisle empty while the data still places pickers in it (a lost\ncheck-out): those are `stale`, and the system takes them out of the aisle.",
       "properties": {
         "aisle": {
           "type": "string"
+        },
+        "stale": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "t": {
           "type": "integer"
@@ -914,7 +928,8 @@
         "t",
         "aisle",
         "truck",
-        "unseen"
+        "unseen",
+        "stale"
       ],
       "title": "SafetyCheckEvent",
       "type": "object"

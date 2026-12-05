@@ -248,13 +248,16 @@ class VehicleEvent(_Model):
 
 
 class SafetyCheckEvent(_Model):
-    """Added in 1.3.0: the driver's look down the aisle found pickers the data missed."""
+    """Added in 1.3.0: the driver's look down the aisle found pickers the data missed. Since
+    1.5.0 it can also find the aisle empty while the data still places pickers in it (a lost
+    check-out): those are `stale`, and the system takes them out of the aisle."""
 
     type: Literal["safety_check"] = "safety_check"
     t: int
     aisle: str
     truck: str
     unseen: list[str]
+    stale: list[str] | None = None
 
 
 class TruckArriveEvent(_Model):
