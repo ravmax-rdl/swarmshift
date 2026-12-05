@@ -100,7 +100,7 @@ export function App() {
         ready &&
         source && <Director id={Number(scene)} source={source} apiBase={API_BASE} loadSummary={loadBoard} />
       ) : view === "board" ? (
-        ready && <BoardView load={loadBoard} />
+        ready && <BoardView load={loadBoard} hasRun={(id) => runs.some((r) => r.id === id)} />
       ) : logs ? (
         <ReplayView
           logs={logs}

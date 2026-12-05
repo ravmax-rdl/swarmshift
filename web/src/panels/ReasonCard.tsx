@@ -59,6 +59,7 @@ function personFor(agent: string, agents: AgentInfo[], timeline: Timeline, tMs: 
 export function ReasonCard({ agents, shiftStart, floor, timeline, agent, tMs, onPick }: Props) {
   const people = agents.filter((a) => a.kind === "picker" && a.absent !== true);
   const who = agent ? personFor(agent, agents, timeline, tMs) : null;
+  const parked = who !== null && agents.find((a) => a.id === who)?.kind !== "picker";
   const assign = who ? floor.assignAt(who, tMs) : null;
   const task = assign ? floor.tasks.get(assign.task) : undefined;
   const reason = assign ? reasonFor(assign, task?.cls ?? null) : null;
@@ -84,7 +85,8 @@ export function ReasonCard({ agents, shiftStart, floor, timeline, agent, tMs, on
       </CardHeader>
       <CardContent className="flex flex-col gap-2 text-xs">
         {!who && <p>Click a worker on the floor, or pick one, to see why they got their task.</p>}
-        {who && !assign && <p>{who} has had no task yet.</p>}
+        {parked && <p>Nobody is driving {who} now.</p>}
+        {who && !parked && !assign && <p>{who} has had no task yet.</p>}
         {assign && (
           <>
             <p className="text-foreground" data-testid="reason-task">

@@ -22,6 +22,7 @@ interface Props {
   load(suite: string): Promise<GridSummary | null>;
   scenario?: string; // the scenario shown first (peak if there is one)
   metric?: string; // the KPI plotted first
+  hasRun?(id: string): boolean; // whether a run's log is here to replay; all, if not given
 }
 
 const SUITES = [
@@ -73,7 +74,7 @@ function TargetsCard({ targets }: { targets: Target[] }) {
 
 // The KPI board: the grid's figures per scenario and policy, each against FIFO, from
 // summary.json. Every figure is from the simulation, and the board says so first.
-export function BoardView({ load, scenario = "peak", metric: firstMetric }: Props) {
+export function BoardView({ load, scenario = "peak", metric: firstMetric, hasRun = () => true }: Props) {
   const [suite, setSuite] = useState("main");
   const [summaries, setSummaries] = useState<Record<string, GridSummary | null | undefined>>({});
   const [view, setView] = useState<string | null>(null);
@@ -167,7 +168,7 @@ export function BoardView({ load, scenario = "peak", metric: firstMetric }: Prop
                 <TableRow key={row.policy} data-testid={`board-row-${row.policy}`}>
                   <TableCell className="whitespace-nowrap text-foreground">
                     <div>{row.policy}</div>
-                    {canReplay && (
+                    {canReplay && hasRun(`${current.scenario}-${row.policy}-0`) && (
                       <a
                         className="text-[11px] text-muted-foreground hover:text-foreground"
                         href={`?run=${encodeURIComponent(`${current.scenario}-${row.policy}-0`)}`}
