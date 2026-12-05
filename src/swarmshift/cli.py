@@ -218,6 +218,13 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="CSV",
         help="the export's location master: sku, aisle, bay, side, level (bays and levels from 1)",
     )
+    run.add_argument(
+        "--models",
+        default="kept",
+        metavar="NAMES",
+        help="trained models to use: kept (those `swarmshift keep` kept), none, or a comma "
+        "list of anomaly, forecaster, task_times and tuned",
+    )
     run.add_argument("-o", "--out", type=Path, required=True)
 
     log = commands.add_parser("log", help="event-log tools")
@@ -310,11 +317,21 @@ def _cmd_demo(args: argparse.Namespace) -> int:
     return _serve(args, open_path=None if args.no_browser else f"/?run={first}")
 
 
+def _models_arg(text: str) -> tuple[str, ...] | None:
+    """`kept` means the default (None); `none` means no models; else a comma list."""
+    if text == "kept":
+        return None
+    if text == "none":
+        return ()
+    return tuple(n.strip() for n in text.split(",") if n.strip())
+
+
 def _cmd_run(args: argparse.Namespace) -> int:
     from pydantic import ValidationError
 
     from swarmshift.demand.imports import CsvError
     from swarmshift.log.writer import write_log
+    from swarmshift.ml.store import ModelError, load_models
     from swarmshift.policies.base import policy_names, policy_params
     from swarmshift.sim.engine import RunSpec, run
     from swarmshift.sim.overrides import run_overrides
@@ -360,13 +377,14 @@ def _cmd_run(args: argparse.Namespace) -> int:
             overrides=scripted,
             orders_csv=args.orders,
             locations_csv=args.locations,
+            models=_models_arg(args.models),
         )
-        result = run(spec)
+        result = run(spec, models=load_models(spec.models, spec.policy))
     except ValidationError as exc:
         message = exc.errors()[0]["msg"].removeprefix("Value error, ")
         print(f"swarmshift run: {message}", file=sys.stderr)
         return 2
-    except CsvError as exc:
+    except (CsvError, ModelError) as exc:
         print(f"swarmshift run: {exc}", file=sys.stderr)
         return 2
     write_log(result.log, args.out)

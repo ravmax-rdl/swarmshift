@@ -12,6 +12,8 @@ const params = {
   orders_file: null,
   task_time_pct: null,
   staff_pct: null,
+  models: null,
+  model_files: null,
 };
 const give = { t: "06:10", type: "reassign", task: "T0001", worker: "W02" };
 

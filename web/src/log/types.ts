@@ -26,6 +26,8 @@ export interface RunLog {
     | TruckDepartEvent
     | TaskCancelledEvent
     | KpiEvent
+    | FlagEvent
+    | ForecastEvent
   )[];
   header: RunHeader;
   summary: RunSummary;
@@ -218,6 +220,41 @@ export interface KpiEvent {
   type: "kpi";
   wrong_location_picks: number | null;
 }
+/**
+ * Added in 1.7.0: a scan the anomaly detector flagged at a WMS export tick.
+ */
+export interface FlagEvent {
+  agent: string;
+  count: string | null;
+  hint: string | null;
+  kind: string;
+  location: string;
+  model: boolean;
+  rule: boolean;
+  scan_t: number;
+  score: number | null;
+  sku: string;
+  t: number;
+  type: "flag";
+}
+/**
+ * Added in 1.7.0: the forecaster's arrivals for the next `horizon_ms`, per class, made
+ * at `t`, beside the last hour's moving average and what then arrived (cut at shift end).
+ */
+export interface ForecastEvent {
+  actual: {
+    [k: string]: number;
+  };
+  baseline: {
+    [k: string]: number;
+  };
+  horizon_ms: number;
+  predicted: {
+    [k: string]: number;
+  };
+  t: number;
+  type: "forecast";
+}
 export interface RunHeader {
   agents: AgentInfo[];
   assumptions: {
@@ -260,6 +297,10 @@ export interface LayoutNode {
 }
 export interface RunParams {
   absent_pct: number | null;
+  model_files: {
+    [k: string]: string;
+  } | null;
+  models: string[] | null;
   orders_file: string | null;
   orders_pct: number;
   overrides:

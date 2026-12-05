@@ -102,6 +102,135 @@
       "title": "AssignEvent",
       "type": "object"
     },
+    "FlagEvent": {
+      "additionalProperties": false,
+      "description": "Added in 1.7.0: a scan the anomaly detector flagged at a WMS export tick.",
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "count": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "hint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "kind": {
+          "type": "string"
+        },
+        "location": {
+          "type": "string"
+        },
+        "model": {
+          "type": "boolean"
+        },
+        "rule": {
+          "type": "boolean"
+        },
+        "scan_t": {
+          "type": "integer"
+        },
+        "score": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sku": {
+          "type": "string"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "type": {
+          "const": "flag",
+          "default": "flag",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "scan_t",
+        "agent",
+        "kind",
+        "location",
+        "sku",
+        "rule",
+        "model",
+        "score",
+        "hint",
+        "count"
+      ],
+      "title": "FlagEvent",
+      "type": "object"
+    },
+    "ForecastEvent": {
+      "additionalProperties": false,
+      "description": "Added in 1.7.0: the forecaster's arrivals for the next `horizon_ms`, per class, made\nat `t`, beside the last hour's moving average and what then arrived (cut at shift end).",
+      "properties": {
+        "actual": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object"
+        },
+        "baseline": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "type": "object"
+        },
+        "horizon_ms": {
+          "type": "integer"
+        },
+        "predicted": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "type": "object"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "type": {
+          "const": "forecast",
+          "default": "forecast",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "horizon_ms",
+        "predicted",
+        "baseline",
+        "actual"
+      ],
+      "title": "ForecastEvent",
+      "type": "object"
+    },
     "GateEvent": {
       "additionalProperties": false,
       "properties": {
@@ -667,6 +796,34 @@
           ],
           "default": null
         },
+        "model_files": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "models": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "orders_file": {
           "anyOf": [
             {
@@ -754,7 +911,9 @@
         "overrides",
         "orders_file",
         "task_time_pct",
-        "staff_pct"
+        "staff_pct",
+        "models",
+        "model_files"
       ],
       "title": "RunParams",
       "type": "object"
@@ -1409,6 +1568,8 @@
         "discriminator": {
           "mapping": {
             "assign": "#/$defs/AssignEvent",
+            "flag": "#/$defs/FlagEvent",
+            "forecast": "#/$defs/ForecastEvent",
             "gate": "#/$defs/GateEvent",
             "handle": "#/$defs/HandleEvent",
             "kpi": "#/$defs/KpiEvent",
@@ -1487,6 +1648,12 @@
           },
           {
             "$ref": "#/$defs/KpiEvent"
+          },
+          {
+            "$ref": "#/$defs/FlagEvent"
+          },
+          {
+            "$ref": "#/$defs/ForecastEvent"
           }
         ]
       },

@@ -11,6 +11,8 @@ const plain: RunParams = {
   orders_file: null,
   task_time_pct: null,
   staff_pct: null,
+  models: null,
+  model_files: null,
 };
 
 test("a run with the scenario's own settings adds nothing to its label", () => {

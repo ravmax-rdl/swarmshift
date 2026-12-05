@@ -23,8 +23,9 @@ from swarmshift.api.jobs import Job, JobQueue, QueueFull, RunFn, run_id_for
 from swarmshift.grid.suites import SUITES
 from swarmshift.log.index import LOG_SUFFIX, RunInfo, build_index
 from swarmshift.log.models import SCHEMA_VERSION
+from swarmshift.ml.store import MODELS_DIR, ModelError, load_models, resolve_names
 from swarmshift.policies.base import policy_names
-from swarmshift.sim.engine import RunSpec, run
+from swarmshift.sim.engine import RunResult, RunSpec, run
 from swarmshift.sim.overrides import new_overrides, run_overrides
 from swarmshift.sim.rng import MAX_FAULT_PCT, MAX_ORDERS_PCT, MAX_SEED, MIN_ORDERS_PCT, MIN_SEED
 from swarmshift.sim.scenario import MAX_OVERRIDES, Override, load_scenario
@@ -46,6 +47,7 @@ class RunRequest(BaseModel):
     absent_pct: int | None = Field(default=None, ge=0, le=MAX_FAULT_PCT)
     scans_missing_pct: int | None = Field(default=None, ge=0, le=MAX_FAULT_PCT)
     overrides: list[Override] = Field(default_factory=list, max_length=MAX_OVERRIDES)
+    models: list[str] | None = None  # trained models by name; null: the kept ones
 
 
 def create_app(
@@ -53,12 +55,18 @@ def create_app(
     static_dir: Path | None = None,
     cors_origins: list[str] | None = None,
     scenarios_dir: Path = SCENARIOS_DIR,
-    run_fn: RunFn = run,
+    run_fn: RunFn | None = None,
     max_pending: int = MAX_PENDING,
+    models_dir: Path = MODELS_DIR,
 ) -> FastAPI:
     runs_dir = Path(runs_dir).resolve()
     scenarios_dir = Path(scenarios_dir).resolve()
-    jobs = JobQueue(runs_dir, run_fn, max_pending)
+    if run_fn is None:
+
+        def run_fn(spec: RunSpec) -> RunResult:
+            return run(spec, models=load_models(spec.models, spec.policy, models_dir))
+
+    jobs = JobQueue(runs_dir, run_fn, max_pending, models_dir)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -127,7 +135,16 @@ def create_app(
             raise HTTPException(status_code=422, detail=f"unknown policy '{req.policy}'")
         path = scenarios_dir / f"{req.scenario}.yaml"
         scenario = load_scenario(path)
+        models = None if req.models is None else tuple(req.models)
+        try:  # a request naming exactly the kept models is the default run, and named as one
+            if models is not None and resolve_names(
+                models, req.policy, models_dir
+            ) == resolve_names(None, req.policy, models_dir):
+                models = None
+        except ModelError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
         spec = RunSpec(
+            models=models,
             scenario=path,
             policy=req.policy,
             seed=req.seed,
