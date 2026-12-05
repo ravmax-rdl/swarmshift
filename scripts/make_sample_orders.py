@@ -63,7 +63,7 @@ def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     used: set[str] = set()
     with open(OUT / "orders.csv", "w", newline="") as f:
-        out = csv.writer(f)
+        out = csv.writer(f, lineterminator="\n")
         out.writerow(["order_id", "sku", "qty", "created_at"])
         for k, task in enumerate(tasks):
             for line in task.lines:
@@ -71,7 +71,7 @@ def main() -> None:
                 at = clock(peak.shift.start, task.created_s)
                 out.writerow([f"SO{100001 + k}", code_of[line.sku], line.units, at])
     with open(OUT / "locations.csv", "w", newline="") as f:
-        out = csv.writer(f)
+        out = csv.writer(f, lineterminator="\n")
         out.writerow(["sku", "aisle", "bay", "side", "level"])
         for sku in sorted(used, key=lambda s: code_of[s]):
             face = layout.faces[sku]
