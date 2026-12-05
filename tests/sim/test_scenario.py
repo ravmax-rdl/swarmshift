@@ -306,5 +306,10 @@ def test_scenario_sources_lists_the_bases(tmp_path):
     from swarmshift.sim.scenario import scenario_sources
 
     child(tmp_path, "b", extends=str(PEAK))
-    assert scenario_sources(child(tmp_path, extends="b.yaml")) == [tmp_path / "b.yaml", PEAK]
+    profile = Path("data/demand/uci-online-retail-ii.json").resolve()  # peak's demand
+    assert scenario_sources(child(tmp_path, extends="b.yaml")) == [
+        tmp_path / "b.yaml",
+        PEAK,
+        profile,
+    ]
     assert scenario_sources(TINY) == []

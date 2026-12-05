@@ -66,10 +66,9 @@ def test_peak_runs_under_twenty_seconds():
 
 def faulty_peak(path: Path) -> Path:
     """Two hours of peak staffing with every fault at its bound (Review Focus 1)."""
-    raw = yaml.safe_load(PEAK.read_text())
-    raw |= {
-        "layout": str((PEAK.parent / raw["layout"]).resolve()),
-        "assumptions": str((PEAK.parent / raw["assumptions"]).resolve()),
+    raw = {
+        "name": "peak-at-bounds",
+        "extends": str(PEAK.resolve()),
         "shift": {"start": "06:00", "length_s": 7200},
         "absent": 0.5,
         "scans_missing": 0.5,
@@ -80,8 +79,8 @@ def faulty_peak(path: Path) -> Path:
             {"t": "06:50", "type": "send_vehicle", "vehicle": "FL1", "to": "D2"},
         ],
     }
-    raw["inbound"] |= {"first": "06:30", "last": "07:30"}
-    raw["outbound"]["departures"] = [{"depart": "07:30", "orders_until": "07:00"}]
+    raw["inbound"] = {"first": "06:30", "last": "07:30"}
+    raw["outbound"] = {"departures": [{"depart": "07:30", "orders_until": "07:00"}]}
     path.write_text(yaml.safe_dump(raw))
     return path
 
@@ -110,10 +109,9 @@ def test_every_fault_at_its_bound_still_finishes(policy, tmp_path):
 
 @pytest.mark.slow
 def test_peak_with_faults_runs_under_twenty_seconds(tmp_path):
-    raw = yaml.safe_load(PEAK.read_text())
-    raw |= {
-        "layout": str((PEAK.parent / raw["layout"]).resolve()),
-        "assumptions": str((PEAK.parent / raw["assumptions"]).resolve()),
+    raw = {
+        "name": "peak-faults",
+        "extends": str(PEAK.resolve()),
         "absent": 0.15,
         "scans_missing": 0.2,
         "breakdowns": [{"vehicle": "RT3", "from": "09:30", "until": "11:30"}],

@@ -111,6 +111,7 @@ def generate_pick_tasks(
         rate = rate * orders_pct / 100
     if rate <= 0:
         return []
+    assert scenario.orders.lines_per_order is not None
     lo, hi = scenario.orders.lines_per_order
     mean_gap_s = 3600.0 / (rate / ((lo + hi) / 2))
     skus = sorted(layout.faces)

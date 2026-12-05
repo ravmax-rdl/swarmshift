@@ -57,17 +57,34 @@ class PersonSpec(_Model):
         return self
 
 
+class SurgeSpec(_Model):
+    """Order arrivals multiplied by `factor` for `minutes` from a clock time."""
+
+    from_: Clock = Field(alias="from", pattern=CLOCK)
+    minutes: int = Field(gt=0)
+    factor: float = Field(gt=0)
+
+
 class OrderSpec(_Model):
     lines_per_hour: float = Field(ge=0)
-    lines_per_order: tuple[int, int]
+    lines_per_order: tuple[int, int] | None = None  # the old generator's uniform range
+    demand: Path | None = None  # a demand profile: order shape and arrival curve from data
+    surges: list[SurgeSpec] = []
 
     @field_validator("lines_per_order")
     @classmethod
-    def _ordered_range(cls, v: tuple[int, int]) -> tuple[int, int]:
-        lo, hi = v
-        if not 1 <= lo <= hi:
+    def _ordered_range(cls, v: tuple[int, int] | None) -> tuple[int, int] | None:
+        if v is not None and not 1 <= v[0] <= v[1]:
             raise ValueError("lines_per_order must be [lo, hi] with 1 <= lo <= hi")
         return v
+
+    @model_validator(mode="after")
+    def _shape(self) -> OrderSpec:
+        if self.lines_per_order is None and self.demand is None:
+            raise ValueError("orders need lines_per_order or demand")
+        if self.surges and self.demand is None:
+            raise ValueError("surges need a demand profile")
+        return self
 
 
 class VehiclesSpec(_Model):

@@ -180,7 +180,16 @@ def run(spec: RunSpec) -> RunResult:
     present = [p for p in people if p.id not in absent]
     context = PolicyContext(layout, estimator, streams.ties, roster(people, absent))
     policy = get_policy(spec.policy, context, spec.policy_params)
-    tasks = generate_pick_tasks(scenario, layout, streams, orders_pct=spec.orders_pct)
+    if scenario.orders.demand is None:
+        tasks = generate_pick_tasks(scenario, layout, streams, orders_pct=spec.orders_pct)
+    else:
+        from swarmshift.demand.orders import generate_orders
+        from swarmshift.demand.profile import load_profile
+
+        profile = load_profile(scenario.orders.demand)
+        tasks = generate_orders(
+            scenario, layout, streams, profile, assumptions.trolley_lines, spec.orders_pct
+        )
     if scenario.replenish is not None:
         tasks = draw_units(tasks, *scenario.replenish.line_units, streams.quantities)
     if scenario.outbound is not None:
