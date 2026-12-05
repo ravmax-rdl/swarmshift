@@ -85,7 +85,7 @@ def suite_runs(
 
 
 def parse_seeds(text: str) -> list[int]:
-    """ "0-9", "3" or "0,2,5": the seeds, sorted, each once. ValueError says what is wrong."""
+    """The seeds in "0-9", "3" or "0,2,5", sorted, each once. ValueError says what is wrong."""
     try:
         if "-" in text:
             lo, hi = (int(x) for x in text.split("-"))

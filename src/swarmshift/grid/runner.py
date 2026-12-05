@@ -8,6 +8,7 @@ folder as it was.
 
 from __future__ import annotations
 
+import multiprocessing
 import os
 import shutil
 import tempfile
@@ -122,7 +123,10 @@ def _run_all(
         for job in jobs:
             done(_work(job))
         return rows
-    with ProcessPoolExecutor(max_workers=workers) as pool:
+    # Workers start from a fork server, never by forking this process: the API server and
+    # the demo have threads, and forking a threaded process can deadlock the child.
+    context = multiprocessing.get_context("forkserver")
+    with ProcessPoolExecutor(max_workers=workers, mp_context=context) as pool:
         pending: set[Future[RunRow]] = {pool.submit(_work, job) for job in jobs}
         while pending:
             finished, pending = wait(pending, return_when=FIRST_EXCEPTION)

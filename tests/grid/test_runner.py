@@ -1,6 +1,10 @@
 """`swarmshift grid`: the suites, run in parallel, into summary.json and seed-0 logs."""
 
 import json
+import re
+import threading
+import warnings
+from pathlib import Path
 
 import pytest
 
@@ -98,13 +102,47 @@ def test_a_failed_run_stops_the_grid_and_names_it(tmp_path, monkeypatch, capsys)
             raise ValueError("no route to A03.s04")
         return real(spec)
 
-    monkeypatch.setattr(runner, "_simulate", failing)  # the pool's workers fork with it
+    monkeypatch.setattr(runner, "_simulate", failing)  # one worker runs in this process
     (tmp_path / "summary.json").write_text("old")
-    assert grid(tmp_path, 2) == 1
+    assert grid(tmp_path, 1) == 1
     err = capsys.readouterr().err
-    assert "tiny-full-swarmshift-1" in err and "no route to A03.s04" in err
+    assert "tiny-full-swarmshift-1 failed: ValueError: no route to A03.s04" in err
     assert (tmp_path / "summary.json").read_text() == "old"
     assert not list(tmp_path.glob("*.json.gz")) and not list(tmp_path.glob(".grid-*"))
+
+
+def test_a_run_that_fails_in_a_worker_process_is_named(tmp_path, capsys):
+    scenarios = tmp_path / "scenarios"
+    scenarios.mkdir()
+    tiny = Path("data/scenarios/tiny.yaml").resolve()
+    (scenarios / "tiny.yaml").write_text(f"name: tiny\nextends: {tiny}\n")
+    (scenarios / "broken.yaml").write_text(  # loads, but its demand profile is missing
+        f"name: broken\nextends: {tiny}\n"
+        "orders: {lines_per_hour: 120, demand: missing-profile.json}\n"
+    )
+    runs = tmp_path / "runs"
+    args = ["grid", "--runs", str(runs), "--workers", "2", "--seeds", "0-1"]
+    args += ["--scenario", "tiny", "--scenario", "broken", "--scenarios", str(scenarios)]
+    assert main([*args, "--policy", "fifo"]) == 1
+    err = capsys.readouterr().err
+    assert re.search(r"broken-fifo-[01] failed: FileNotFoundError", err)
+    assert sorted(p.name for p in runs.iterdir()) == []
+
+
+def test_the_pool_starts_its_workers_without_forking_this_process(tmp_path):
+    # Forking a process with other threads can deadlock the child; the server and the
+    # demo have threads. Python warns when it happens, so the warning is an error here.
+    stop = threading.Event()
+    busy = threading.Thread(target=stop.wait)
+    busy.start()
+    try:
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            assert grid(tmp_path, 2) == 0
+        assert not [w for w in caught if "fork" in str(w.message)]
+    finally:
+        stop.set()
+        busy.join()
 
 
 def test_the_sensitivity_suite_writes_its_own_file_and_no_logs(tmp_path):
