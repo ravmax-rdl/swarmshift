@@ -13,10 +13,11 @@ import os
 import shutil
 import tempfile
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from swarmshift.api.jobs import run_id_for
 from swarmshift.grid.metrics import run_metrics
@@ -30,6 +31,45 @@ from swarmshift.sim.scenario import SCENARIOS
 
 class GridError(RuntimeError):
     """A run failed; the message names it."""
+
+
+def pool_map[I, T](
+    fn: Callable[[I], T],
+    items: Iterable[I],
+    workers: int,
+    on_done: Callable[[T, int, int], None] | None = None,
+) -> list[T]:
+    """`fn` of each item, in the items' order, in `workers` processes. `on_done` hears of
+    each result as it finishes. The first failure stops the pool and is raised."""
+    items = list(items)
+    results: list[Any] = [None] * len(items)
+    count = 0
+
+    def done(i: int, result: T) -> None:
+        nonlocal count
+        results[i] = result
+        count += 1
+        if on_done is not None:
+            on_done(result, count, len(items))
+
+    if workers <= 1:
+        for i, item in enumerate(items):
+            done(i, fn(item))
+        return results
+    # Workers start from a fork server, never by forking this process: the API server and
+    # the demo have threads, and forking a threaded process can deadlock the child.
+    context = multiprocessing.get_context("forkserver")
+    with ProcessPoolExecutor(max_workers=workers, mp_context=context) as pool:
+        index = {pool.submit(fn, item): i for i, item in enumerate(items)}
+        pending: set[Future[T]] = set(index)
+        while pending:
+            finished, pending = wait(pending, return_when=FIRST_COMPLETED)
+            for future in sorted(finished, key=index.__getitem__):
+                if future.exception() is not None:
+                    pool.shutdown(wait=True, cancel_futures=True)
+                    raise future.exception()  # type: ignore[misc]
+                done(index[future], future.result())
+    return results
 
 
 @dataclass(frozen=True)
@@ -98,7 +138,7 @@ def run_grid(
     scratch = Path(tempfile.mkdtemp(prefix=".grid-", dir=out))
     try:
         jobs = _jobs(runs, Path(scenarios_dir), scratch)
-        rows = _run_all(jobs, workers, on_done)
+        rows = pool_map(_work, jobs, workers, on_done)
         kept = [j.log_to for j in jobs if j.log_to is not None]
         for path in kept:
             os.replace(path, out / path.name)
@@ -107,35 +147,6 @@ def run_grid(
         return rows
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
-
-
-def _run_all(
-    jobs: list[_Job], workers: int, on_done: Callable[[RunRow, int, int], None] | None
-) -> list[RunRow]:
-    rows: list[RunRow] = []
-
-    def done(row: RunRow) -> None:
-        rows.append(row)
-        if on_done is not None:
-            on_done(row, len(rows), len(jobs))
-
-    if workers <= 1:
-        for job in jobs:
-            done(_work(job))
-        return rows
-    # Workers start from a fork server, never by forking this process: the API server and
-    # the demo have threads, and forking a threaded process can deadlock the child.
-    context = multiprocessing.get_context("forkserver")
-    with ProcessPoolExecutor(max_workers=workers, mp_context=context) as pool:
-        pending: set[Future[RunRow]] = {pool.submit(_work, job) for job in jobs}
-        while pending:
-            finished, pending = wait(pending, return_when=FIRST_COMPLETED)
-            for future in finished:
-                if future.exception() is not None:
-                    pool.shutdown(wait=True, cancel_futures=True)
-                    raise future.exception()  # type: ignore[misc]
-                done(future.result())
-    return rows
 
 
 def write_summary(summary: GridSummary, path: Path) -> None:

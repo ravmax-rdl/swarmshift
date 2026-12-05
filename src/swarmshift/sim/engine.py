@@ -36,6 +36,7 @@ from swarmshift.log.models import (
 from swarmshift.log.track import Track
 from swarmshift.log.writer import LogWriter
 from swarmshift.ml.anomaly import ScanBook
+from swarmshift.ml.flow import FlowTally
 from swarmshift.ml.forecast import ArrivalBook
 from swarmshift.ml.samples import Samples
 from swarmshift.ml.store import MODEL_NAMES, ModelSet, file_label, load_models
@@ -317,6 +318,7 @@ def run(spec: RunSpec, *, models: ModelSet | None = None, collect: bool = False)
     world.estimator = estimator
     if collect:
         world.samples = Samples()
+        world.flow = FlowTally(scenario.name, [a.id for a in layout.aisles])
     swarm = policy.name == "swarmshift"  # the forecaster and detector act only under it
     if (models.detector is not None and swarm) or collect:
         world.scan_book = ScanBook(layout)
@@ -401,6 +403,9 @@ def run(spec: RunSpec, *, models: ModelSet | None = None, collect: bool = False)
         mover.close(shift_s)
 
     world.finish_forecasts(shift_s)
+    if world.flow is not None and world.samples is not None:
+        world.flow.finish(shift_s)
+        world.samples.flow.append(world.flow)
     created = sum(1 for t in world.tasks.values() if t.created_s < shift_s)
     orders_due = world.outbound.due() if world.outbound else None
     summary = kpi.summary(shift_s, created, tasks_unfinished=0, orders_due=orders_due)

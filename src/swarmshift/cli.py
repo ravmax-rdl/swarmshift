@@ -152,6 +152,54 @@ def _cmd_grid(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_train(args: argparse.Namespace) -> int:
+    from concurrent.futures.process import BrokenProcessPool
+
+    from swarmshift.grid.runner import GridError
+    from swarmshift.grid.suites import parse_seeds
+    from swarmshift.ml.train import train_all
+
+    def refuse(message: str) -> int:
+        print(f"swarmshift train: {message}", file=sys.stderr)
+        return 2
+
+    try:
+        seeds, test_seeds = parse_seeds(args.seeds), parse_seeds(args.test_seeds)
+    except ValueError as exc:
+        return refuse(str(exc))
+    if args.workers < 1:
+        return refuse("--workers must be at least 1")
+
+    def progress(_samples, k: int, n: int) -> None:
+        print(f"  {k}/{n}", file=sys.stderr, flush=True)
+
+    try:
+        got = train_all(args.models_dir, seeds, test_seeds, args.workers, on_done=progress)
+    except ValueError as exc:
+        return refuse(str(exc))
+    except (GridError, BrokenProcessPool) as exc:
+        print(f"swarmshift train: {exc}; nothing written", file=sys.stderr)
+        return 1
+    f, t, a, k = got["forecaster"], got["task_times"], got["anomaly"], got["flow_density"]
+    verdict = {True: "passes", False: "fails"}
+    rule, both = a["test"]["rule"], a["test"]["both"]
+    print(
+        f"forecaster: MAE {f['mae']} against {f['baseline_mae']} for the moving average, "
+        f"{verdict[f['passes']]}"
+    )
+    print(
+        f"task times: MAE {t['mae_s']} s against {t['standard_mae_s']} s for standard times, "
+        f"{verdict[t['passes']]}"
+    )
+    print(
+        f"anomaly: rule plus model finds {both['found']} of {a['test']['anomalies']}, "
+        f"the rule alone {rule['found']}, {verdict[a['passes']]}"
+    )
+    print(f"flow density on {k['scenario']}: picks an hour peak at {k['k_measured']} people")
+    print(f"wrote {args.models_dir} (in simulation, synthetic data)")
+    return 0
+
+
 def _cmd_report(args: argparse.Namespace) -> int:
     from pydantic import ValidationError
 
@@ -225,6 +273,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="trained models to use: kept (those `swarmshift keep` kept), none, or a comma "
         "list of anomaly, forecaster, task_times and tuned",
     )
+    run.add_argument(
+        "--models-dir", type=Path, default=Path("models"), help="where the trained models are"
+    )
     run.add_argument("-o", "--out", type=Path, required=True)
 
     log = commands.add_parser("log", help="event-log tools")
@@ -245,6 +296,14 @@ def build_parser() -> argparse.ArgumentParser:
     grid.add_argument("--policy", action="append", help="a policy (repeatable)")
     grid.add_argument("--scenarios", type=Path, default=Path("data/scenarios"))
     grid.add_argument("--workers", type=int, default=os.cpu_count() or 1)
+
+    train = commands.add_parser(
+        "train", help="rebuild the models from FIFO runs, with their offline tests"
+    )
+    train.add_argument("--seeds", default="100-149", help="training seeds, never 0-9")
+    train.add_argument("--test-seeds", default="0-9", help="seeds for the offline tests")
+    train.add_argument("--workers", type=int, default=os.cpu_count() or 1)
+    train.add_argument("--models-dir", type=Path, default=Path("models"))
 
     report = commands.add_parser("report", help="print a grid summary's tables as markdown")
     report.add_argument(
@@ -379,7 +438,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
             locations_csv=args.locations,
             models=_models_arg(args.models),
         )
-        result = run(spec, models=load_models(spec.models, spec.policy))
+        result = run(spec, models=load_models(spec.models, spec.policy, args.models_dir))
     except ValidationError as exc:
         message = exc.errors()[0]["msg"].removeprefix("Value error, ")
         print(f"swarmshift run: {message}", file=sys.stderr)
@@ -443,6 +502,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_grid(args)
     if args.command == "report":
         return _cmd_report(args)
+    if args.command == "train":
+        return _cmd_train(args)
     if args.command == "index":
         from swarmshift.log.index import write_index
 

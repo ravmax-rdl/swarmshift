@@ -31,6 +31,7 @@ from swarmshift.log.models import (
 )
 from swarmshift.log.writer import LogWriter, to_ms
 from swarmshift.ml.anomaly import Scan, ScanBook, ScanRow, rule_fires
+from swarmshift.ml.flow import FlowTally
 from swarmshift.ml.forecast import FORECAST_CLASSES, HORIZON_S, ArrivalBook, ForecastRow
 from swarmshift.ml.samples import Samples
 from swarmshift.ml.task_times import MAX_OCCUPANCY, TaskRow, task_features
@@ -128,6 +129,7 @@ class World:
         self._forecasts: list[tuple[float, dict[str, float], dict[str, float]]] = []
         self._forecast_rows: list[tuple[float, object, dict[str, float]]] = []
         self.samples: Samples | None = None  # training rows, when the run collects them
+        self.flow: FlowTally | None = None  # picks against people in each aisle, collected
         self.scan_book: ScanBook | None = None  # what the anomaly detector reads
         self.detector = None
         self._arrived: list[Scan] = []  # SKU scans that arrived, not yet scored
@@ -470,6 +472,8 @@ class World:
             self.inside[aisle_id].add(who)
         else:
             self.inside[aisle_id].discard(who)
+        if self.flow is not None:
+            self.flow.level(aisle_id, len(self.inside[aisle_id]), self.env.now)
         kind = "check_in" if delta > 0 else "check_out"
         changed = self._place(who, kind, aisle_id) if self._log_scan(who, kind, aisle_id) else []
         for aisle in sorted({*changed, aisle_id}):
@@ -493,6 +497,8 @@ class World:
         """A scan, logged whether or not it arrives; True if the system received it.
         A scan that arrives moves the person's seen aisle: a check-in, pick or count scan
         puts them in `aisle`, and any other scan takes them out (spec §5.4)."""
+        if self.flow is not None and kind == "pick" and aisle is not None:
+            self.flow.pick(aisle)
         arrived = self._log_scan(agent, kind, location, task, sku, qty, truth, at_ms)
         if arrived:
             for changed in self._place(agent, kind, aisle):

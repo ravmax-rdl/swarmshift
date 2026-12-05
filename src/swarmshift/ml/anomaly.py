@@ -35,6 +35,7 @@ NEVER_S = 8 * 3600  # seconds since the last scan, for an SKU not scanned yet th
 COPY_WINDOW_MS = 5000
 TREES = 100
 SAMPLES = 256
+CHUNK = 8192  # scans scored at once, to bound the memory of scoring a whole test set
 
 
 @dataclass(frozen=True)
@@ -143,6 +144,11 @@ class Forest:
         """Anomaly scores, 0 to 1: higher is stranger. Features are compared as float32,
         as scikit-learn's trees compare them."""
         x = np.asarray(x, dtype=np.float32).astype(np.float64)
+        if len(x) <= CHUNK:
+            return self._score(x)
+        return np.concatenate([self._score(x[i : i + CHUNK]) for i in range(0, len(x), CHUNK)])
+
+    def _score(self, x: np.ndarray) -> np.ndarray:
         a, trees = self.a, self._trees
         cols = np.arange(x.shape[0])[None, :]
         nodes = np.zeros((len(trees), x.shape[0]), dtype=np.int64)
