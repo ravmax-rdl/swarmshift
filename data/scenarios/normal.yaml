@@ -1,0 +1,37 @@
+# A normal day (spec §5.3): 18 pickers, W01 to W18 with W17 and W18 counting, and the same
+# drivers as peak. The volume is set by scripts/calibrate.py so FIFO pickers are about 75%
+# busy; peak's is this times the CBSL peak factor.
+# assumption: staffing per spec §5.3; inbound pallets per truck are peak's base figure
+name: normal
+extends: peak.yaml
+people:
+  - {id: W01, licences: [pick], role: pick, group: permanent}
+  - {id: W02, licences: [pick], role: pick, group: permanent}
+  - {id: W03, licences: [pick], role: pick, group: permanent}
+  - {id: W04, licences: [pick], role: pick, group: permanent}
+  - {id: W05, licences: [pick], role: pick, group: permanent}
+  - {id: W06, licences: [pick], role: pick, group: permanent}
+  - {id: W07, licences: [pick], role: pick, group: permanent}
+  - {id: W08, licences: [pick], role: pick, group: permanent}
+  - {id: W09, licences: [pick], role: pick, group: permanent}
+  - {id: W10, licences: [pick], role: pick, group: permanent}
+  - {id: W11, licences: [pick], role: pick, group: permanent}
+  - {id: W12, licences: [pick], role: pick, group: permanent}
+  - {id: W13, licences: [pick], role: pick, group: permanent}
+  - {id: W14, licences: [pick], role: pick, group: permanent}
+  - {id: W15, licences: [pick], role: pick, group: permanent}
+  - {id: W16, licences: [pick], role: pick, group: permanent}
+  - {id: W17, licences: [pick, count], role: count, group: permanent}
+  - {id: W18, licences: [pick, count], role: count, group: permanent}
+  - {id: W25, licences: [reach, pick], role: reach, group: permanent}
+  - {id: W26, licences: [reach, pick], role: reach, group: permanent}
+  - {id: W27, licences: [reach], role: reach, group: permanent}
+  - {id: W28, licences: [reach], role: reach, group: permanent}
+  - {id: W29, licences: [reach], role: reach, group: permanent}
+  - {id: W30, licences: [reach], role: reach, group: permanent}
+  - {id: W31, licences: [forklift, reach], role: forklift, group: permanent}
+  - {id: W32, licences: [forklift], role: forklift, group: permanent}
+  - {id: W33, licences: [forklift], role: forklift, group: permanent}
+  - {id: W34, licences: [forklift], role: forklift, group: permanent}
+orders: {lines_per_hour: 334}  # scripts/calibrate.py: FIFO pickers 75.7% busy, seeds 100-109
+inbound: {pallets: 18}
