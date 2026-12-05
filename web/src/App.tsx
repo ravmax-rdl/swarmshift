@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BoardView } from "./board/BoardView";
 import { FloorView } from "./floor/FloorView";
+import { Legend } from "./floor/Legend";
+import { KpiStrip } from "./panels/KpiStrip";
+import { OverrideCards } from "./panels/OverrideCards";
+import { ReasonCard } from "./panels/ReasonCard";
 import { Playback } from "./controls/Playback";
 import { RunForm } from "./controls/RunForm";
 import { loadLogFromBytes, loadLogFromUrl } from "./log/load";
@@ -47,16 +51,34 @@ function Replay({ log, startMs }: { log: RunLog; startMs: number }) {
         <span data-testid="agent-count">{agentCount(timeline)}</span>
         <span data-testid="clock">{formatClock(log.header.shift_start, view.tMs)}</span>
       </header>
-      <FloorView
-        layout={log.header.layout}
-        shiftStart={log.header.shift_start}
-        timeline={timeline}
-        floor={floor}
-        clock={clock}
-        selected={selected}
-        onSelect={setSelected}
-      />
-      <Playback clock={clock} playing={view.playing} tMs={view.tMs} onChange={sync} />
+      <KpiStrip series={floor.kpiSeries} durationMs={timeline.durationMs} tMs={view.tMs} />
+      <div className="mt-3 grid gap-3 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div>
+          <FloorView
+            layout={log.header.layout}
+            shiftStart={log.header.shift_start}
+            timeline={timeline}
+            floor={floor}
+            clock={clock}
+            selected={selected}
+            onSelect={setSelected}
+          />
+          <Playback clock={clock} playing={view.playing} tMs={view.tMs} onChange={sync} />
+          <Legend kStar={floor.kStar} />
+        </div>
+        <aside className="flex flex-col gap-3">
+          <ReasonCard
+            agents={log.header.agents}
+            shiftStart={log.header.shift_start}
+            floor={floor}
+            timeline={timeline}
+            agent={selected}
+            tMs={view.tMs}
+            onPick={setSelected}
+          />
+          <OverrideCards overrides={floor.overrides} tMs={view.tMs} />
+        </aside>
+      </div>
     </section>
   );
 }
@@ -100,7 +122,7 @@ export function App() {
 
   return (
     <main
-      className="mx-auto max-w-[1100px] p-4"
+      className="mx-auto max-w-[1400px] p-4"
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
