@@ -1,6 +1,6 @@
 # A normal day (spec §5.3): 18 pickers, W01 to W18 with W17 and W18 counting, and the same
 # drivers as peak. The volume is set by scripts/calibrate.py so FIFO pickers are about 75%
-# busy; peak's is this times the CBSL peak factor.
+# busy. Peak's is set to 90% busy instead (see peak.yaml).
 # assumption: staffing per spec §5.3; inbound pallets per truck are peak's base figure
 name: normal
 extends: peak.yaml
