@@ -44,6 +44,7 @@ def exports(world: World, tasks: list[PickTask], shift_s: int) -> SimGen:
             world.show(task, tick)
         for task in world.due_new(tick):
             world.show(task, tick)
+        world.forecast_tick(tick)
         world.wake()
         tick += interval_s
 

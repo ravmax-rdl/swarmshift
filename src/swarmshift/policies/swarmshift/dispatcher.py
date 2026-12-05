@@ -1,14 +1,15 @@
 """The threshold dispatcher: who does what next, by the response-threshold rule.
 
 Each task class j has a stimulus s_j = a·(waiting) + b·(oldest age, min) + c·(urgency) +
-d·(forecast); the forecast is 0 until the forecaster exists. Urgency sums, over the class's
-waiting tasks with a due time still ahead, max(0, 1 - slack/30 min), where slack is the time
-to the due time less the task's standard time: 0 with half an hour to spare, 1 with none.
-Once the truck has left, doing the task sooner can't save it, so it adds nothing. Person i takes
-class j with P_ij = s_j² / (s_j² + θ_ij²), and the dispatcher offers the licensed class
-with the highest P that has waiting work. Doing a class lowers that threshold by ξ and
-raises the person's others by φ, within bounds, so people drift toward the work that
-needs them. Equal P is settled by the run's seeded tie-break stream.
+d·(forecast arrivals in the next 30 minutes); the forecast term is 0 with the forecaster
+off. Urgency sums, over the class's waiting tasks with a due time still ahead, max(0, 1 -
+slack/30 min), where slack is the time to the due time less the task's standard time: 0 with
+half an hour to spare, 1 with none. Once the truck has left, doing the task sooner can't
+save it, so it adds nothing. Person i takes class j with P_ij = s_j² / (s_j² + θ_ij²), and
+the dispatcher offers the licensed class with the highest P that has waiting work. Doing a
+class lowers that threshold by ξ and raises the person's others by φ, within bounds, so
+people drift toward the work that needs them. Equal P is settled by the run's seeded
+tie-break stream.
 
 The reserve pool (spec §5.5): the R people with the most licences who hold the count
 licence and another keep counting while the total stimulus over every class is below Ŝ.
@@ -90,17 +91,20 @@ class Dispatcher:
     def urgency(self, state: ObservedState, tasks: list[TaskView]) -> float:
         return sum(self._urgent(state, t) for t in tasks)
 
-    def _stimulus(self, state: ObservedState, tasks: list[TaskView]) -> float:
+    def _stimulus(self, state: ObservedState, tasks: list[TaskView], cls: str) -> float:
         if not tasks:
             return 0.0
-        return (
+        s = (
             self.p.a * len(tasks)
             + self.p.b * self._oldest_min(state, tasks)
             + self.p.c * self.urgency(state, tasks)
         )
+        if state.forecast:  # with the forecaster off, s is exactly what it always was
+            s += self.p.d * state.forecast.get(cls, 0.0)
+        return s
 
     def stimulus(self, state: ObservedState, cls: str) -> float:
-        return self._stimulus(state, [t for t in state.waiting if t.cls == cls])
+        return self._stimulus(state, [t for t in state.waiting if t.cls == cls], cls)
 
     def total_stimulus(self, state: ObservedState) -> float:
         return sum(self.stimulus(state, cls) for cls in sorted({t.cls for t in state.waiting}))
@@ -143,7 +147,7 @@ class Dispatcher:
             by_class[t.cls].append(t)
         rows: dict[str, tuple[float, float, float]] = {}  # cls -> (P, s, theta)
         for cls in sorted(by_class):
-            s, theta = self._stimulus(state, by_class[cls]), self.threshold(person, cls)
+            s, theta = self._stimulus(state, by_class[cls], cls), self.threshold(person, cls)
             rows[cls] = (s * s / (s * s + theta * theta), s, theta)
         best = max(p for p, _, _ in rows.values())
         tied = [cls for cls, (p, _, _) in rows.items() if p == best]

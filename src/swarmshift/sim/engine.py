@@ -35,6 +35,7 @@ from swarmshift.log.models import (
 )
 from swarmshift.log.track import Track
 from swarmshift.log.writer import LogWriter
+from swarmshift.ml.forecast import ArrivalBook
 from swarmshift.ml.samples import Samples
 from swarmshift.ml.store import MODEL_NAMES, ModelSet, file_label, load_models
 from swarmshift.observe.state import PersonView
@@ -311,6 +312,16 @@ def run(spec: RunSpec, *, models: ModelSet | None = None, collect: bool = False)
     )
     world = World(env, layout, assumptions, streams, writer, kpi, policy, tasks)
     world.shift_s = shift_s
+    if collect:
+        world.samples = Samples()
+    if models.forecaster is not None or collect:
+        if imported is None:
+            planned_lph = scenario.orders.lines_per_hour * spec.orders_pct / 100
+        else:
+            planned_lph = sum(len(t.lines) for t in tasks) / (shift_s / 3600)
+        start_min = -scenario.at_s("00:00") / 60  # the shift start, in minutes since midnight
+        world.arrivals = ArrivalBook(start_min, planned_lph)
+        world.forecaster = models.forecaster
     world.scans_missing = (
         scenario.scans_missing if spec.scans_missing_pct is None else spec.scans_missing_pct / 100
     )
@@ -382,10 +393,10 @@ def run(spec: RunSpec, *, models: ModelSet | None = None, collect: bool = False)
             )
         mover.close(shift_s)
 
+    world.finish_forecasts(shift_s)
     created = sum(1 for t in world.tasks.values() if t.created_s < shift_s)
     orders_due = world.outbound.due() if world.outbound else None
     summary = kpi.summary(shift_s, created, tasks_unfinished=0, orders_due=orders_due)
     unfinished = created - summary.tasks_done - len(world.cancelled)
     summary = summary.model_copy(update={"tasks_unfinished": unfinished})
-    samples = Samples() if collect else None
-    return RunResult(log=writer.finish(summary), imported=imported, samples=samples)
+    return RunResult(log=writer.finish(summary), imported=imported, samples=world.samples)

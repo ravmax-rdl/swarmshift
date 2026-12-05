@@ -68,3 +68,7 @@ class ObservedState:
     free_reserve: int = 0  # free bulk reserve positions
     free_overflow: tuple[str, ...] = ()  # free overflow slots
     shift_end_ms: int | None = None  # when the shift ends, if the run has one
+    # The forecaster's arrivals in the next 30 minutes per class, and the share of the
+    # shift's pick lists that visit each aisle; empty with the forecaster off (spec §5.7).
+    forecast: Mapping[str, float] = field(default_factory=dict)
+    aisle_share: Mapping[str, float] = field(default_factory=dict)
