@@ -37,11 +37,14 @@ export interface Timeline {
   gateAt(aisle: string, tMs: number): GateState;
   // Absent all shift (logs before 1.4.0 have no absences).
   absent(agent: string): boolean;
+  // The last node an agent reached: on a leg, the last one it passed; before any, its start.
+  nodeAt(agent: string, tMs: number): string;
 }
 
 interface Leg {
   t: number;
   t1: number;
+  path: string[];
   points: Point[];
   cumulative: number[]; // distance from the leg start to each point
 }
@@ -65,6 +68,7 @@ interface Pick extends Span {
 
 interface Track {
   kind: AgentKind;
+  startNode: string;
   start: Point;
   legs: Leg[];
   waits: Wait[];
@@ -114,6 +118,16 @@ function pointAlong(leg: Leg, tMs: number): Point {
   return leg.points[leg.points.length - 1]!;
 }
 
+// Index of the last point on a leg passed by a time (the first point if none yet).
+function reachedIndex(leg: Leg, tMs: number): number {
+  const total = leg.cumulative[leg.cumulative.length - 1]!;
+  const share = leg.t1 > leg.t ? Math.min(1, Math.max(0, (tMs - leg.t) / (leg.t1 - leg.t))) : 1;
+  const distance = share * total;
+  let reached = 0;
+  for (let i = 1; i < leg.points.length && leg.cumulative[i]! <= distance; i++) reached = i;
+  return reached;
+}
+
 // Direction of the segment the leg is on at a time (the last segment with length at its end).
 function headingAlong(leg: Leg, tMs: number): number {
   const total = leg.cumulative[leg.cumulative.length - 1]!;
@@ -141,6 +155,7 @@ export function buildTimeline(log: RunLog): Timeline {
   for (const a of log.header.agents) {
     tracks.set(a.id, {
       kind: a.kind,
+      startNode: a.start_node,
       start: node(a.start_node),
       legs: [],
       waits: [],
@@ -160,7 +175,7 @@ export function buildTimeline(log: RunLog): Timeline {
       for (let i = 1; i < points.length; i++) {
         cumulative.push(cumulative[i - 1]! + Math.hypot(points[i]!.x - points[i - 1]!.x, points[i]!.y - points[i - 1]!.y));
       }
-      tracks.get(move.agent)?.legs.push({ t: move.t, t1: move.t1, points, cumulative });
+      tracks.get(move.agent)?.legs.push({ t: move.t, t1: move.t1, path: move.path, points, cumulative });
     } else if (e.type === "wait") {
       const wait = e as WaitEvent;
       tracks.get(wait.agent)?.waits.push({ t: wait.t, t1: wait.t1, reason: wait.reason });
@@ -252,6 +267,14 @@ export function buildTimeline(log: RunLog): Timeline {
     },
     absent(agent) {
       return trackOf(agent).absent;
+    },
+    nodeAt(agent, tMs) {
+      const track = trackOf(agent);
+      const i = lastStartingBy(track.legs, tMs);
+      if (i < 0) return track.startNode;
+      const leg = track.legs[i]!;
+      if (tMs >= leg.t1) return leg.path[leg.path.length - 1]!;
+      return leg.path[reachedIndex(leg, tMs)]!;
     },
   };
 }
