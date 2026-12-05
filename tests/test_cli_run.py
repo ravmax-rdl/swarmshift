@@ -44,6 +44,8 @@ def test_log_schema_command(tmp_path):
     out = tmp_path / "schema.json"
     assert main(["log", "schema", "-o", str(out)]) == 0
     assert json.loads(out.read_text())["title"] == "RunLog"
+    assert main(["log", "schema", "--summary", "-o", str(out)]) == 0
+    assert json.loads(out.read_text())["title"] == "GridSummary"
 
 
 def test_index_lists_runs(tmp_path):

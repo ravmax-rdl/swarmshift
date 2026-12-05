@@ -146,6 +146,9 @@ def build_parser() -> argparse.ArgumentParser:
     log = commands.add_parser("log", help="event-log tools")
     log_commands = log.add_subparsers(dest="log_command", required=True)
     schema = log_commands.add_parser("schema", help="write the event-log JSON Schema")
+    schema.add_argument(
+        "--summary", action="store_true", help="the grid summary's schema (summary.json) instead"
+    )
     schema.add_argument("-o", "--out", type=Path, required=True)
 
     index = commands.add_parser("index", help="write index.json listing the runs in a folder")
@@ -315,7 +318,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "log":
         from swarmshift.log.writer import export_schema
 
-        export_schema(args.out)
+        if args.summary:
+            from swarmshift.grid.summary import GridSummary
+
+            export_schema(args.out, GridSummary)
+        else:
+            export_schema(args.out)
         return 0
     if args.command == "index":
         from swarmshift.log.index import write_index

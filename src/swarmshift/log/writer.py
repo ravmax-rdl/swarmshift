@@ -7,6 +7,8 @@ import io
 import json
 from pathlib import Path
 
+from pydantic import BaseModel
+
 from swarmshift.log.models import Event, RunHeader, RunLog, RunSummary
 
 
@@ -57,10 +59,11 @@ def _strip_property_titles(node: object) -> None:
             _strip_property_titles(item)
 
 
-def export_schema(path: Path) -> None:
-    """The serialization schema: what a log file contains, every field always present."""
+def export_schema(path: Path, model: type[BaseModel] = RunLog) -> None:
+    """The serialization schema: what a log file (or, given its model, a grid summary)
+    contains, every field always present."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    schema = RunLog.model_json_schema(mode="serialization")
+    schema = model.model_json_schema(mode="serialization")
     _strip_property_titles(schema)
     path.write_text(json.dumps(schema, indent=2, sort_keys=True) + "\n")
