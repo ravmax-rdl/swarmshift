@@ -262,8 +262,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
     if (got := result.imported) is not None:
         start = load_scenario(args.scenario).shift.start
         print(
-            f"{len(got.tasks)} orders from {args.orders.name}; {got.backlog} from before the "
-            f"shift waits at {start}; {got.after_shift} after the shift ends left out"
+            f"{len(got.tasks)} orders from {args.orders.name}: {got.backlog} from before the "
+            f"shift, waiting at {start}; {got.after_shift} after the shift ends, left out"
         )
     return 0
 

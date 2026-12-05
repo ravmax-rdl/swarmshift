@@ -211,9 +211,11 @@ def test_run_imports_orders_and_says_what_it_left_out(tmp_path, capsys):
     out = tmp_path / "r.json.gz"
     args = ["run", "--scenario", "data/scenarios/tiny-full.yaml", "--orders", str(csv)]
     assert main([*args, "-o", str(out)]) == 0
-    said = capsys.readouterr().out
-    assert "2 orders from orders.csv" in said and "1 from before the shift waits at 06:00" in said
-    assert "1 after the shift ends left out" in said
+    said = capsys.readouterr().out.strip()
+    assert said == (
+        "2 orders from orders.csv: 1 from before the shift, waiting at 06:00; "
+        "1 after the shift ends, left out"
+    )
     assert read_log(out).header.params.orders_file.startswith("orders.csv#")
 
 
