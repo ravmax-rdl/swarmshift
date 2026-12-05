@@ -114,9 +114,11 @@ Each run writes a self-contained event log: the layout, every move, wait, pick a
 
 | Command | What it does |
 | --- | --- |
-| `swarmshift run --scenario peak --policy fifo --seed N [--orders-pct 130] [--param k_star=2] [--set staff_absent=0.15] [--overrides o.yaml] -o out.json.gz` | Simulate one shift under `fifo`, `greedy`, `hungarian` or `swarmshift` and write its log (`--scenario` takes a name in `data/scenarios` or a file; seeds 0–999, order volume 50–200%; `--param` overrides one of the policy's parameters; `--set` replaces the scenario's `staff_absent` or `scans_missing` share, 0 to 0.5, or its `orders`, 0.5 to 2; `--overrides` adds a YAML list of supervisor overrides; `--orders o.csv [--locations l.csv]` replaces the generated orders with a WMS export, see [Data](#data)) |
+| `swarmshift run --scenario peak --policy fifo --seed N [--orders-pct 130] [--param k_star=2] [--set staff_absent=0.15] [--overrides o.yaml] -o out.json.gz` | Simulate one shift under `fifo`, `greedy`, `hungarian` or `swarmshift` and write its log (`--scenario` takes a name in `data/scenarios` or a file; seeds 0–999, order volume 50–200%; `--param` overrides one of the policy's parameters; `--set` replaces the scenario's `staff_absent` or `scans_missing` share, 0 to 0.5, or its `orders`, `task_times` or `staff`, 0.5 to 2; `--overrides` adds a YAML list of supervisor overrides; `--orders o.csv [--locations l.csv]` replaces the generated orders with a WMS export, see [Data](#data)) |
 | `swarmshift serve [--runs runs] [--static web/dist] [--scenarios data/scenarios]` | Serve logs at `/api/runs`, new runs at `POST /api/runs`, and the viewer at `/` |
-| `swarmshift log schema -o schema.json` | Write the log's JSON Schema; the viewer's types are generated from it |
+| `swarmshift grid [--suite main\|sensitivity] [--runs runs] [--seeds 0-9] [--workers N]` | Run the 240-run grid (six scenarios, four policies, seeds 0–9) in parallel into `summary.json`, with the 24 seed-0 logs and `index.json`; `--suite sensitivity` runs the 120-run sensitivity check into `sensitivity.json`; `--scenario` and `--policy` narrow it |
+| `swarmshift report summary.json [--wage-lkr X]` | Print a grid's tables in markdown: mean ± sd (min to max) over seeds, each policy against FIFO, the targets, and the command that reproduces each table; `--wage-lkr` prices overtime as a labelled assumption |
+| `swarmshift log schema [--summary] -o schema.json` | Write the log's JSON Schema, or with `--summary` the grid summary's; the viewer's types are generated from them |
 | `swarmshift index --runs DIR` | List the runs in a folder as `index.json` |
 | `swarmshift data fetch`, then `swarmshift data build` | Download UCI Online Retail II and rebuild the demand profile from it |
 
@@ -126,7 +128,7 @@ The viewer can also open a log file you drop on the page, or `?log=<url>`.
 
 | Part | State |
 | --- | --- |
-| Floor geometry, single-file lanes, FIFO policy, event log (schema v1.5.0), KPI counters, CLI | Working, covered by tests and three golden logs |
+| Floor geometry, single-file lanes, FIFO policy, event log (schema v1.6.0), KPI counters, CLI | Working, covered by tests and three golden logs |
 | Replay viewer (React and PixiJS): floor, playback, run picker, file drop | Working, with an end-to-end browser test |
 | Local API, `serve` and `demo` | Working |
 | CI on Linux and Windows; deploys to Cloudflare Pages and a Hugging Face Space | Written; deploys switch on once the accounts are set up |
@@ -134,7 +136,8 @@ The viewer can also open a log file you drop on the page, or `?log=<url>`.
 | Docks, bulk reserve, overflow slots and the vehicle pool; replenishment, inbound unloading and putaway, outbound loading with truck cut-offs, the cycle-count sweep | Working on the `tiny-full` and `peak` scenarios; the viewer draws vehicles and riders |
 | Time separation, the driver's check and back-out (Swarmshift only) | Working; tests check that trucks and pickers never share an aisle under Swarmshift |
 | Scans and what the system learns from them, wrong stock records and the counts that fix them, duplicate scans and count mismatches, breakdowns, absences, breaks, temporary staff and supervisor overrides | Working, with every fault at its bound tested under each policy; the viewer shows breaks, searches, down vehicles and absences |
-| Orders shaped by UCI Online Retail II, volume calibration, all eight scenarios and the CSV order import; Swarmshift's reserve pool, fairness limits and overflow placer | Working, covered by tests; KPI results wait for the full grid |
+| Orders shaped by UCI Online Retail II, volume calibration, all eight scenarios and the CSV order import; Swarmshift's reserve pool, fairness limits and overflow placer | Working, covered by tests |
+| The grid runner, `summary.json`, the report and the sensitivity check | Working, covered by tests; the deploy runs the grid for the hosted viewer |
 | Running a new scenario from the viewer (`POST /api/runs`, a run form, order volume) | Working locally, with API and browser tests; hosted once the deploys are on |
 | Forecaster, task-time model, scan anomaly detector, Optuna tuning; each kept only if a test shows a gain | 5–8 Dec |
 | Test results for a normal and a stress scenario against FIFO | 8 Dec |
