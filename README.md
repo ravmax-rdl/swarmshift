@@ -114,7 +114,7 @@ Each run writes a self-contained event log: the layout, every move, wait, pick a
 
 | Command | What it does |
 | --- | --- |
-| `swarmshift run --scenario … --policy fifo --seed N [--orders-pct 130] [--param k_star=2] [--set staff_absent=0.15] [--overrides o.yaml] -o out.json.gz` | Simulate one shift under `fifo`, `greedy`, `hungarian` or `swarmshift` and write its log (seeds 0–999, order volume 50–200%; `--param` overrides one of the policy's parameters; `--set` replaces the scenario's `staff_absent` or `scans_missing` share, 0 to 0.5, or its `orders`, 0.5 to 2; `--overrides` adds a YAML list of supervisor overrides; `--orders o.csv [--locations l.csv]` replaces the generated orders with a WMS export, see [Data](#data)) |
+| `swarmshift run --scenario peak --policy fifo --seed N [--orders-pct 130] [--param k_star=2] [--set staff_absent=0.15] [--overrides o.yaml] -o out.json.gz` | Simulate one shift under `fifo`, `greedy`, `hungarian` or `swarmshift` and write its log (`--scenario` takes a name in `data/scenarios` or a file; seeds 0–999, order volume 50–200%; `--param` overrides one of the policy's parameters; `--set` replaces the scenario's `staff_absent` or `scans_missing` share, 0 to 0.5, or its `orders`, 0.5 to 2; `--overrides` adds a YAML list of supervisor overrides; `--orders o.csv [--locations l.csv]` replaces the generated orders with a WMS export, see [Data](#data)) |
 | `swarmshift serve [--runs runs] [--static web/dist] [--scenarios data/scenarios]` | Serve logs at `/api/runs`, new runs at `POST /api/runs`, and the viewer at `/` |
 | `swarmshift log schema -o schema.json` | Write the log's JSON Schema; the viewer's types are generated from it |
 | `swarmshift index --runs DIR` | List the runs in a folder as `index.json` |
@@ -205,7 +205,7 @@ Peak's order volume is a stress setting, not a measured season. The seasonality 
 **Your own orders.** `swarmshift run` takes a WMS export in place of generated orders:
 
 ```sh
-uv run swarmshift run --scenario data/scenarios/peak.yaml --policy swarmshift --seed 0 \
+uv run swarmshift run --scenario peak --policy swarmshift --seed 0 \
   --orders data/samples/orders.csv --locations data/samples/locations.csv -o sample.json.gz
 ```
 

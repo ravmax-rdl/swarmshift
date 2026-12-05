@@ -608,6 +608,7 @@ That is 120 more runs, reported beside the main grid.
 **CLI**
 - `swarmshift run --scenario peak --policy swarmshift --seed 3 [--set staff_absent=0.2 ...] [--overrides file.yaml] -o out.json.gz`
   - **(my call, 5 Dec)** `--set` takes `staff_absent` and `scans_missing` (0 to 0.5) and `orders` (0.5 to 2), each a share that replaces the scenario's, in whole percentages. `--overrides` is a YAML list of overrides. An unknown key, a value out of range, or an override that doesn't fit the scenario exits 2 and names it.
+  - **(5 Dec)** `--scenario` takes a name in `data/scenarios` or a file. A scenario it can't find exits 2 and lists the names it has.
   - **(my call, 5 Dec)** `--orders export.csv [--locations locations.csv]` replaces the generated orders (§5.3). A file that doesn't fit exits 2 and names the row and column, and so does `--orders` with an order volume other than 100%.
 - `swarmshift grid`
   - Runs all 6 × 4 × 10 = 240 runs in parallel processes and writes `summary.json`.
