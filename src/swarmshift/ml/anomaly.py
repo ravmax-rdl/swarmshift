@@ -29,6 +29,7 @@ from typing import NamedTuple
 import numpy as np
 
 from swarmshift.floor.layout import Layout
+from swarmshift.ml.samples import Table
 
 SCAN_FEATURES = ("distance_m", "log_since_s", "copies", "off")
 NEVER_S = 8 * 3600  # seconds since the last scan, for an SKU not scanned yet this shift
@@ -192,19 +193,28 @@ class Detector:
         return cls(Forest(arrays), threshold)
 
 
-def _matrix(rows: Sequence[ScanRow]) -> np.ndarray:
-    return np.array([r.features for r in rows], dtype=float)
+def table(rows: Sequence[ScanRow] | Table) -> Table:
+    """Scan rows as arrays; `labelled` says whether a scan carries any injected error."""
+    if isinstance(rows, Table):
+        return rows
+    return Table.of(
+        [r.features for r in rows],
+        len(SCAN_FEATURES),
+        labelled=np.array([bool(r.labels) for r in rows], dtype=bool),
+        rule=np.array([r.rule for r in rows], dtype=bool),
+    )
 
 
-def train_detector(rows: Sequence[ScanRow], contamination: float) -> Detector:
+def train_detector(rows: Sequence[ScanRow] | Table, contamination: float) -> Detector:
     from sklearn.ensemble import IsolationForest
 
+    x = table(rows).x.astype(np.float32)
     fitted = IsolationForest(
         n_estimators=TREES,
-        max_samples=min(SAMPLES, len(rows)),
+        max_samples=min(SAMPLES, len(x)),
         contamination=contamination,
         random_state=0,
-    ).fit(_matrix(rows).astype(np.float32))
+    ).fit(x)
     return Detector(Forest.from_sklearn(fitted), -fitted.offset_)
 
 
@@ -219,14 +229,14 @@ def _rates(flagged: np.ndarray, positive: np.ndarray) -> dict[str, float | int |
     }
 
 
-def detector_scores(rows: Sequence[ScanRow], detector) -> dict:
+def detector_scores(rows: Sequence[ScanRow] | Table, detector) -> dict:
     """Precision and recall against the injected errors, for the rule alone, the model
     alone and the two together."""
-    positive = np.array([bool(r.labels) for r in rows])
-    rule = np.array([r.rule for r in rows])
-    model = detector.score(_matrix(rows)) > detector.threshold
+    t = table(rows)
+    positive, rule = t.cols["labelled"], t.cols["rule"]
+    model = detector.score(t.x) > detector.threshold
     return {
-        "scans": len(rows),
+        "scans": len(t),
         "anomalies": int(positive.sum()),
         "rule": _rates(rule, positive),
         "model": _rates(model, positive),

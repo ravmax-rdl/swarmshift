@@ -133,3 +133,41 @@ def test_the_trained_models_drive_a_run(tmp_path):
     assert code == 0
     header = json.loads(gzip.decompress(out.read_bytes()))["header"]
     assert header["params"]["models"] == ["anomaly", "forecaster", "task_times"]
+
+
+def test_packed_rows_train_the_same_models_as_the_rows_they_pack():
+    from swarmshift.ml.anomaly import detector_scores, train_detector
+    from swarmshift.ml.forecast import forecast_mae, train_forecaster
+    from swarmshift.ml.task_times import task_time_mae, train_task_times
+    from swarmshift.ml.train import Packed, pack
+
+    spec = RunSpec(scenario=Path("data/scenarios/tiny-full.yaml"), seed=100)
+    rows = run(spec, models=ModelSet.none(), collect=True).samples
+    packed = Packed.concat([pack(rows)])
+    assert len(packed.scans) == len(rows.scans) and len(packed.tasks) == len(rows.tasks)
+    f = train_forecaster(rows.forecast)
+    assert forecast_mae(packed.forecast, f) == forecast_mae(rows.forecast, f)
+    assert train_forecaster(packed.forecast).booster.model_to_string() == (
+        f.booster.model_to_string()
+    )
+    t = train_task_times(packed.tasks)
+    assert task_time_mae(packed.tasks, t) == task_time_mae(rows.tasks, train_task_times(rows.tasks))
+    d = train_detector(packed.scans, 0.05)
+    assert detector_scores(packed.scans, d) == detector_scores(rows.scans, d)
+
+
+def test_packed_runs_concatenate_in_order():
+    from swarmshift.ml.train import Packed, pack
+
+    one, two = (
+        run(
+            RunSpec(scenario=Path("data/scenarios/tiny-full.yaml"), seed=s),
+            models=ModelSet.none(),
+            collect=True,
+        ).samples
+        for s in (100, 101)
+    )
+    both = Packed.concat([pack(one), pack(two)])
+    first = len(one.tasks)
+    assert both.tasks.x[first].tolist() == list(two.tasks[0].features)
+    assert [t.scenario for t in both.flow] == ["tiny-full", "tiny-full"]

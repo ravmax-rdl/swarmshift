@@ -14,14 +14,18 @@ from __future__ import annotations
 
 import traceback
 from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
+
+import numpy as np
 
 from swarmshift.grid.runner import GridError, pool_map
 from swarmshift.grid.suites import SUITES, TEST_SEEDS
+from swarmshift.ml import anomaly, forecast, task_times
 from swarmshift.ml.anomaly import detector_scores, train_detector
-from swarmshift.ml.flow import flow_density
+from swarmshift.ml.flow import FlowTally, flow_density
 from swarmshift.ml.forecast import forecast_mae, train_forecaster
-from swarmshift.ml.samples import Samples
+from swarmshift.ml.samples import Samples, Table
 from swarmshift.ml.store import FILES, ModelSet, file_label, read_manifest, update_manifest
 from swarmshift.ml.task_times import task_time_mae, train_task_times
 from swarmshift.sim.engine import RunSpec, run
@@ -33,7 +37,35 @@ FLOW_FROM = "peak"
 POLICY = "fifo"
 
 
-def _collect(spec: RunSpec) -> Samples:
+@dataclass(frozen=True)
+class Packed:
+    """A run's training rows as tables, as a worker sends them back."""
+
+    forecast: Table
+    tasks: Table
+    scans: Table
+    flow: list[FlowTally]
+
+    @staticmethod
+    def concat(parts: Sequence[Packed]) -> Packed:
+        return Packed(
+            Table.concat([p.forecast for p in parts]),
+            Table.concat([p.tasks for p in parts]),
+            Table.concat([p.scans for p in parts]),
+            [t for p in parts for t in p.flow],
+        )
+
+
+def pack(samples: Samples) -> Packed:
+    return Packed(
+        forecast.table(samples.forecast),
+        task_times.table(samples.tasks),
+        anomaly.table(samples.scans),
+        list(samples.flow),
+    )
+
+
+def _collect(spec: RunSpec) -> Packed:
     try:
         result = run(spec, models=ModelSet.none(), collect=True)
     except Exception as exc:  # sent back as text: not every exception pickles
@@ -42,7 +74,7 @@ def _collect(spec: RunSpec) -> Samples:
         name = f"{Path(spec.scenario).stem} seed {spec.seed}"
         raise GridError(f"{name} failed: {type(exc).__name__}: {exc}{where}") from None
     assert result.samples is not None
-    return result.samples
+    return pack(result.samples)
 
 
 def collect_samples(
@@ -50,18 +82,15 @@ def collect_samples(
     seeds: Iterable[int],
     workers: int,
     scenarios_dir: Path = SCENARIOS,
-    on_done: Callable[[Samples, int, int], None] | None = None,
-) -> Samples:
+    on_done: Callable[[Packed, int, int], None] | None = None,
+) -> Packed:
     """The training rows of FIFO runs with no models, merged in scenario and seed order."""
     specs = [
         RunSpec(scenario=Path(scenarios_dir) / f"{s}.yaml", policy=POLICY, seed=seed, models=())
         for s in scenarios
         for seed in seeds
     ]
-    merged = Samples()
-    for part in pool_map(_collect, specs, workers, on_done):
-        merged.extend(part)
-    return merged
+    return Packed.concat(pool_map(_collect, specs, workers, on_done))
 
 
 def seeds_text(seeds: Sequence[int]) -> str:
@@ -72,9 +101,9 @@ def seeds_text(seeds: Sequence[int]) -> str:
     return ",".join(str(s) for s in seeds)
 
 
-def _contamination(samples: Samples) -> float:
+def _contamination(samples: Packed) -> float:
     """The share of scans with an injected error, kept where IsolationForest accepts it."""
-    share = sum(1 for r in samples.scans if r.labels) / max(1, len(samples.scans))
+    share = float(np.mean(samples.scans.cols["labelled"])) if len(samples.scans) else 0.0
     return min(0.5, max(0.001, share))
 
 
@@ -86,7 +115,7 @@ def train_all(
     scenarios: Sequence[str] = TRAIN_SCENARIOS,
     scenarios_dir: Path = SCENARIOS,
     flow_from: str = FLOW_FROM,
-    on_done: Callable[[Samples, int, int], None] | None = None,
+    on_done: Callable[[Packed, int, int], None] | None = None,
 ) -> dict:
     """Train every model, write it and its figures to `models_dir`, and return the figures
     as the manifest holds them. Training seeds may not include any test seed."""
@@ -99,18 +128,18 @@ def train_all(
     test = collect_samples(scenarios, test_seeds, workers, scenarios_dir, on_done)
 
     forecaster = train_forecaster(train.forecast)
-    task_times = train_task_times(train.tasks)
+    times = train_task_times(train.tasks)
     contamination = _contamination(train)
     detector = train_detector(train.scans, contamination)
 
     d = Path(models_dir)
     d.mkdir(parents=True, exist_ok=True)
     forecaster.save(d / FILES["forecaster"])
-    task_times.save(d / FILES["task_times"])
+    times.save(d / FILES["task_times"])
     detector.save(d / FILES["anomaly"])
 
     f_mae, f_base = forecast_mae(test.forecast, forecaster)
-    t_mae, t_standard = task_time_mae(test.tasks, task_times)
+    t_mae, t_standard = task_time_mae(test.tasks, times)
     scores = detector_scores(test.scans, detector)
     figures = {
         "training": {

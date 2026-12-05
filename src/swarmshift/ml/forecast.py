@@ -18,6 +18,8 @@ from typing import NamedTuple
 import lightgbm as lgb
 import numpy as np
 
+from swarmshift.ml.samples import Table
+
 FORECAST_CLASSES = ("pick", "replenish", "putaway", "unload", "load")
 FEATURES = (
     "cls",  # the class's index in FORECAST_CLASSES
@@ -121,18 +123,27 @@ class Forecaster:
         }
 
 
-def _matrix(rows: Sequence[ForecastRow]) -> np.ndarray:
-    return np.array([r.features for r in rows], dtype=float)
+def table(rows: Sequence[ForecastRow] | Table) -> Table:
+    if isinstance(rows, Table):
+        return rows
+    return Table.of(
+        [r.features for r in rows],
+        len(FEATURES),
+        target=np.array([r.target for r in rows], dtype=float),
+        baseline=np.array([r.baseline for r in rows], dtype=float),
+    )
 
 
-def train_forecaster(rows: Sequence[ForecastRow]) -> Forecaster:
-    data = lgb.Dataset(_matrix(rows), np.array([r.target for r in rows], dtype=float))
+def train_forecaster(rows: Sequence[ForecastRow] | Table) -> Forecaster:
+    t = table(rows)
+    data = lgb.Dataset(t.x, t.cols["target"])
     return Forecaster(lgb.train(LGB_PARAMS, data, num_boost_round=ROUNDS))
 
 
-def forecast_mae(rows: Sequence[ForecastRow], forecaster) -> tuple[float, float]:
+def forecast_mae(rows: Sequence[ForecastRow] | Table, forecaster) -> tuple[float, float]:
     """Mean absolute error of the forecaster and of the moving average, over every row."""
-    target = np.array([r.target for r in rows], dtype=float)
-    model = float(np.mean(np.abs(forecaster.predict_rows(_matrix(rows)) - target)))
-    baseline = float(np.mean(np.abs(np.array([r.baseline for r in rows]) - target)))
+    t = table(rows)
+    target = t.cols["target"]
+    model = float(np.mean(np.abs(forecaster.predict_rows(t.x) - target)))
+    baseline = float(np.mean(np.abs(t.cols["baseline"] - target)))
     return model, baseline

@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING, NamedTuple
 import lightgbm as lgb
 import numpy as np
 
+from swarmshift.ml.samples import Table
+
 if TYPE_CHECKING:
     from swarmshift.observe.state import TaskView
     from swarmshift.policies.estimate import Estimator
@@ -88,19 +90,26 @@ class TaskTimeModel:
         return float(self.predict_rows(np.array([features], dtype=float))[0])
 
 
-def _matrix(rows: Sequence[TaskRow]) -> np.ndarray:
-    return np.array([r.features for r in rows], dtype=float)
+def table(rows: Sequence[TaskRow] | Table) -> Table:
+    if isinstance(rows, Table):
+        return rows
+    return Table.of(
+        [r.features for r in rows],
+        len(TASK_FEATURES),
+        standard_s=np.array([r.standard_s for r in rows], dtype=float),
+        actual_s=np.array([r.actual_s for r in rows], dtype=float),
+    )
 
 
-def train_task_times(rows: Sequence[TaskRow]) -> TaskTimeModel:
-    extra = np.array([r.actual_s - r.standard_s for r in rows], dtype=float)
-    data = lgb.Dataset(_matrix(rows), extra)
+def train_task_times(rows: Sequence[TaskRow] | Table) -> TaskTimeModel:
+    t = table(rows)
+    data = lgb.Dataset(t.x, t.cols["actual_s"] - t.cols["standard_s"])
     return TaskTimeModel(lgb.train(LGB_PARAMS, data, num_boost_round=ROUNDS))
 
 
-def task_time_mae(rows: Sequence[TaskRow], model) -> tuple[float, float]:
+def task_time_mae(rows: Sequence[TaskRow] | Table, model) -> tuple[float, float]:
     """Mean absolute error in seconds of the model and of standard times, over every row."""
-    actual = np.array([r.actual_s for r in rows], dtype=float)
-    standard = np.array([r.standard_s for r in rows], dtype=float)
-    predicted = np.maximum(MIN_TASK_S, standard + model.predict_rows(_matrix(rows)))
+    t = table(rows)
+    actual, standard = t.cols["actual_s"], t.cols["standard_s"]
+    predicted = np.maximum(MIN_TASK_S, standard + model.predict_rows(t.x))
     return float(np.mean(np.abs(predicted - actual))), float(np.mean(np.abs(standard - actual)))
