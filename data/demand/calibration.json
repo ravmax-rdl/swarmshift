@@ -1,47 +1,72 @@
 {
- "target_busy": 0.75,
  "seeds": [
   100,
   109
  ],
  "normal": {
+  "target_busy": 0.75,
   "lines_per_hour": 334,
   "inbound_pallets": 18,
-  "busy": 0.7572
+  "busy": 0.7572,
+  "bisection": [
+   {
+    "lines_per_hour": 2100,
+    "busy": 0.9611
+   },
+   {
+    "lines_per_hour": 1150,
+    "busy": 0.9336
+   },
+   {
+    "lines_per_hour": 675,
+    "busy": 0.8987
+   },
+   {
+    "lines_per_hour": 438,
+    "busy": 0.856
+   },
+   {
+    "lines_per_hour": 319,
+    "busy": 0.7258
+   },
+   {
+    "lines_per_hour": 378,
+    "busy": 0.8283
+   },
+   {
+    "lines_per_hour": 348,
+    "busy": 0.7845
+   },
+   {
+    "lines_per_hour": 334,
+    "busy": 0.7572
+   }
+  ]
  },
- "bisection": [
-  {
-   "lines_per_hour": 2100,
-   "busy": 0.9611
-  },
-  {
-   "lines_per_hour": 1150,
-   "busy": 0.9336
-  },
-  {
-   "lines_per_hour": 675,
-   "busy": 0.8987
-  },
-  {
-   "lines_per_hour": 438,
-   "busy": 0.856
-  },
-  {
-   "lines_per_hour": 319,
-   "busy": 0.7258
-  },
-  {
-   "lines_per_hour": 378,
-   "busy": 0.8283
-  },
-  {
-   "lines_per_hour": 348,
-   "busy": 0.7845
-  },
-  {
-   "lines_per_hour": 334,
-   "busy": 0.7572
-  }
- ],
- "peak": null
+ "peak": {
+  "target_busy": 0.9,
+  "lines_per_hour": 912,
+  "times_normal": 2.731,
+  "cbsl_factor": 1.0901,
+  "inbound_pallets": 20,
+  "busy": 0.8991,
+  "bisection": [
+   {
+    "lines_per_hour": 2100,
+    "busy": 0.9489
+   },
+   {
+    "lines_per_hour": 1150,
+    "busy": 0.9158
+   },
+   {
+    "lines_per_hour": 675,
+    "busy": 0.8745
+   },
+   {
+    "lines_per_hour": 912,
+    "busy": 0.8991
+   }
+  ]
+ }
 }
