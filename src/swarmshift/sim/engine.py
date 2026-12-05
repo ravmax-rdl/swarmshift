@@ -54,13 +54,16 @@ from swarmshift.sim.records import Records
 from swarmshift.sim.rng import (
     MAX_FAULT_PCT,
     MAX_ORDERS_PCT,
+    MAX_SCALE_PCT,
     MAX_SEED,
     MIN_ORDERS_PCT,
+    MIN_SCALE_PCT,
     MIN_SEED,
     Streams,
 )
 from swarmshift.sim.scenario import Override, PersonSpec, load_scenario, scenario_sources
 from swarmshift.sim.scenario import fleet as fleet_of
+from swarmshift.sim.staffing import scale_staff, scale_task_times
 from swarmshift.sim.stock import Stock, Storage
 from swarmshift.sim.vehicles import Vehicle, VehiclePool
 from swarmshift.sim.work import assign_routes, draw_units, generate_pick_tasks, sweep_lists
@@ -80,6 +83,10 @@ class RunSpec(BaseModel):
     scans_missing_pct: int | None = Field(default=None, ge=0, le=MAX_FAULT_PCT)
     orders_csv: Path | None = None  # a WMS export of order lines, in place of generated orders
     locations_csv: Path | None = None  # its location master, mapping its codes to faces
+    # The sensitivity check's knobs: task times, and each cohort of people, as a percentage
+    # of the scenario's (None: as the scenario has them).
+    task_time_pct: int | None = Field(default=None, ge=MIN_SCALE_PCT, le=MAX_SCALE_PCT)
+    staff_pct: int | None = Field(default=None, ge=MIN_SCALE_PCT, le=MAX_SCALE_PCT)
 
     @model_validator(mode="after")
     def _import(self) -> RunSpec:
@@ -125,7 +132,7 @@ def params_hash(spec: RunSpec) -> str:
     }
     if resolved is not None:  # policies without parameters keep their thin-slice hashes
         key["policy_params"] = resolved
-    for name in ("absent_pct", "scans_missing_pct"):  # only when set, as with overrides
+    for name in ("absent_pct", "scans_missing_pct", "task_time_pct", "staff_pct"):  # when set
         if getattr(spec, name) is not None:
             key[name] = getattr(spec, name)
     scripted = resolve(scenario, spec.overrides)
@@ -194,9 +201,14 @@ def run(spec: RunSpec) -> RunResult:
     layout = load_layout(scenario.layout)
     scripted = run_overrides(scenario, spec.overrides, layout)
     assumptions = load_assumptions(scenario.assumptions)
+    if spec.task_time_pct is not None:
+        assumptions = scale_task_times(assumptions, spec.task_time_pct)
     streams = Streams(spec.seed)
     estimator = Estimator.from_assumptions(layout, assumptions)
-    people = sorted(scenario.people, key=lambda p: p.id)
+    staffed = (
+        scenario.people if spec.staff_pct is None else scale_staff(scenario.people, spec.staff_pct)
+    )
+    people = sorted(staffed, key=lambda p: p.id)
     absent_share = scenario.absent if spec.absent_pct is None else spec.absent_pct / 100
     absent = absent_people(people, absent_share, streams.absences)
     present = [p for p in people if p.id not in absent]
@@ -258,6 +270,8 @@ def run(spec: RunSpec) -> RunResult:
                 scans_missing_pct=spec.scans_missing_pct,
                 overrides=[as_strings(o) for o in scripted] or None,
                 orders_file=file_label(spec.orders_csv) if spec.orders_csv else None,
+                task_time_pct=spec.task_time_pct,
+                staff_pct=spec.staff_pct,
             ),
         )
     )

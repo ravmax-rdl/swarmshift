@@ -9,7 +9,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from swarmshift import __version__
-from swarmshift.sim.rng import MAX_FAULT_PCT, MAX_ORDERS_PCT, MAX_SEED, MIN_ORDERS_PCT, MIN_SEED
+from swarmshift.sim.rng import (
+    MAX_FAULT_PCT,
+    MAX_ORDERS_PCT,
+    MAX_SCALE_PCT,
+    MAX_SEED,
+    MIN_ORDERS_PCT,
+    MIN_SCALE_PCT,
+    MIN_SEED,
+)
 
 if TYPE_CHECKING:
     from swarmshift.sim.scenario import Override
@@ -19,6 +27,8 @@ SET_KEYS = {
     "orders": (MIN_ORDERS_PCT, MAX_ORDERS_PCT),
     "scans_missing": (0, MAX_FAULT_PCT),
     "staff_absent": (0, MAX_FAULT_PCT),
+    "task_times": (MIN_SCALE_PCT, MAX_SCALE_PCT),
+    "staff": (MIN_SCALE_PCT, MAX_SCALE_PCT),
 }
 
 
@@ -112,8 +122,8 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         metavar="KEY=VALUE",
-        help="staff_absent or scans_missing (0 to 0.5), or orders (0.5 to 2), as a share "
-        "replacing the scenario's, e.g. staff_absent=0.15 (repeatable)",
+        help="staff_absent or scans_missing (0 to 0.5), or orders, task_times or staff (0.5 to "
+        "2), as a share replacing the scenario's, e.g. staff_absent=0.15 (repeatable)",
     )
     run.add_argument(
         "--overrides", type=Path, metavar="FILE", help="a YAML list of supervisor overrides"
@@ -246,6 +256,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
             policy_params=overrides,
             absent_pct=shares.get("staff_absent"),
             scans_missing_pct=shares.get("scans_missing"),
+            task_time_pct=shares.get("task_times"),
+            staff_pct=shares.get("staff"),
             overrides=scripted,
             orders_csv=args.orders,
             locations_csv=args.locations,

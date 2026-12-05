@@ -52,6 +52,10 @@ def run_id_for(scenario: str, spec: RunSpec) -> str:
         run_id += f"-a{spec.absent_pct}"
     if spec.scans_missing_pct is not None:
         run_id += f"-m{spec.scans_missing_pct}"
+    if spec.task_time_pct is not None:
+        run_id += f"-t{spec.task_time_pct}"
+    if spec.staff_pct is not None:
+        run_id += f"-s{spec.staff_pct}"
     if spec.overrides:
         text = json.dumps([as_strings(o) for o in spec.overrides], sort_keys=True)
         run_id += f"-x{hashlib.sha256(text.encode()).hexdigest()[:8]}"
