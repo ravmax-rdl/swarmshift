@@ -85,7 +85,12 @@ export const move = (agent: string, t: number, t1: number, path: string[]): Even
 export const created = (
   task: string,
   t: number,
-  more: Partial<{ cls: "pick" | "replenish" | "putaway" | "unload" | "load" | "count"; node: string | null; dock: string | null; due: number | null }> = {},
+  more: Partial<{
+    cls: "pick" | "replenish" | "putaway" | "unload" | "load" | "count";
+    node: string | null;
+    dock: string | null;
+    due: number | null;
+  }> = {},
 ): Event => ({
   type: "task_created",
   t,
@@ -98,7 +103,13 @@ export const created = (
   lines: 1,
 });
 
-export const assign = (task: string, agent: string, t: number, scores: Record<string, number> = {}, reason = "why"): Event => ({
+export const assign = (
+  task: string,
+  agent: string,
+  t: number,
+  scores: Record<string, number> = {},
+  reason = "why",
+): Event => ({
   type: "assign",
   t,
   task,

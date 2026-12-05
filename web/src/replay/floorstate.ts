@@ -92,13 +92,31 @@ function outboundTrucks(departs: TruckDepartEvent[], dues: Map<string, number[]>
   for (const dock of docks) {
     let from = 0;
     for (const d of departs.filter((e) => e.dock === dock)) {
-      trucks.push({ dock, kind: "outbound", from, until: d.t, pallets: null, departs: d.t, onTime: d.orders_on_time, late: d.orders_late });
+      trucks.push({
+        dock,
+        kind: "outbound",
+        from,
+        until: d.t,
+        pallets: null,
+        departs: d.t,
+        onTime: d.orders_on_time,
+        late: d.orders_late,
+      });
       from = d.t;
     }
     // A truck still loading when the shift ends.
     const next = (dues.get(dock) ?? []).filter((due) => due > from).sort((a, b) => a - b)[0];
     if (next !== undefined) {
-      trucks.push({ dock, kind: "outbound", from, until: shiftMs, pallets: null, departs: next, onTime: null, late: null });
+      trucks.push({
+        dock,
+        kind: "outbound",
+        from,
+        until: shiftMs,
+        pallets: null,
+        departs: next,
+        onTime: null,
+        late: null,
+      });
     }
   }
   return trucks;
@@ -108,10 +126,21 @@ function inboundTrucks(arrivals: TruckArriveEvent[], tasks: TaskInfo[], shiftMs:
   return arrivals.map((a, i) => {
     // Its unload tasks: created at its dock from its arrival until the next truck there.
     const next = arrivals.slice(i + 1).find((b) => b.dock === a.dock)?.t ?? Infinity;
-    const unloads = tasks.filter((k) => k.cls === "unload" && k.dock === a.dock && k.created >= a.t && k.created < next);
+    const unloads = tasks.filter(
+      (k) => k.cls === "unload" && k.dock === a.dock && k.created >= a.t && k.created < next,
+    );
     const ends = unloads.map((k) => k.ended);
     const until = unloads.length && ends.every((e) => e !== null) ? Math.max(...(ends as number[])) : shiftMs;
-    return { dock: a.dock, kind: "inbound", from: a.t, until, pallets: a.pallets, departs: null, onTime: null, late: null };
+    return {
+      dock: a.dock,
+      kind: "inbound",
+      from: a.t,
+      until,
+      pallets: a.pallets,
+      departs: null,
+      onTime: null,
+      late: null,
+    };
   });
 }
 
@@ -191,7 +220,8 @@ export function buildFloorState(log: RunLog, timeline: Timeline): FloorState {
 
   const dues = new Map<string, number[]>();
   for (const task of ordered) {
-    if (task.cls === "load" && task.dock !== null && task.due !== null) dues.set(task.dock, [...(dues.get(task.dock) ?? []), task.due]);
+    if (task.cls === "load" && task.dock !== null && task.due !== null)
+      dues.set(task.dock, [...(dues.get(task.dock) ?? []), task.due]);
   }
   const trucks = [
     ...outboundTrucks(departs, dues, header.shift_ms),

@@ -125,7 +125,13 @@ test("a person's assignment at a time is their last one", () => {
 
 test("overrides and placements are listed in time order, and placements show for a while", () => {
   const fs = stateOf([
-    { type: "override", t: 600_000, spec: { t: "06:10", type: "reassign", task: "T1", worker: "W02" }, applied: false, reason: "no task T1" },
+    {
+      type: "override",
+      t: 600_000,
+      spec: { t: "06:10", type: "reassign", task: "T1", worker: "W02" },
+      applied: false,
+      reason: "no task T1",
+    },
     { type: "place", t: 100_000, task: "P1", sku: "SKU1", slots: ["s21"], rule: "larder", reason: "near its face" },
   ]);
   expect(fs.overrides.map((o) => o.applied)).toEqual([false]);
