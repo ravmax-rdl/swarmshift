@@ -227,3 +227,18 @@ def test_run_ids_name_scaled_task_times_and_staffing():
 
     spec = RunSpec(scenario=Path("data/scenarios/peak.yaml"), task_time_pct=80, staff_pct=120)
     assert run_id_for("peak", spec) == "peak-fifo-0-t80-s120"
+
+
+def test_a_branch_repeating_its_scenarios_overrides_is_named_as_without_them(runs, tmp_path):
+    """The viewer branches by sending back every override its log lists, then one more."""
+    scenarios = tmp_path / "scenarios"
+    scenarios.mkdir()
+    tiny = Path("data/scenarios/tiny.yaml").resolve()
+    (scenarios / "tiny-scripted.yaml").write_text(
+        f"name: tiny-scripted\nextends: {tiny}\noverrides:\n  - {json.dumps(OVERRIDE)}\n"
+    )
+    client = TestClient(create_app(runs, scenarios_dir=scenarios))
+    body = {"scenario": "tiny-scripted", "overrides": [OVERRIDE]}
+    job = wait_for(client, client.post("/api/runs", json=body).json()["id"])
+    assert (job["status"], job["run_id"]) == ("done", "tiny-scripted-fifo-0")
+    assert header_of(runs / "tiny-scripted-fifo-0.json.gz")["params"]["overrides"] == [OVERRIDE]

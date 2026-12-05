@@ -26,9 +26,25 @@ if TYPE_CHECKING:
     from swarmshift.sim.world import World
 
 
+def new_overrides(scenario: ScenarioSpec, extra: tuple[Override, ...]) -> tuple[Override, ...]:
+    """The run's overrides less those repeating the scenario's, one for one. A branch from
+    the viewer sends back every override its log lists, the scenario's among them, and each
+    still applies once."""
+    left = [as_strings(o) for o in scenario.overrides]
+    kept = []
+    for o in extra:
+        key = as_strings(o)
+        if key in left:
+            left.remove(key)
+        else:
+            kept.append(o)
+    return tuple(kept)
+
+
 def resolve(scenario: ScenarioSpec, extra: tuple[Override, ...]) -> list[Override]:
-    """The scenario's overrides and the run's, sorted stably by time."""
-    return sorted([*scenario.overrides, *extra], key=lambda o: scenario.at_s(o.t))
+    """The scenario's overrides and the run's new ones, sorted stably by time."""
+    items = [*scenario.overrides, *new_overrides(scenario, extra)]
+    return sorted(items, key=lambda o: scenario.at_s(o.t))
 
 
 def run_overrides(

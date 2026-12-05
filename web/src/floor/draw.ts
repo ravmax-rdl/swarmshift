@@ -95,6 +95,26 @@ export function floorMarks(layout: LogLayout): FloorMarks {
   return { docks: of("dock"), staging: of("staging"), parking: of("parking"), reserve: of("reserve"), overflow };
 }
 
+// Something dragged onto the floor to branch the run: a waiting task or a vehicle.
+export interface DragItem {
+  kind: "task" | "vehicle";
+  id: string;
+}
+
+// The item nearest a point within a distance, or null: where a dragged task or vehicle lands.
+export function nearest<T extends Point>(items: T[], at: Point, within: number): T | null {
+  let best: T | null = null;
+  let bestDistance = within;
+  for (const item of items) {
+    const d = Math.hypot(item.x - at.x, item.y - at.y);
+    if (d <= bestDistance) {
+      best = item;
+      bestDistance = d;
+    }
+  }
+  return best;
+}
+
 export interface Fit {
   scale: number;
   toScreen(p: Point): Point;

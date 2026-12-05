@@ -97,7 +97,13 @@ export function App() {
       {view === "board" ? (
         ready && <BoardView load={loadBoard} />
       ) : logs ? (
-        <ReplayView logs={logs} startMs={Number(params.get("t") ?? 0) || 0} runs={runs} runId={source?.runId} />
+        <ReplayView
+          logs={logs}
+          startMs={Number(params.get("t") ?? 0) || 0}
+          runs={runs}
+          runId={source?.runId}
+          apiBase={api === "up" && source?.kind === "api" ? API_BASE : undefined}
+        />
       ) : (
         ready && (
           <label className="block rounded-2xl border border-dashed border-input p-12 text-center">

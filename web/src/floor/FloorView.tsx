@@ -1,4 +1,5 @@
 import { type Application, Container } from "pixi.js";
+import { DRAG_TYPE } from "../branch";
 import { useEffect, useRef } from "react";
 import type { LogLayout } from "../log/types";
 import { formatClock, type PlaybackClock } from "../replay/clock";
@@ -9,11 +10,14 @@ import {
   AisleLayer,
   Camera,
   createApp,
+  type DragItem,
   drawFloor,
+  type Fit,
   type Focus,
   fitLayout,
   GateLayer,
   MarkerLayer,
+  nearest,
   PlaceLayer,
   TruckLayer,
 } from "./draw";
@@ -29,8 +33,13 @@ interface Props {
   selected?: string | null;
   onSelect?(agent: string): void;
   focus?: Focus | null;
+  // A task dropped on a worker (or on the vehicle they drive), or a vehicle on a dock,
+  // staging lane or parking bay.
+  onDropItem?(item: DragItem, target: string): void;
   className?: string;
 }
+
+const DROP_REACH_PX = 18;
 
 // Mounts a PixiJS application; its ticker drives the playback clock and redraws the floor.
 // Selection and focus are read from refs, so changing them doesn't rebuild the scene.
@@ -44,9 +53,11 @@ export function FloorView({
   selected = null,
   onSelect,
   focus = null,
+  onDropItem,
   className,
 }: Props) {
   const host = useRef<HTMLDivElement>(null);
+  const scene = useRef<{ fit: Fit; camera: Camera } | null>(null);
   const selectedRef = useRef(selected);
   const onSelectRef = useRef(onSelect);
   const focusRef = useRef<{ focus: Focus | null; seen: boolean }>({ focus, seen: false });
@@ -71,6 +82,7 @@ export function FloorView({
       const world = new Container();
       app.stage.addChild(world);
       const camera = new Camera(world, fit, width, height);
+      scene.current = { fit, camera };
       world.addChild(drawFloor(layout, fit));
       const aisles = new AisleLayer(layout, fit);
       const places = new PlaceLayer(layout, fit);
@@ -117,12 +129,52 @@ export function FloorView({
     });
     return () => {
       cancelled = true;
+      scene.current = null;
       app?.destroy(true);
     };
   }, [layout, shiftStart, timeline, floor, clock, drivesClock]);
+
+  // Where a drop lands: the worker nearest the pointer for a task, the place for a vehicle.
+  const dropTarget = (item: DragItem, clientX: number, clientY: number): string | null => {
+    const el = host.current;
+    const s = scene.current;
+    if (!el || !s) return null;
+    const box = el.getBoundingClientRect();
+    const at = s.camera.unproject(clientX - box.left, clientY - box.top);
+    const t = clock.tMs;
+    if (item.kind === "task") {
+      const people = timeline.agents.flatMap((id) => {
+        if (timeline.kindOf(id) !== "picker" || timeline.absent(id)) return [];
+        // A driver is drawn as their vehicle, so the drop finds them there.
+        const ride = timeline.ridingAt(id, t);
+        return [{ id, ...s.fit.toScreen(timeline.positionAt(ride ?? id, t)) }];
+      });
+      return nearest(people, at, DROP_REACH_PX)?.id ?? null;
+    }
+    const places = layout.nodes
+      .filter((n) => n.kind === "dock" || n.kind === "staging" || n.kind === "parking")
+      .map((n) => ({ id: n.id, ...s.fit.toScreen(n) }));
+    return nearest(places, at, DROP_REACH_PX * 1.5)?.id ?? null;
+  };
+
   return (
     <div
       ref={host}
+      onDragOver={(e) => {
+        if (onDropItem && e.dataTransfer.types.includes(DRAG_TYPE)) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
+      onDrop={(e) => {
+        const raw = e.dataTransfer.getData(DRAG_TYPE);
+        if (!onDropItem || !raw) return;
+        e.preventDefault();
+        e.stopPropagation(); // not a log file for the page to open
+        const item = JSON.parse(raw) as DragItem;
+        const target = dropTarget(item, e.clientX, e.clientY);
+        if (target) onDropItem(item, target);
+      }}
       className={className ?? "h-[560px] w-full overflow-hidden rounded-2xl border border-border"}
       data-testid="floor"
     />

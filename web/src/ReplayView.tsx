@@ -1,16 +1,19 @@
 import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { branchRequest, overrideMinute } from "./branch";
 import { Playback } from "./controls/Playback";
-import { type Focus } from "./floor/draw";
+import type { DragItem, Focus } from "./floor/draw";
 import { FloorView } from "./floor/FloorView";
 import { Legend } from "./floor/Legend";
 import type { RunLog } from "./log/types";
 import { KpiStrip } from "./panels/KpiStrip";
+import { BranchPanel, type Proposal } from "./panels/BranchPanel";
 import { OverrideCards } from "./panels/OverrideCards";
 import { ReasonCard } from "./panels/ReasonCard";
 import { formatClock, sharedClock, type Speed } from "./replay/clock";
 import { buildFloorState, type FloorState } from "./replay/floorstate";
 import { agentCount, runNotes } from "./replay/label";
 import { buildTimeline, type Timeline } from "./replay/timeline";
+import { requestRun, waitForRun } from "./runs";
 import type { RunInfo } from "./source";
 
 interface Run {
@@ -29,7 +32,10 @@ export interface ReplayProps {
   runs?: RunInfo[]; // runs to offer for side-by-side comparison
   runId?: string; // the first run's id in that list
   children?: ReactNode; // shown above the floors (director callouts)
+  apiBase?: string; // set when the run server answers and this run came from it: branching is on
 }
+
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 function RunLabel({ run }: { run: Run }) {
   const { run: spec, params } = run.log.header;
@@ -51,6 +57,7 @@ export function ReplayView({
   runs = [],
   runId,
   children,
+  apiBase,
 }: ReplayProps) {
   const built = useMemo(
     () =>
@@ -80,6 +87,48 @@ export function ReplayView({
 
   const main = built[0]!;
   const split = built.length > 1;
+  const canBranch = apiBase !== undefined && runId !== undefined && !split;
+  const [proposal, setProposal] = useState<Proposal | null>(null);
+  const [branchStatus, setBranchStatus] = useState<string | null>(null);
+  const [branchError, setBranchError] = useState<string | null>(null);
+  const refused = (() => {
+    const req = branchRequest(main.log.header, {});
+    return "refused" in req ? req.refused : null;
+  })();
+  const propose = (item: DragItem, target: string) => {
+    if (!canBranch || refused || clock.playing) return;
+    const { shift_start: start } = main.log.header;
+    const visible = item.kind === "task" ? (main.floor.tasks.get(item.id)?.visible ?? Infinity) : -Infinity;
+    const { clock: t, atMs } = overrideMinute(start, clock.tMs, visible);
+    if (atMs >= main.timeline.durationMs) {
+      setBranchError("The shift ends before that minute.");
+      return;
+    }
+    setBranchError(null);
+    setProposal({
+      override:
+        item.kind === "task"
+          ? { t, type: "reassign", task: item.id, worker: target }
+          : { t, type: "send_vehicle", vehicle: item.id, to: target },
+      atMs,
+    });
+  };
+  const confirm = async () => {
+    if (!proposal || apiBase === undefined || runId === undefined) return; // "" is the same-origin API
+    const req = branchRequest(main.log.header, proposal.override);
+    if ("refused" in req) return;
+    setBranchError(null);
+    setBranchStatus("Queued");
+    try {
+      const job = await requestRun(apiBase, req);
+      setBranchStatus("Simulating the rest of the shift");
+      const branchId = job.status === "done" ? job.run_id : await waitForRun(apiBase, job.id);
+      window.location.search = `?run=${encodeURIComponent(runId)}&vs=${encodeURIComponent(branchId)}&t=${proposal.atMs}`;
+    } catch (e) {
+      setBranchStatus(null);
+      setBranchError(message(e)); // the floor keeps playing; the proposal stays to retry or cancel
+    }
+  };
   const picked = (pane: number) => (selected?.pane === pane ? selected.agent : null);
   const pick = (pane: number) => (agent: string | null) => setSelected(agent ? { pane, agent } : null);
   const floorOf = (run: Run, pane: number, className?: string) => (
@@ -93,6 +142,7 @@ export function ReplayView({
       selected={picked(pane)}
       onSelect={pick(pane)}
       focus={focus}
+      onDropItem={canBranch && pane === 0 ? propose : undefined}
       className={className}
     />
   );
@@ -181,7 +231,28 @@ export function ReplayView({
               <Playback clock={clock} playing={view.playing} tMs={view.tMs} onChange={sync} />
               <Legend kStar={String(main.floor.kStar)} />
             </div>
-            <aside className="flex flex-col gap-3">{panels(main, 0)}</aside>
+            <aside className="flex flex-col gap-3">
+              {panels(main, 0)}
+              {canBranch && (
+                <BranchPanel
+                  agents={main.log.header.agents}
+                  layout={main.log.header.layout}
+                  floor={main.floor}
+                  tMs={view.tMs}
+                  playing={view.playing}
+                  refused={refused}
+                  proposal={proposal}
+                  status={branchStatus}
+                  error={branchError}
+                  onPropose={propose}
+                  onConfirm={() => void confirm()}
+                  onCancel={() => {
+                    setProposal(null);
+                    setBranchError(null);
+                  }}
+                />
+              )}
+            </aside>
           </div>
         </>
       )}

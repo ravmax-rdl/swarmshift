@@ -25,7 +25,7 @@ from swarmshift.log.index import LOG_SUFFIX, RunInfo, build_index
 from swarmshift.log.models import SCHEMA_VERSION
 from swarmshift.policies.base import policy_names
 from swarmshift.sim.engine import RunSpec, run
-from swarmshift.sim.overrides import run_overrides
+from swarmshift.sim.overrides import new_overrides, run_overrides
 from swarmshift.sim.rng import MAX_FAULT_PCT, MAX_ORDERS_PCT, MAX_SEED, MIN_ORDERS_PCT, MIN_SEED
 from swarmshift.sim.scenario import MAX_OVERRIDES, Override, load_scenario
 
@@ -125,17 +125,20 @@ def create_app(
             raise HTTPException(status_code=422, detail=f"unknown scenario '{req.scenario}'")
         if req.policy not in policy_names():
             raise HTTPException(status_code=422, detail=f"unknown policy '{req.policy}'")
+        path = scenarios_dir / f"{req.scenario}.yaml"
+        scenario = load_scenario(path)
         spec = RunSpec(
-            scenario=scenarios_dir / f"{req.scenario}.yaml",
+            scenario=path,
             policy=req.policy,
             seed=req.seed,
             orders_pct=req.orders_pct,
             absent_pct=req.absent_pct,
             scans_missing_pct=req.scans_missing_pct,
-            overrides=tuple(req.overrides),
+            # A branch repeats the scenario's own overrides; they don't name the run.
+            overrides=new_overrides(scenario, tuple(req.overrides)),
         )
         try:  # the same check a run makes, so a bad override is a 422, not a failed job
-            run_overrides(load_scenario(spec.scenario), spec.overrides)
+            run_overrides(scenario, spec.overrides)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
         try:
