@@ -153,6 +153,27 @@ def _cmd_grid(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_report(args: argparse.Namespace) -> int:
+    from pydantic import ValidationError
+
+    from swarmshift.grid.report import render
+    from swarmshift.grid.summary import GridSummary
+
+    if args.wage_lkr is not None and not (math.isfinite(args.wage_lkr) and args.wage_lkr > 0):
+        print("swarmshift report: --wage-lkr must be above 0", file=sys.stderr)
+        return 2
+    try:
+        summary = GridSummary.model_validate_json(args.summary.read_bytes())
+    except OSError as exc:
+        print(f"swarmshift report: {args.summary}: {exc.strerror or exc}", file=sys.stderr)
+        return 2
+    except ValidationError:
+        print(f"swarmshift report: {args.summary} is not a grid summary", file=sys.stderr)
+        return 2
+    sys.stdout.write(render(summary, args.wage_lkr))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="swarmshift", description=__doc__)
     parser.add_argument("--version", action="store_true", help="print the version and exit")
@@ -218,6 +239,14 @@ def build_parser() -> argparse.ArgumentParser:
     grid.add_argument("--policy", action="append", help="a policy (repeatable)")
     grid.add_argument("--scenarios", type=Path, default=Path("data/scenarios"))
     grid.add_argument("--workers", type=int, default=os.cpu_count() or 1)
+
+    report = commands.add_parser("report", help="print a grid summary's tables as markdown")
+    report.add_argument(
+        "summary", type=Path, metavar="FILE", help="summary.json or sensitivity.json"
+    )
+    report.add_argument(
+        "--wage-lkr", type=float, metavar="X", help="price overtime at X rupees an hour"
+    )
 
     index = commands.add_parser("index", help="write index.json listing the runs in a folder")
     index.add_argument("--runs", type=Path, required=True)
@@ -395,6 +424,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "grid":
         return _cmd_grid(args)
+    if args.command == "report":
+        return _cmd_report(args)
     if args.command == "index":
         from swarmshift.log.index import write_index
 
