@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { BoardView } from "./board/BoardView";
 import { FloorView } from "./floor/FloorView";
 import { Playback } from "./controls/Playback";
 import { RunForm } from "./controls/RunForm";
@@ -9,7 +10,8 @@ import { agentCount, runNotes } from "./replay/label";
 import { buildFloorState } from "./replay/floorstate";
 import { buildTimeline } from "./replay/timeline";
 import { currentRun, waitForApi } from "./runs";
-import { type RunInfo, resolveSource } from "./source";
+import { cn } from "@/lib/utils";
+import { loadSummary, type RunInfo, resolveSource, type SourceKind } from "./source";
 import "./app.css";
 
 export const API_BASE: string = import.meta.env.VITE_API_BASE ?? "";
@@ -61,6 +63,8 @@ function Replay({ log, startMs }: { log: RunLog; startMs: number }) {
 
 export function App() {
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
+  const view = params.get("view") === "board" ? "board" : "replay";
+  const [kind, setKind] = useState<SourceKind | null>(null);
   const [log, setLog] = useState<RunLog | null>(null);
   const [runs, setRuns] = useState<RunInfo[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -71,16 +75,18 @@ export function App() {
     resolveSource(params, API_BASE)
       .then(async (source) => {
         setRuns(source.runs);
+        setKind(source.kind);
         if (source.kind === "api") setApi("up");
         else if (API_BASE) {
           setApi("waking");
           void waitForApi(API_BASE).then((up) => setApi(up ? "up" : "down"));
         }
-        if (source.logUrl) setLog(await loadLogFromUrl(source.logUrl));
+        if (view === "replay" && source.logUrl) setLog(await loadLogFromUrl(source.logUrl));
       })
       .catch((e) => setError(message(e)))
       .finally(() => setReady(true));
-  }, [params]);
+  }, [params, view]);
+  const loadBoard = useCallback((suite: string) => loadSummary(kind ?? "static", API_BASE, suite), [kind]);
 
   const openFile = async (file: File | undefined) => {
     if (!file) return;
@@ -101,15 +107,34 @@ export function App() {
         void openFile(e.dataTransfer.files[0]);
       }}
     >
-      <h1 className="mb-4">
-        <img src="./logo.svg" alt="Swarmshift" className="block h-5 w-auto" />
-      </h1>
+      <header className="mb-4 flex items-center gap-6">
+        <h1>
+          <img src="./logo.svg" alt="Swarmshift" className="block h-5 w-auto" />
+        </h1>
+        <nav aria-label="Views" className="flex gap-4 text-xs">
+          {[
+            { id: "replay", name: "Replay", href: "?" },
+            { id: "board", name: "KPI board", href: "?view=board" },
+          ].map((v) => (
+            <a
+              key={v.id}
+              href={v.href}
+              aria-current={v.id === view ? "page" : undefined}
+              className={cn("hover:text-foreground", v.id === view && "text-foreground underline underline-offset-4")}
+            >
+              {v.name}
+            </a>
+          ))}
+        </nav>
+      </header>
       {error && (
         <p className="text-bad" data-testid="error">
           {error}
         </p>
       )}
-      {log ? (
+      {view === "board" ? (
+        ready && <BoardView load={loadBoard} />
+      ) : log ? (
         <Replay log={log} startMs={Number(params.get("t") ?? 0) || 0} />
       ) : (
         ready && (
@@ -119,21 +144,21 @@ export function App() {
           </label>
         )
       )}
-      {api === "up" && (
+      {view === "replay" && api === "up" && (
         <RunForm
           key={log?.header.params_hash ?? "none"}
           apiBase={API_BASE}
           current={log ? currentRun(log.header) : undefined}
         />
       )}
-      {api === "waking" && (
+      {view === "replay" && api === "waking" && (
         <p className="mt-3 text-xs" data-testid="api-waking">
           Waking the run server. Saved runs play meanwhile, and the form for new runs appears here once it
           answers.
         </p>
       )}
-      {api === "down" && <p className="mt-3 text-xs">The run server isn't answering, so only saved runs can play.</p>}
-      {runs.length > 1 && (
+      {view === "replay" && api === "down" && <p className="mt-3 text-xs">The run server isn't answering, so only saved runs can play.</p>}
+      {view === "replay" && runs.length > 1 && (
         <nav className="mt-3 flex flex-wrap gap-3">
           {runs.map((r) => (
             <a key={r.id} className="hover:text-foreground" href={`?run=${encodeURIComponent(r.id)}`}>

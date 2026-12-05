@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from swarmshift.api.jobs import Job, JobQueue, QueueFull, RunFn, run_id_for
+from swarmshift.grid.suites import SUITES
 from swarmshift.log.index import LOG_SUFFIX, RunInfo, build_index
 from swarmshift.log.models import SCHEMA_VERSION
 from swarmshift.policies.base import policy_names
@@ -92,6 +93,16 @@ def create_app(
             raise HTTPException(status_code=404)
         return FileResponse(path, media_type="application/gzip")
 
+    @app.get("/api/summary/{suite}")
+    def suite_summary(suite: str) -> FileResponse:
+        """A grid suite's summary.json, for the KPI board."""
+        if suite not in SUITES:
+            raise HTTPException(status_code=404)
+        path = runs_dir / SUITES[suite].summary_file
+        if not path.is_file():
+            raise HTTPException(status_code=404)
+        return FileResponse(path, media_type="application/json")
+
     def scenario_names() -> list[str]:
         return sorted(p.stem for p in scenarios_dir.glob("*.yaml") if SCENARIO_NAME.match(p.stem))
 
@@ -154,7 +165,7 @@ def ensure_demo_runs(
     each scenario under every policy at seed 0, as `swarmshift grid` would, with its
     summary.json."""
     from swarmshift.grid.runner import run_grid, write_summary
-    from swarmshift.grid.suites import SUITES, grid_command, suite_runs
+    from swarmshift.grid.suites import grid_command, suite_runs
     from swarmshift.grid.summary import summarize
 
     runs_dir = Path(runs_dir)

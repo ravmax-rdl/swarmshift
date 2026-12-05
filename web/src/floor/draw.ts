@@ -315,11 +315,10 @@ export class TruckLayer {
       this.g.rect(p.x - unit * 0.8, p.y - unit * 0.1, unit * 1.6, unit * 1.4).fill({ color, alpha: 0.25 }).stroke({ width: 1, color });
       let label = this.labels.get(truck.dock);
       if (!label) {
-        label = new Text({ text: "", style: { fontFamily: "monospace", fontSize: 9, fill: color } });
+        label = new Text({ text: "", style: { fontFamily: "monospace", fontSize: 9, fill: COLORS.label } });
         this.labels.set(truck.dock, label);
         this.container.addChild(label);
       }
-      label.style.fill = color;
       // Short enough to sit under neighbouring docks: "in 20" pallets, "out 10:00".
       label.text =
         truck.kind === "inbound" ? `in ${truck.pallets ?? "?"}` : `out ${truck.departs !== null ? this.clockText(truck.departs).slice(0, 5) : "?"}`;

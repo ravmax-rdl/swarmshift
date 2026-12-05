@@ -1,5 +1,6 @@
 // Where the viewer gets its log from, in order: ?log=URL, a reachable API, the static
 // runs/index.json next to the viewer, or nothing (then the user opens a file).
+import type { GridSummary } from "./grid/types";
 
 export type RunInfo = {
   id: string;
@@ -26,6 +27,19 @@ async function getJson<T>(fetchFn: FetchFn, url: string, timeoutMs?: number): Pr
   } catch {
     return null;
   }
+}
+
+// A grid suite's summary.json: from the API when the viewer has one, else from the runs
+// folder next to the viewer. null when there is none.
+export async function loadSummary(
+  kind: SourceKind,
+  apiBase: string,
+  suite: string,
+  fetchFn: FetchFn = fetch,
+): Promise<GridSummary | null> {
+  const file = suite === "main" ? "summary.json" : `${suite}.json`;
+  const url = kind === "api" ? `${apiBase}/api/summary/${encodeURIComponent(suite)}` : `runs/${file}`;
+  return getJson<GridSummary>(fetchFn, url);
 }
 
 const pick = (runs: RunInfo[], wanted: string | null): RunInfo | undefined =>
