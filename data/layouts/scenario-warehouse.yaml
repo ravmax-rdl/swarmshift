@@ -1,0 +1,12 @@
+# The representative warehouse: 20 aisles x 25 bays a side x 2 sides x 4 levels = 4,000 SKUs.
+# assumption; spec §5.2
+name: scenario-warehouse
+aisles: 20
+bays_per_side: 25
+levels: 4
+bay_width_m: 2.7
+aisle_pitch_m: 3.0
+docks: 6  # D1-D3 outbound, D4-D6 inbound (set per scenario)
+reserve_locations: 40
+reserve_positions: 4  # pallet positions at each bulk reserve location
+overflow_per_aisle: 4  # spare top-level positions, at bays 5, 10, 15 and 20

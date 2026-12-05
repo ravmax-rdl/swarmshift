@@ -1,0 +1,41 @@
+@import "tailwindcss";
+
+/* The Figure 3 palette: near-black floor, grey text, the floor's state colours as accents. */
+@theme {
+  --font-sans: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --color-background: #0b0b0b;
+  --color-foreground: #e6e6e6;
+  --color-card: #101010;
+  --color-card-foreground: #e6e6e6;
+  --color-muted: #1b1b1b;
+  --color-muted-foreground: #a3a3a3;
+  --color-subtle: #6e6e6e;
+  --color-border: #262626;
+  --color-input: #3e3e3e;
+  --color-ring: #8ab4ff;
+  --color-primary: #e6e6e6;
+  --color-primary-foreground: #0b0b0b;
+  --color-ok: #6be0a0;
+  --color-warn: #ffb020;
+  --color-bad: #ff5a4f;
+  --color-info: #8ab4ff;
+  --color-violet: #c08cff;
+  --color-search: #ff6a1a;
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-background font-sans text-sm text-muted-foreground;
+  }
+  select,
+  input:not([type="range"]):not([type="file"]) {
+    @apply h-7 rounded-md border border-input bg-background px-2 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring;
+  }
+  input[type="range"] {
+    @apply accent-foreground;
+  }
+}
