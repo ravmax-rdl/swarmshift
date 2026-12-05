@@ -83,8 +83,8 @@ class Estimator:
 
     def feed_s(self, source: str, face: str) -> float:
         """Driving from an overflow pallet to the face it refills, at reach-truck speed.
-        None when the pallet sits before the face in the same lane, since one pass lifts
-        and lowers; otherwise from the source lane's exit to the face lane's entry."""
+        0 when the pallet sits before the face in the same lane, since one pass lifts and
+        lowers; otherwise from the source lane's exit to the face lane's entry."""
         a, b = source.split(".")[0], face.split(".")[0]
         if a == b:
             slots = self.layout.aisle(a).slots

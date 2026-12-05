@@ -6,8 +6,9 @@ arrive as a Poisson process whose rate follows the profile's day, stretched over
 with expected lines over the shift equal to `lines_per_hour` times its hours. Surges
 multiply the rate inside their window, and `orders_pct` scales all of it.
 
-Arrival times come from inverting the cumulative rate at sums of Exp(1) draws, each gap
-rounded to whole milliseconds first, so platform maths cannot move an arrival.
+Arrival times come from inverting the cumulative rate at sums of Exp(1) draws. Each draw
+and each sum is rounded to 9 decimals and each time to whole milliseconds, so platform maths
+cannot move an arrival.
 """
 
 from __future__ import annotations
