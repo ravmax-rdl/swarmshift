@@ -6,6 +6,7 @@ import { loadLogFromBytes, loadLogFromUrl } from "./log/load";
 import type { RunLog } from "./log/types";
 import { formatClock, PlaybackClock } from "./replay/clock";
 import { agentCount, runNotes } from "./replay/label";
+import { buildFloorState } from "./replay/floorstate";
 import { buildTimeline } from "./replay/timeline";
 import { currentRun, waitForApi } from "./runs";
 import { type RunInfo, resolveSource } from "./source";
@@ -20,6 +21,8 @@ type ApiState = "none" | "up" | "waking" | "down";
 
 function Replay({ log, startMs }: { log: RunLog; startMs: number }) {
   const timeline = useMemo(() => buildTimeline(log), [log]);
+  const floor = useMemo(() => buildFloorState(log, timeline), [log, timeline]);
+  const [selected, setSelected] = useState<string | null>(null);
   const clock = useMemo(() => {
     const c = new PlaybackClock(timeline.durationMs);
     c.seek(startMs); // starts paused
@@ -42,7 +45,15 @@ function Replay({ log, startMs }: { log: RunLog; startMs: number }) {
         <span data-testid="agent-count">{agentCount(timeline)}</span>
         <span data-testid="clock">{formatClock(log.header.shift_start, view.tMs)}</span>
       </header>
-      <FloorView layout={log.header.layout} timeline={timeline} clock={clock} />
+      <FloorView
+        layout={log.header.layout}
+        shiftStart={log.header.shift_start}
+        timeline={timeline}
+        floor={floor}
+        clock={clock}
+        selected={selected}
+        onSelect={setSelected}
+      />
       <Playback clock={clock} playing={view.playing} tMs={view.tMs} onChange={sync} />
     </section>
   );
