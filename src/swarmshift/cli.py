@@ -116,6 +116,19 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--overrides", type=Path, metavar="FILE", help="a YAML list of supervisor overrides"
     )
+    run.add_argument(
+        "--orders",
+        type=Path,
+        metavar="CSV",
+        help="order lines from a WMS export, in place "
+        "of generated orders: order_id, sku, qty, created_at",
+    )
+    run.add_argument(
+        "--locations",
+        type=Path,
+        metavar="CSV",
+        help="the export's location master: sku, aisle, bay, side, level (bays and levels from 1)",
+    )
     run.add_argument("-o", "--out", type=Path, required=True)
 
     log = commands.add_parser("log", help="event-log tools")
@@ -187,6 +200,9 @@ def _cmd_demo(args: argparse.Namespace) -> int:
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
+    from pydantic import ValidationError
+
+    from swarmshift.demand.imports import CsvError
     from swarmshift.log.writer import write_log
     from swarmshift.policies.base import policy_names, policy_params
     from swarmshift.sim.engine import RunSpec, run
@@ -218,18 +234,34 @@ def _cmd_run(args: argparse.Namespace) -> int:
     except ValueError as exc:
         print(f"swarmshift run: {exc}", file=sys.stderr)
         return 2
-    spec = RunSpec(
-        scenario=args.scenario,
-        policy=args.policy,
-        seed=args.seed,
-        orders_pct=shares.get("orders", args.orders_pct),
-        policy_params=overrides,
-        absent_pct=shares.get("staff_absent"),
-        scans_missing_pct=shares.get("scans_missing"),
-        overrides=scripted,
-    )
-    result = run(spec)
+    try:
+        spec = RunSpec(
+            scenario=args.scenario,
+            policy=args.policy,
+            seed=args.seed,
+            orders_pct=shares.get("orders", args.orders_pct),
+            policy_params=overrides,
+            absent_pct=shares.get("staff_absent"),
+            scans_missing_pct=shares.get("scans_missing"),
+            overrides=scripted,
+            orders_csv=args.orders,
+            locations_csv=args.locations,
+        )
+        result = run(spec)
+    except ValidationError as exc:
+        message = exc.errors()[0]["msg"].removeprefix("Value error, ")
+        print(f"swarmshift run: {message}", file=sys.stderr)
+        return 2
+    except CsvError as exc:
+        print(f"swarmshift run: {exc}", file=sys.stderr)
+        return 2
     write_log(result.log, args.out)
+    if (got := result.imported) is not None:
+        start = load_scenario(args.scenario).shift.start
+        print(
+            f"{len(got.tasks)} orders from {args.orders.name}; {got.backlog} from before the "
+            f"shift waits at {start}; {got.after_shift} after the shift ends left out"
+        )
     return 0
 
 

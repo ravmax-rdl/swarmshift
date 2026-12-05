@@ -201,3 +201,33 @@ def test_data_fetch_keeps_a_file_that_matches(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(uci, "UCI_URL", (tmp_path / "missing").as_uri())
     assert main(["data", "fetch", "--dest", str(dest)]) == 0
     assert "already" in capsys.readouterr().out
+
+
+def test_run_imports_orders_and_says_what_it_left_out(tmp_path, capsys):
+    csv = tmp_path / "orders.csv"
+    csv.write_text(
+        "order_id,sku,qty,created_at\nA,S0001,1,05:50\nB,S0002,1,06:10\nC,S0003,1,08:00\n"
+    )
+    out = tmp_path / "r.json.gz"
+    args = ["run", "--scenario", "data/scenarios/tiny-full.yaml", "--orders", str(csv)]
+    assert main([*args, "-o", str(out)]) == 0
+    said = capsys.readouterr().out
+    assert "2 orders from orders.csv" in said and "1 from before the shift waits at 06:00" in said
+    assert "1 after the shift ends left out" in said
+    assert read_log(out).header.params.orders_file.startswith("orders.csv#")
+
+
+def test_run_refuses_a_bad_orders_file_with_the_row(tmp_path, capsys):
+    csv = tmp_path / "orders.csv"
+    csv.write_text("order_id,sku,qty,created_at\nA,S0001,1,06:10\nB,S9999,1,06:10\n")
+    args = ["run", "--scenario", "data/scenarios/tiny-full.yaml", "--orders", str(csv)]
+    assert main([*args, "-o", str(tmp_path / "r.json.gz")]) == 2
+    assert "orders.csv row 3, column sku" in capsys.readouterr().err
+
+
+def test_run_refuses_orders_with_a_volume(tmp_path, capsys):
+    csv = tmp_path / "orders.csv"
+    csv.write_text("order_id,sku,qty,created_at\nA,S0001,1,06:10\n")
+    args = ["run", "--scenario", "data/scenarios/tiny-full.yaml", "--orders", str(csv)]
+    assert main([*args, "--set", "orders=1.3", "-o", str(tmp_path / "r.json.gz")]) == 2
+    assert "can't be scaled" in capsys.readouterr().err

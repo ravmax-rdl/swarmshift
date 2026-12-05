@@ -43,3 +43,9 @@ test("the agent count leaves out the absent and says how many", () => {
   expect(agentCount(tl)).toBe("3 agents · 1 absent");
   expect(agentCount({ agents, absent: () => false })).toBe("4 agents");
 });
+
+test("an imported orders file is named in the label", () => {
+  expect(runNotes({ ...plain, orders_file: "orders.csv#1a2b3c4d" })).toBe(
+    " · orders from orders.csv",
+  );
+});

@@ -4,11 +4,14 @@ import type { RunParams } from "../log/types";
 import type { Timeline } from "./timeline";
 
 // " · orders 130% · 15% absent · 20% scans missing · 2 overrides", or "" for a run with the
-// scenario's own settings. Logs before 1.4.0 lack the newer fields.
+// scenario's own settings. An imported run says " · orders from orders.csv". Logs before
+// 1.4.0 lack the newer fields.
 export function runNotes(params: RunParams | null | undefined): string {
   if (params == null) return "";
   const notes: string[] = [];
   if (params.orders_pct !== 100) notes.push(`orders ${params.orders_pct}%`);
+  if (params.orders_file)
+    notes.push(`orders from ${params.orders_file.split("#")[0]}`);
   if (params.absent_pct != null) notes.push(`${params.absent_pct}% absent`);
   if (params.scans_missing_pct != null)
     notes.push(`${params.scans_missing_pct}% scans missing`);
