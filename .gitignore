@@ -32,3 +32,8 @@ runs/
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# Playwright output
+web/test-results/
+web/playwright-report/
+web/e2e-runs/

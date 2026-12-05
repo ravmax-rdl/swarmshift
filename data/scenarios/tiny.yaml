@@ -1,0 +1,10 @@
+# Thin-slice scenario: 3 pickers on the 2-aisle test floor for one hour.
+name: tiny
+layout: ../layouts/tiny-2-aisle.yaml
+assumptions: ../assumptions.yaml
+shift: {start: "06:00", length_s: 3600}
+people:
+  - {id: W01, licences: [pick], role: pick, group: permanent}
+  - {id: W02, licences: [pick], role: pick, group: permanent}
+  - {id: W03, licences: [pick], role: pick, group: temporary}
+orders: {lines_per_hour: 120, lines_per_order: [1, 5]}  # assumption: tiny test volume

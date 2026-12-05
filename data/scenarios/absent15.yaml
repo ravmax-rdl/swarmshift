@@ -1,0 +1,4 @@
+# Peak, with 15% of people absent, drawn per seed (spec §5.3, scenario table).
+name: absent15
+extends: peak.yaml
+absent: 0.15

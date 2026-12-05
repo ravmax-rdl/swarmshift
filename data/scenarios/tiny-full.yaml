@@ -1,0 +1,21 @@
+# Every class of work on the tiny floor in one hour: the full-floor golden logs run on it.
+# assumption: test fixture, not a calibrated day
+name: tiny-full
+layout: ../layouts/tiny-docks.yaml
+assumptions: ../assumptions.yaml
+shift: {start: "06:00", length_s: 3600}
+people:
+  - {id: W01, licences: [pick], role: pick, group: permanent}
+  - {id: W02, licences: [pick], role: pick, group: permanent}
+  - {id: W03, licences: [pick, count], role: count, group: permanent}
+  - {id: W04, licences: [reach], role: reach, group: permanent}
+  - {id: W05, licences: [forklift], role: forklift, group: permanent}
+orders: {lines_per_hour: 60, lines_per_order: [1, 3]}
+vehicles: {reach_truck: 1, forklift: 1}
+replenish: {face_capacity_units: 4, replenish_at_units: 1}  # fast turnover, so trucks work
+inbound: {first: "06:10", every_min: 60, last: "06:10", pallets: 3, docks: [D2], reserve_free: 2}
+outbound:
+  docks: [D1]
+  departures:
+    - {depart: "06:45", orders_until: "06:30"}
+counts: {sweep: true}
