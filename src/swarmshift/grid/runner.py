@@ -1,0 +1,142 @@
+"""Run a grid's runs in parallel processes, keeping only the logs a suite asks for.
+
+Each worker runs one RunSpec and sends back a row of metrics, so no log crosses a process
+boundary. Kept logs go to a scratch folder inside the runs folder and move into place only
+when every run has finished: a run that fails stops the grid, names itself, and leaves the
+folder as it was.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import tempfile
+import traceback
+from collections.abc import Callable
+from concurrent.futures import FIRST_EXCEPTION, Future, ProcessPoolExecutor, wait
+from dataclasses import dataclass
+from pathlib import Path
+
+from swarmshift.api.jobs import run_id_for
+from swarmshift.grid.metrics import run_metrics
+from swarmshift.grid.suites import GridRun
+from swarmshift.grid.summary import GridSummary, RunRow, dump_summary
+from swarmshift.log.index import LOG_SUFFIX, write_index
+from swarmshift.log.writer import write_log
+from swarmshift.sim.engine import RunResult, RunSpec, run
+from swarmshift.sim.scenario import SCENARIOS
+
+
+class GridError(RuntimeError):
+    """A run failed; the message names it."""
+
+
+@dataclass(frozen=True)
+class _Job:
+    run: GridRun
+    id: str
+    spec: RunSpec
+    log_to: Path | None
+
+
+def _simulate(spec: RunSpec) -> RunResult:
+    return run(spec)
+
+
+def _work(job: _Job) -> RunRow:
+    try:
+        log = _simulate(job.spec).log
+        if job.log_to is not None:
+            write_log(log, job.log_to)
+        metrics = run_metrics(log)
+    except Exception as exc:  # sent back as text: not every exception pickles
+        last = traceback.extract_tb(exc.__traceback__)[-1]
+        where = f" ({Path(last.filename).name}:{last.lineno})"
+        raise GridError(f"{job.id} failed: {type(exc).__name__}: {exc}{where}") from None
+    r = job.run
+    return RunRow(
+        id=job.id,
+        suite=r.suite,
+        scenario=r.scenario,
+        variant=r.variant,
+        policy=r.policy,
+        seed=r.seed,
+        params_hash=log.header.params_hash,
+        metrics=metrics,
+    )
+
+
+def _jobs(runs: list[GridRun], scenarios_dir: Path, scratch: Path) -> list[_Job]:
+    jobs = []
+    for r in runs:
+        spec = RunSpec(
+            scenario=scenarios_dir / f"{r.scenario}.yaml",
+            policy=r.policy,
+            seed=r.seed,
+            task_time_pct=r.task_time_pct,
+            staff_pct=r.staff_pct,
+        )
+        run_id = run_id_for(r.scenario, spec)
+        jobs.append(
+            _Job(r, run_id, spec, scratch / f"{run_id}{LOG_SUFFIX}" if r.keep_log else None)
+        )
+    return jobs
+
+
+def run_grid(
+    runs: list[GridRun],
+    out: Path,
+    workers: int,
+    scenarios_dir: Path = SCENARIOS,
+    on_done: Callable[[RunRow, int, int], None] | None = None,
+) -> list[RunRow]:
+    """Every run's row. Kept logs land in `out`, with `index.json` listing the folder.
+    Raises GridError, leaving `out` as it was, when a run fails."""
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    scratch = Path(tempfile.mkdtemp(prefix=".grid-", dir=out))
+    try:
+        jobs = _jobs(runs, Path(scenarios_dir), scratch)
+        rows = _run_all(jobs, workers, on_done)
+        kept = [j.log_to for j in jobs if j.log_to is not None]
+        for path in kept:
+            os.replace(path, out / path.name)
+        if kept:
+            write_index(out)
+        return rows
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+def _run_all(
+    jobs: list[_Job], workers: int, on_done: Callable[[RunRow, int, int], None] | None
+) -> list[RunRow]:
+    rows: list[RunRow] = []
+
+    def done(row: RunRow) -> None:
+        rows.append(row)
+        if on_done is not None:
+            on_done(row, len(rows), len(jobs))
+
+    if workers <= 1:
+        for job in jobs:
+            done(_work(job))
+        return rows
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        pending: set[Future[RunRow]] = {pool.submit(_work, job) for job in jobs}
+        while pending:
+            finished, pending = wait(pending, return_when=FIRST_EXCEPTION)
+            for future in finished:
+                if future.exception() is not None:
+                    pool.shutdown(wait=True, cancel_futures=True)
+                    raise future.exception()  # type: ignore[misc]
+                done(future.result())
+    return rows
+
+
+def write_summary(summary: GridSummary, path: Path) -> None:
+    """Write the summary whole or not at all."""
+    path = Path(path)
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(dump_summary(summary))
+    os.replace(tmp, path)

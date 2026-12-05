@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import os
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -96,6 +97,62 @@ def _load_overrides(path: Path) -> tuple[Override, ...]:
         raise ValueError(f"--overrides {path}: {where}: {first['msg']}") from None
 
 
+def _cmd_grid(args: argparse.Namespace) -> int:
+    from concurrent.futures.process import BrokenProcessPool
+
+    from swarmshift.grid.runner import GridError, run_grid, write_summary
+    from swarmshift.grid.suites import SUITES, format_seeds, parse_seeds, suite_runs
+    from swarmshift.grid.summary import summarize
+    from swarmshift.policies.base import policy_names
+    from swarmshift.sim.scenario import load_scenario
+
+    def refuse(message: str) -> int:
+        print(f"swarmshift grid: {message}", file=sys.stderr)
+        return 2
+
+    try:
+        seeds = parse_seeds(args.seeds)
+    except ValueError as exc:
+        return refuse(str(exc))
+    if args.workers < 1:
+        return refuse("--workers must be at least 1")
+    suite = SUITES[args.suite]
+    for policy in args.policy or ():
+        if policy not in policy_names():
+            known = ", ".join(policy_names())
+            return refuse(f"unknown policy '{policy}'; known policies: {known}")
+    for name in args.scenario or suite.scenarios:
+        path = args.scenarios / f"{name}.yaml"
+        if not path.is_file():
+            known = ", ".join(sorted(p.stem for p in args.scenarios.glob("*.yaml")))
+            return refuse(f"no scenario '{name}' in {args.scenarios}; known: {known}")
+        try:
+            load_scenario(path)
+        except Exception as exc:
+            return refuse(f"scenario '{name}': {exc}")
+
+    command = f"swarmshift grid --suite {args.suite} --seeds {format_seeds(seeds)}"
+    command += "".join(f" --scenario {n}" for n in args.scenario or ())
+    command += "".join(f" --policy {n}" for n in args.policy or ())
+    if args.scenarios != Path("data/scenarios"):
+        command += f" --scenarios {args.scenarios}"
+    runs = suite_runs(args.suite, seeds, args.scenario, args.policy)
+
+    def progress(row, k: int, n: int) -> None:
+        print(f"  {k}/{n} {row.id}", file=sys.stderr, flush=True)
+
+    try:
+        rows = run_grid(runs, args.runs, args.workers, args.scenarios, on_done=progress)
+    except (GridError, BrokenProcessPool) as exc:
+        print(f"swarmshift grid: {exc}; no summary written", file=sys.stderr)
+        return 1
+    out = args.runs / suite.summary_file
+    write_summary(summarize(args.suite, command, rows), out)
+    logs = sum(r.keep_log for r in runs)
+    print(f"wrote {out}: {len(rows)} runs, {logs} logs (in simulation, synthetic data)")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="swarmshift", description=__doc__)
     parser.add_argument("--version", action="store_true", help="print the version and exit")
@@ -150,6 +207,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--summary", action="store_true", help="the grid summary's schema (summary.json) instead"
     )
     schema.add_argument("-o", "--out", type=Path, required=True)
+
+    grid = commands.add_parser("grid", help="run a grid suite in parallel into summary.json")
+    grid.add_argument("--suite", choices=("main", "sensitivity"), default="main")
+    grid.add_argument(
+        "--runs", type=Path, default=Path("runs"), help="where logs and the summary go"
+    )
+    grid.add_argument("--seeds", default="0-9", help="a range like 0-9 or a list like 0,2,5")
+    grid.add_argument("--scenario", action="append", help="a scenario name (repeatable)")
+    grid.add_argument("--policy", action="append", help="a policy (repeatable)")
+    grid.add_argument("--scenarios", type=Path, default=Path("data/scenarios"))
+    grid.add_argument("--workers", type=int, default=os.cpu_count() or 1)
 
     index = commands.add_parser("index", help="write index.json listing the runs in a folder")
     index.add_argument("--runs", type=Path, required=True)
@@ -325,6 +393,8 @@ def main(argv: list[str] | None = None) -> int:
         else:
             export_schema(args.out)
         return 0
+    if args.command == "grid":
+        return _cmd_grid(args)
     if args.command == "index":
         from swarmshift.log.index import write_index
 
