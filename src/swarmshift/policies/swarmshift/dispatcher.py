@@ -136,7 +136,7 @@ class Dispatcher:
             return None
         counts = [t for t in offered if t.cls == "count"]
         if person.id in self.pool and self.counting and counts:
-            task = min(counts, key=lambda t: (t.created_ms, t.id))
+            task = min(counts, key=lambda t: (not t.flagged, t.created_ms, t.id))
             release = self.p.reserve_release
             reason = (
                 f"{_label('count')} · reserve pool · total stimulus {total:.0f} below {release:.0f}"

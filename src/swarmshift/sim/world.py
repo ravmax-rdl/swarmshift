@@ -11,6 +11,7 @@ import math
 from collections.abc import Iterator
 from dataclasses import replace
 
+import numpy as np
 import simpy
 
 from swarmshift.assumptions import Assumptions
@@ -18,6 +19,7 @@ from swarmshift.demand.orders import velocity_order
 from swarmshift.floor.layout import Layout
 from swarmshift.kpi.counters import KpiCounters
 from swarmshift.log.models import (
+    FlagEvent,
     ForecastEvent,
     GateEvent,
     GateState,
@@ -28,6 +30,7 @@ from swarmshift.log.models import (
     WaitReason,
 )
 from swarmshift.log.writer import LogWriter, to_ms
+from swarmshift.ml.anomaly import Scan, ScanBook, ScanRow, rule_fires
 from swarmshift.ml.forecast import FORECAST_CLASSES, HORIZON_S, ArrivalBook, ForecastRow
 from swarmshift.ml.samples import Samples
 from swarmshift.ml.task_times import MAX_OCCUPANCY, TaskRow, task_features
@@ -125,6 +128,13 @@ class World:
         self._forecasts: list[tuple[float, dict[str, float], dict[str, float]]] = []
         self._forecast_rows: list[tuple[float, object, dict[str, float]]] = []
         self.samples: Samples | None = None  # training rows, when the run collects them
+        self.scan_book: ScanBook | None = None  # what the anomaly detector reads
+        self.detector = None
+        self._arrived: list[Scan] = []  # SKU scans that arrived, not yet scored
+        self.hints: dict[str, str] = {}  # flagged SKU -> the face it was last scanned at
+        self.flagged_counts: set[str] = set()  # count tasks a flag queued
+        self._count_of: dict[str, str] = {}  # face -> the flagged count queued for it
+        self._face = {f.id: f for f in layout.faces.values()}
         self.estimator = None  # the run's estimator, for the task-time rows
         self._started: dict[str, tuple[float, str, int]] = {}  # task -> (t, node, occupancy)
         rank = velocity_order(layout)
@@ -213,8 +223,9 @@ class World:
 
     def route(self, task: PickTask) -> None:
         lines = []
-        for ln in task.lines:
-            face = self.records.recorded(ln.sku)
+        for ln in task.lines:  # a flagged SKU goes to where it was last scanned
+            hint = self.hints.get(ln.sku)
+            face = self._face[hint] if hint else self.records.recorded(ln.sku)
             lines.append(replace(ln, slot=face.slot, aisle=face.aisle, face=face.id))
         groups = group_by_aisle(s_shape_order(lines, self.layout))
         self.stops_by_aisle[task.id] = dict(groups)
@@ -259,7 +270,11 @@ class World:
             return TaskView(**common, first_aisle="", start=task.staging)
         if isinstance(task, CountTask):
             return TaskView(
-                **common, first_aisle=task.aisle, aisles=(task.aisle,), lines=len(task.faces)
+                **common,
+                first_aisle=task.aisle,
+                aisles=(task.aisle,),
+                lines=len(task.faces),
+                flagged=task.id in self.flagged_counts,
             )
         if isinstance(task, LoadTask):
             return TaskView(
@@ -373,7 +388,7 @@ class World:
     def mark_assigned(self, task_id: str) -> None:
         self.assigned.add(task_id)
         self._waiting = None
-        if isinstance(self.tasks[task_id], CountTask):
+        if isinstance(self.tasks[task_id], CountTask) and task_id not in self.flagged_counts:
             self.release_count()  # the sweep keeps its window of lists waiting
 
     def is_heavy(self, task: Task) -> bool:
@@ -510,7 +525,88 @@ class World:
             self.writer.emit(
                 ScanEvent(t=t + DUPLICATE_DELAY_MS, missing=False, qty=qty, truth=copy, **fields)
             )
+        if self.scan_book is not None and kind in SKU_SCANS and not lost and sku is not None:
+            book = None
+            if kind == "count" and qty is not None and self.stock is not None:
+                book = self.stock.units(sku)  # the units the WMS holds, as it is counted
+            recorded = self.records.recorded(sku).id  # the record this scan is checked against
+            arrived = Scan(t, agent, kind, location, sku, recorded, qty, book, tuple(truth or ()))
+            self._arrived.append(arrived)
+            if twice:
+                copy_t = (*arrived.truth, "duplicate")
+                self._arrived.append(replace(arrived, t=t + DUPLICATE_DELAY_MS, truth=copy_t))
         return not lost
+
+    # --- the anomaly detector --------------------------------------------------------------
+
+    def score_scans(self, tick_s: float) -> None:
+        """At an export tick, before new tasks show: score the SKU scans that arrived by
+        now, in time order, and act on each flag (spec §5.7)."""
+        if self.scan_book is None:
+            return
+        tick_ms = to_ms(tick_s)
+        ready = sorted(
+            (s for s in self._arrived if s.t <= tick_ms),
+            key=lambda s: (s.t, s.agent, s.kind, s.location, s.sku),
+        )
+        if not ready:
+            return
+        self._arrived = [s for s in self._arrived if s.t > tick_ms]
+        rows: list[tuple[Scan, list[float], bool]] = []
+        for scan in ready:
+            rows.append((scan, self.scan_book.features(scan), rule_fires(scan)))
+            self.scan_book.arrived(scan)
+        if self.samples is not None:
+            for scan, features, rule in rows:
+                self.samples.scans.append(ScanRow(tuple(features), scan.truth, rule))
+        if self.detector is None:
+            return
+        scores = self.detector.score(np.array([f for _, f, _ in rows], dtype=float))
+        for (scan, _, rule), score in zip(rows, scores, strict=True):
+            if scan.sku in self.hints:  # a flagged SKU's hint follows its last scan
+                self.hints[scan.sku] = scan.location
+            model = bool(score > self.detector.threshold)
+            if rule or model:
+                self._flag(scan, rule, model, float(score), tick_s)
+
+    def _flag(self, scan: Scan, rule: bool, model: bool, score: float, tick_s: float) -> None:
+        """A flagged scan: hint the SKU's picks to where it was scanned, if its record says
+        otherwise, and queue one count of the face, unless one is queued for it already or
+        a count has fixed the record since the scan."""
+        now = self.records.recorded(scan.sku).id
+        hint = scan.location if scan.location != now else None
+        if hint is not None:
+            self.hints[scan.sku] = hint
+        fixed = scan.recorded != scan.location and now == scan.location
+        count = None
+        queued = self._count_of.get(scan.location)
+        pending = queued is not None and queued not in self.done and queued not in self.cancelled
+        if not fixed and not pending and scan.location in self._face:
+            count = self.next_id("CC")
+            task = CountTask(
+                id=count,
+                created_s=tick_s,
+                aisle=scan.aisle,
+                faces=(self._face[scan.location].sku,),
+            )
+            self.flagged_counts.add(count)
+            self._count_of[scan.location] = count
+            self.add_task(task, node=self.layout.aisle(scan.aisle).entry)
+        self.writer.emit(
+            FlagEvent(
+                t=to_ms(tick_s),
+                scan_t=scan.t,
+                agent=scan.agent,
+                kind=scan.kind,
+                location=scan.location,
+                sku=scan.sku,
+                rule=rule,
+                model=model,
+                score=round(score, 4),
+                hint=hint,
+                count=count,
+            )
+        )
 
     def _place(self, who: str, kind: str, aisle: str | None) -> list[str]:
         """Move a person's seen aisle after a scan that arrived; the aisles that changed."""

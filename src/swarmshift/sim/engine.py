@@ -35,6 +35,7 @@ from swarmshift.log.models import (
 )
 from swarmshift.log.track import Track
 from swarmshift.log.writer import LogWriter
+from swarmshift.ml.anomaly import ScanBook
 from swarmshift.ml.forecast import ArrivalBook
 from swarmshift.ml.samples import Samples
 from swarmshift.ml.store import MODEL_NAMES, ModelSet, file_label, load_models
@@ -316,14 +317,18 @@ def run(spec: RunSpec, *, models: ModelSet | None = None, collect: bool = False)
     world.estimator = estimator
     if collect:
         world.samples = Samples()
-    if models.forecaster is not None or collect:
+    swarm = policy.name == "swarmshift"  # the forecaster and detector act only under it
+    if (models.detector is not None and swarm) or collect:
+        world.scan_book = ScanBook(layout)
+        world.detector = models.detector if swarm else None
+    if (models.forecaster is not None and swarm) or collect:
         if imported is None:
             planned_lph = scenario.orders.lines_per_hour * spec.orders_pct / 100
         else:
             planned_lph = sum(len(t.lines) for t in tasks) / (shift_s / 3600)
         start_min = -scenario.at_s("00:00") / 60  # the shift start, in minutes since midnight
         world.arrivals = ArrivalBook(start_min, planned_lph)
-        world.forecaster = models.forecaster
+        world.forecaster = models.forecaster if swarm else None
     world.scans_missing = (
         scenario.scans_missing if spec.scans_missing_pct is None else spec.scans_missing_pct / 100
     )

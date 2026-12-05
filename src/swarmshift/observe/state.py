@@ -42,6 +42,7 @@ class TaskView:
     vehicle: str | None = None  # the vehicle kind the task needs, if any
     heavy: bool = False  # pallet work, or a pick list over the weight threshold
     sku_rank: float = -1.0  # mean velocity rank of its SKUs, 0 (fastest) to 1; -1: none
+    flagged: bool = False  # a count of a face the anomaly detector flagged
 
 
 @dataclass(frozen=True)
