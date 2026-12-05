@@ -235,6 +235,13 @@ def test_run_refuses_orders_with_a_volume(tmp_path, capsys):
     assert "can't be scaled" in capsys.readouterr().err
 
 
+def test_data_build_without_openpyxl_says_to_sync(tmp_path, monkeypatch, capsys):
+    zipped = _workbook_zip(tmp_path)
+    monkeypatch.setitem(sys.modules, "openpyxl", None)  # importing it now fails
+    assert main(["data", "build", "--zip", str(zipped), "-o", str(tmp_path / "p.json")]) == 1
+    assert "uv sync" in capsys.readouterr().err
+
+
 def test_run_finds_a_scenario_by_name(tmp_path):
     out = tmp_path / "r.json.gz"
     assert main(["run", "--scenario", "tiny", "-o", str(out)]) == 0

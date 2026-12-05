@@ -279,6 +279,9 @@ def _cmd_data(args: argparse.Namespace) -> int:
     except (OSError, ValueError) as exc:
         print(f"swarmshift data: {exc}", file=sys.stderr)
         return 1
+    except ImportError:
+        print("swarmshift data: build needs openpyxl; run `uv sync` to install it", file=sys.stderr)
+        return 1
     print(
         f"wrote {args.out}: {p.orders:,} orders, {len(p.skus):,} SKUs, "
         f"{p.over_trolley_share:.1%} over {uci.TROLLEY_LINES} lines"
