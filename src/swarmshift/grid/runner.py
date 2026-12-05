@@ -14,7 +14,7 @@ import shutil
 import tempfile
 import traceback
 from collections.abc import Callable
-from concurrent.futures import FIRST_EXCEPTION, Future, ProcessPoolExecutor, wait
+from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -129,7 +129,7 @@ def _run_all(
     with ProcessPoolExecutor(max_workers=workers, mp_context=context) as pool:
         pending: set[Future[RunRow]] = {pool.submit(_work, job) for job in jobs}
         while pending:
-            finished, pending = wait(pending, return_when=FIRST_EXCEPTION)
+            finished, pending = wait(pending, return_when=FIRST_COMPLETED)
             for future in finished:
                 if future.exception() is not None:
                     pool.shutdown(wait=True, cancel_futures=True)

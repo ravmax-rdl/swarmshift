@@ -3,6 +3,7 @@
 import json
 import re
 import threading
+import time
 import warnings
 from pathlib import Path
 
@@ -181,3 +182,17 @@ def test_a_scenario_or_policy_named_twice_runs_once(tmp_path):
     summary = json.loads((tmp_path / "summary.json").read_text())
     assert [r["id"] for r in summary["runs"]] == ["tiny-fifo-0"]
     assert summary["command"].endswith("--seeds 0 --scenario tiny --policy fifo")
+
+
+def test_progress_is_reported_as_runs_finish_not_all_at_the_end(tmp_path):
+    calls = []
+    runner.run_grid(
+        suite_runs("main", range(40), ["tiny-full"], ["fifo"]),
+        tmp_path,
+        workers=2,
+        on_done=lambda row, k, n: calls.append(time.monotonic()),
+    )
+    assert len(calls) == 40
+    # 40 runs on two workers take half a second or more; reported only once all of them
+    # had finished, the 40 calls would come within a few milliseconds of each other.
+    assert calls[-1] - calls[0] > 0.05
