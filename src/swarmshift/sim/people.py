@@ -122,6 +122,7 @@ def worker(world: World, person: PersonSpec, foot: Mover) -> SimGen:
             )
         )
         writer.emit(TaskStartEvent(t=now_ms, task=task.id, agent=person.id))
+        world.task_started(task.id, (riding.mover if riding else foot).node)
         world.wake()
         if riding is not None and riding.kind != need:
             yield from park(world, foot, riding)
@@ -131,6 +132,7 @@ def worker(world: World, person: PersonSpec, foot: Mover) -> SimGen:
         gave_up = yield from run_task(world, person, riding.mover if riding else foot, task)
         if gave_up is None:
             writer.emit(TaskDoneEvent(t=to_ms(env.now), task=task.id, agent=person.id))
+            world.task_finished(task.id)
             world.done.add(task.id)
             kpi.task_done(person.id, heavy)
         else:

@@ -85,7 +85,8 @@ class Dispatcher:
     def _urgent(self, state: ObservedState, task: TaskView) -> float:
         if task.due_ms is None or task.due_ms <= state.now_ms:
             return 0.0  # no due time, or its truck has already left
-        slack_min = (task.due_ms - state.now_ms) / 60_000 - self.est.task_s(task) / 60
+        task_s = self.est.task_s(task, state.occupancy.get(task.first_aisle, 0))
+        slack_min = (task.due_ms - state.now_ms) / 60_000 - task_s / 60
         return max(0.0, 1.0 - slack_min / URGENCY_HORIZON_MIN)
 
     def urgency(self, state: ObservedState, tasks: list[TaskView]) -> float:
@@ -190,7 +191,8 @@ class Dispatcher:
 
     def _ends_late(self, state: ObservedState, person: PersonView, task: TaskView) -> bool:
         assert state.shift_end_ms is not None
-        busy_s = self.est.to_start_s(person.node, task) + self.est.task_s(task)
+        task_s = self.est.task_s(task, state.occupancy.get(task.first_aisle, 0))
+        busy_s = self.est.to_start_s(person.node, task) + task_s
         return state.now_ms + busy_s * 1000 > state.shift_end_ms
 
     def _score(self, state: ObservedState, person: PersonView, task: TaskView) -> float:

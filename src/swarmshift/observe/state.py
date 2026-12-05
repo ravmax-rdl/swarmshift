@@ -41,6 +41,7 @@ class TaskView:
     due_ms: int | None = None  # the departure the work must make, if any
     vehicle: str | None = None  # the vehicle kind the task needs, if any
     heavy: bool = False  # pallet work, or a pick list over the weight threshold
+    sku_rank: float = -1.0  # mean velocity rank of its SKUs, 0 (fastest) to 1; -1: none
 
 
 @dataclass(frozen=True)

@@ -232,6 +232,7 @@ def run(spec: RunSpec, *, models: ModelSet | None = None, collect: bool = False)
         assumptions = scale_task_times(assumptions, spec.task_time_pct)
     streams = Streams(spec.seed)
     estimator = Estimator.from_assumptions(layout, assumptions)
+    estimator.model = models.task_times
     staffed = (
         scenario.people if spec.staff_pct is None else scale_staff(scenario.people, spec.staff_pct)
     )
@@ -312,6 +313,7 @@ def run(spec: RunSpec, *, models: ModelSet | None = None, collect: bool = False)
     )
     world = World(env, layout, assumptions, streams, writer, kpi, policy, tasks)
     world.shift_s = shift_s
+    world.estimator = estimator
     if collect:
         world.samples = Samples()
     if models.forecaster is not None or collect:

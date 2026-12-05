@@ -5,12 +5,16 @@ shortcuts. A task's standard time runs from its start (the entry of its first ai
 the task names one): each lane walked or driven end to end, the open legs between, the leg
 to its end (the depot for work on foot that names none), and the handling: the mean pick
 time per line, the count time per location, or the pallet handling of the vehicle.
+
+With the task-time model on (spec §5.7), a task's time is its standard time plus the
+model's extra for it at the first aisle's observed occupancy, at least 1 s.
 """
 
 from __future__ import annotations
 
 from swarmshift.assumptions import Assumptions
 from swarmshift.floor.layout import Layout
+from swarmshift.ml.task_times import MAX_OCCUPANCY, MIN_TASK_S, task_features
 from swarmshift.observe.state import TaskView
 
 
@@ -28,6 +32,7 @@ class Estimator:
         forklift_mps: float = 2.5,
         forklift_handle_s: float = 60.0,
         count_s: float = 90.0,
+        model=None,
     ) -> None:
         self.layout = layout
         self.speed_mps = speed_mps
@@ -42,6 +47,8 @@ class Estimator:
         self._metres: dict[tuple[str, str], float] = {}
         self._task: dict[tuple[object, ...], float] = {}
         self._ends: dict[str, tuple[str, str, float]] = {}
+        self.model = model  # the task-time model, or None for standard times
+        self._extra: dict[tuple[object, ...], float] = {}
 
     @classmethod
     def from_assumptions(cls, layout: Layout, a: Assumptions) -> Estimator:
@@ -100,13 +107,31 @@ class Estimator:
         """Travel from a node to a task's start, at the speed of the mover the task needs."""
         return self.travel_s(node, self.start(task), self.speed_for(task.vehicle))
 
-    def task_s(self, task: TaskView) -> float:
+    def standard_s(self, task: TaskView) -> float:
         key = (task.cls, task.start, task.aisles, task.end, task.lines, task.vehicle)
         if key not in self._task:
-            self._task[key] = self._task_s(task)
+            self._task[key] = self._route(task)[0]
         return self._task[key]
 
-    def _task_s(self, task: TaskView) -> float:
+    def task_s(self, task: TaskView, occupancy: int = 0) -> float:
+        """A task's time from its start: standard, or with the model its standard time plus
+        the model's extra at `occupancy`, the people seen at its first aisle."""
+        standard = self.standard_s(task)
+        if self.model is None:
+            return standard
+        occupancy = min(occupancy, MAX_OCCUPANCY)
+        key = (task.cls, task.start, task.aisles, task.end, task.lines, task.vehicle)
+        key += (task.sku_rank, task.heavy, occupancy)
+        if key not in self._extra:
+            self._extra[key] = self.model.extra_s(task_features(task, self, occupancy))
+        return max(MIN_TASK_S, standard + self._extra[key])
+
+    def path_m(self, task: TaskView) -> float:
+        """Metres along a task's standard route."""
+        return self._route(task)[1]
+
+    def _route(self, task: TaskView) -> tuple[float, float]:
+        """Seconds and metres of a task's standard route, the seconds with its handling."""
         if task.vehicle is None:
             open_mps = aisle_mps = self.speed_mps
             per_line = self.count_s if task.cls == "count" else self.pick_mean_s
@@ -115,13 +140,16 @@ class Estimator:
         else:
             open_mps, aisle_mps, handling = self._vehicles[task.vehicle]
             end = task.end
-        seconds, at = 0.0, (task.start or None)
+        seconds, metres, at = 0.0, 0.0, (task.start or None)
         for aisle_id in task.aisles:
             entry, exit_, length = self._aisle(aisle_id)
             if at is not None:
                 seconds += self.travel_s(at, entry, open_mps)
+                metres += self.metres(at, entry)
             seconds += length / aisle_mps
+            metres += length
             at = exit_
         if at is not None and end:
             seconds += self.travel_s(at, end, open_mps)
-        return seconds + handling
+            metres += self.metres(at, end)
+        return seconds + handling, metres

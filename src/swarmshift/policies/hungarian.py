@@ -40,7 +40,7 @@ class HungarianPolicy(PolicyBase):
         people = [p for p in state.free if p.id != person.id] + [person]
         people.sort(key=lambda p: p.id)
         est = self.ctx.estimator
-        work = np.array([est.task_s(t) for t in tasks])
+        work = np.array([est.task_s(t, state.occupancy.get(t.first_aisle, 0)) for t in tasks])
         now_s = state.now_ms / 1000
         # A due time that has passed means the truck left: no lateness can be saved.
         due = np.array(

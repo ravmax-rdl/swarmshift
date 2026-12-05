@@ -14,6 +14,7 @@ from dataclasses import replace
 import simpy
 
 from swarmshift.assumptions import Assumptions
+from swarmshift.demand.orders import velocity_order
 from swarmshift.floor.layout import Layout
 from swarmshift.kpi.counters import KpiCounters
 from swarmshift.log.models import (
@@ -29,6 +30,7 @@ from swarmshift.log.models import (
 from swarmshift.log.writer import LogWriter, to_ms
 from swarmshift.ml.forecast import FORECAST_CLASSES, HORIZON_S, ArrivalBook, ForecastRow
 from swarmshift.ml.samples import Samples
+from swarmshift.ml.task_times import MAX_OCCUPANCY, TaskRow, task_features
 from swarmshift.observe.state import TASK_VEHICLE, ObservedState, PersonView, TaskView
 from swarmshift.policies.base import Policy
 from swarmshift.sim.motion import Lanes
@@ -123,6 +125,10 @@ class World:
         self._forecasts: list[tuple[float, dict[str, float], dict[str, float]]] = []
         self._forecast_rows: list[tuple[float, object, dict[str, float]]] = []
         self.samples: Samples | None = None  # training rows, when the run collects them
+        self.estimator = None  # the run's estimator, for the task-time rows
+        self._started: dict[str, tuple[float, str, int]] = {}  # task -> (t, node, occupancy)
+        rank = velocity_order(layout)
+        self._rank = {sku: i / max(1, len(rank) - 1) for i, sku in enumerate(rank)}
 
         self.views: dict[str, TaskView] = {}  # what the WMS shows of each visible task
         self.assigned: set[str] = set()
@@ -223,6 +229,7 @@ class World:
             "visible_ms": to_ms(tick_s),
             "vehicle": TASK_VEHICLE.get(task.cls),
             "heavy": self.is_heavy(task),
+            "sku_rank": self._sku_rank(task),
         }
         if isinstance(task, PickTask):
             order = self.aisle_order[task.id]
@@ -263,6 +270,36 @@ class World:
                 due_ms=to_ms(task.depart_s),
             )
         raise TypeError(f"no view for {type(task).__name__}")
+
+    def _sku_rank(self, task: Task) -> float:
+        """The mean velocity rank of a task's SKUs, 0 (fastest) to 1; -1 when it has none."""
+        if isinstance(task, PickTask):
+            skus = [ln.sku for ln in task.lines]
+        elif isinstance(task, CountTask):
+            skus = list(task.faces)
+        else:
+            skus = [s for s in (getattr(task, "sku", None),) if s]
+        ranks = [self._rank[s] for s in skus if s in self._rank]
+        return round(sum(ranks) / len(ranks), 4) if ranks else -1.0
+
+    # --- task-time rows --------------------------------------------------------------------
+
+    def task_started(self, task_id: str, node: str) -> None:
+        """A task was assigned to someone at `node`: note what the model would have seen."""
+        if self.samples is None:
+            return
+        view = self.views[task_id]
+        occupancy = min(self.occupancy.get(view.first_aisle, 0), MAX_OCCUPANCY)
+        self._started[task_id] = (self.env.now, node, occupancy)
+
+    def task_finished(self, task_id: str) -> None:
+        if self.samples is None or task_id not in self._started:
+            return
+        t, node, occupancy = self._started.pop(task_id)
+        view, est = self.views[task_id], self.estimator
+        standard = est.to_start_s(node, view) + est.standard_s(view)
+        features = tuple(task_features(view, est, occupancy))
+        self.samples.tasks.append(TaskRow(features, standard, self.env.now - t))
 
     def due_new(self, tick_s: float) -> list[Task]:
         """Tasks created during the run up to an export tick, now leaving the queue."""
