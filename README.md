@@ -124,12 +124,19 @@ Each run writes a self-contained event log: the layout, every move, wait, pick a
 
 The viewer can also open a log file you drop on the page, or `?log=<url>`.
 
+**What the viewer shows.**
+- **Replay:** the floor from above. Aisles turn amber at Swarmshift's cap of 3 people and red past it, gates show green, red or amber, and waiting tasks, trucks at the docks and overflow placements are marked. Above the floor, the KPIs so far. Click a worker, or pick one, for the reason card: why they got their task, from the scores the policy logged, with Swarmshift's threshold curves. The override cards list the supervisor's overrides, applied or rejected with the reason.
+- **Two runs on one clock:** `?run=peak-fifo-0&vs=peak-swarmshift-0`, or "Compare with" above the floor.
+- **Try another call:** with the run server up, pause, then drag a waiting task onto a worker, or a vehicle onto a dock. The server simulates the rest of the shift with that override, and the branch plays beside the original.
+- **KPI board** (`?view=board`): every scenario and policy from `summary.json`, against FIFO on the same seeds, labelled "in simulation, synthetic data".
+- **Director mode** (`?scene=N`) plays the video's scenes the same way every time: 1 FIFO at the peak, 2 FIFO beside Swarmshift with a reason card, 3 the aisle cap closing a gate, 4 a reach-truck breakdown with scans missing, 6 the KPI board, 7 the driver's check catching a picker the scans missed, 8 the 40-aisle floor. Scenes 4 and 8 need runs outside the grid, and say how to make them.
+
 ## Status
 
 | Part | State |
 | --- | --- |
 | Floor geometry, single-file lanes, FIFO policy, event log (schema v1.6.0), KPI counters, CLI | Working, covered by tests and three golden logs |
-| Replay viewer (React and PixiJS): floor, playback, run picker, file drop | Working, with an end-to-end browser test |
+| Replay viewer (React and PixiJS): floor with occupancy, tasks and trucks, playback, KPI strip, reason card, override cards, KPI board, two runs on one clock, branching, director scenes | Working, with unit and end-to-end browser tests |
 | Local API, `serve` and `demo` | Working |
 | CI on Linux and Windows; deploys to Cloudflare Pages and a Hugging Face Space | Written; deploys switch on once the accounts are set up |
 | Greedy and Hungarian baselines; Swarmshift's aisle cap and dispatcher, with due times | Working, covered by tests; the viewer shows each aisle's gate |

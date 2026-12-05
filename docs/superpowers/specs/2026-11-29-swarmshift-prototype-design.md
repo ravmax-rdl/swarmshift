@@ -675,19 +675,20 @@ That is 120 more runs, reported beside the main grid.
 
 ### 5.10 Viewer
 
-**Stack:** React, TypeScript, Vite and PixiJS v8 for the floor; Tailwind and shadcn/ui for the panels; visx for charts; Framer Motion for callouts. All built with bun.
+**Stack:** React, TypeScript, Vite and PixiJS v8 for the floor; Tailwind and shadcn/ui for the panels; visx for charts; Framer Motion for callouts. All built with bun. **(6 Dec)** shadcn/ui's Button, Card, Badge and Table are copied into `web/src/components/ui` in the viewer's palette, as shadcn/ui intends. Framer Motion is left out: director callouts fade with a CSS transition, and the spec calls animated callouts optional.
 
 **Look:** a flat top-down view in the Figure 3 and proposal palette. A slight isometric tilt is a stretch goal only.
 
 **Core**
 - **Log loader:** fetch, file picker or drag-and-drop, gunzipped with `DecompressionStream`.
-- **Clock:** play, pause, speeds from 1× to 120×, and scrubbing. A keyframe of the full state every 60 s of simulated time makes seeking fast.
+- **Clock:** play, pause, speeds from 1× to 120×, and scrubbing. A keyframe of the full state every 60 s of simulated time makes seeking fast. **(6 Dec)** No keyframes: every question about a time (where an agent is, what it is doing, a gate, the KPIs) is a binary search over that log's sorted spans, so a seek costs the same as a frame. On the peak log one frame's state takes under 20 µs. Two runs side by side share one clock that runs to the longer shift.
 
 **Floor layers**
 - aisles coloured by occupancy relative to k\*
 - gates: green when open, red when closed, amber while a truck holds the aisle
 - pickers as dots, trucks as rectangles
 - task markers, docks and departing trucks
+- **(6 Dec)** An aisle's colour counts the people on foot at its slots, the truth, against the run's `k_star` (Swarmshift's default, 3, for policies without one): none, below, at or over the cap. The gate shows what the scans told the system, so a gate left open at the cap shows a picker the scans missed. A waiting task (created, not yet assigned, done or cancelled) is a diamond beside its node in its class's colour; pick lists start nowhere in particular, so they are one count at the depot. An outbound truck stands at its dock from the previous departure there until its own, with its departure time; an inbound one from its arrival until the unload tasks made for it are done, with its pallets. Slots an overflow pallet was just put in are outlined for 5 minutes in the colour of the placer's rule.
 
 **Panels**
 - **Reason card** for a clicked worker, with their threshold curves. Drawn from the logged score vector, never recomputed.
@@ -696,14 +697,30 @@ That is 120 more runs, reported beside the main grid.
 - anomaly panel with location hints (scene 4)
 - override cards (scene 7)
 - **KPI board** across all 240 runs, from `summary.json` (scene 6)
+- **(6 Dec)** The forecast strip and the anomaly panel draw the models' output, which the ML plan adds to the log, so they come with it. The reason card shows each class Swarmshift weighed (its logged P, s and θ) with its curve P = s²/(s²+θ²) on a shared stimulus scale, and other policies' logged scores as rows; clicking a vehicle explains its driver. The KPI strip shows each KPI so far with a sparkline on the whole shift's scale. The KPI board reads `summary.json` from `GET /api/summary/{suite}`, or `runs/summary.json` next to the viewer in logs-only mode. It shows the targets, each policy's mean against FIFO with the seeds it beat FIFO on, a dot per seed for the chosen KPI, and the command that reproduces it; with no summary it says to run `swarmshift grid`.
 
-**Split screen.** Two logs with the same seed, on one shared clock (scene 2).
+**Split screen.** Two logs with the same seed, on one shared clock (scene 2). **(6 Dec)** `?run=a&vs=b`, or "Compare with" in the replay's header. Without `?run` the viewer opens `peak-fifo-0` when it is there; a run asked for that isn't there is named.
 
 **Director mode.** `?scene=N` runs a scripted camera, speed, run selection and callouts from `web/src/director/scenes.ts`, so every take is identical. The brief doesn't score production quality, so director mode is for repeatable takes, not polish. Animated callouts (Framer Motion) and 60 fps capture are optional.
+
+**(6 Dec)** A scene starts a little before a moment found in its log, not at a fixed time, so it still shows its event when the simulation changes:
+
+| Scene | Runs | Starts at |
+| --- | --- | --- |
+| 1 | `peak-fifo-0` | the first aisle with more people than the cap, framed |
+| 2 | `peak-fifo-0` beside `peak-swarmshift-0` | Swarmshift's first assignment after 08:00 that weighed two classes, with that worker's reason card open |
+| 3 | `peak-swarmshift-0` | the first gate to close, framed |
+| 4 | `faults-swarmshift-0` | the first vehicle down |
+| 6 | the KPI board | peak, idle while work waits |
+| 7 | `scans20-swarmshift-0` | the first unseen picker the driver's check caught, framed |
+| 8 | `large-swarmshift-0` | 08:00 on the 40-aisle floor |
+
+A scene whose run isn't in the folder says which run it needs and the command that makes it. `swarmshift demo` makes the runs for scenes 1, 2, 3 and 7; the deploy also runs `faults` (FIFO and Swarmshift) and `large` (Swarmshift) at seed 0 for scenes 4 and 8, outside the grid.
 
 **What-if and override,** shown only when an API answers:
 - **a run form** for scenario, policy, seed and bounded parameters (§5.9). This is the prototype's input step and is built first: the brief asks for "inputs, processing, outputs", and evaluators reach it from the hosted link
 - **branching:** pause, drag a task onto a worker (or a vehicle onto a dock), and the viewer posts the branch request, then seeks to t in the new log
+- **(6 Dec)** The branch request repeats the run's own settings and every override its header lists, plus the new one; the API drops repeats of the scenario's own overrides one for one, so each applies once and the run is named as without them. The override's minute is the paused one if the task was in the WMS before it, else the next (a task appearing at the override's moment isn't in it yet). A task list and worker picker do the same from the keyboard. Runs from an imported orders file, or with scaled task times or staffing, can't be branched, because the API can't remake them. The base then plays on the left and the branch on the right, from the override's minute. A refused branch shows the server's reason and the run keeps playing.
 
 ### 5.11 Notebook
 
@@ -739,6 +756,7 @@ It runs from committed artifacts only and takes less than a minute.
 **Viewer tests**
 - bun's built-in test runner for the loader, interpolation and keyframe index **(my call: no extra test dependency)**
 - one Playwright smoke test: load a golden log, seek to a time, take a screenshot
+- **(6 Dec)** bun tests also cover the state at a time (occupancy, waiting tasks, trucks, KPIs, assignments), the board's figures, the reason card's classes and curve, branch requests and the scene anchors. Playwright also covers the board from a small tiny grid, split screen, the reason card, a branch and a refused one, and director mode.
 
 **CI (GitHub Actions):** ruff, pytest on Linux and Windows, a typecheck, `bun test`, the check that the generated TypeScript types are current, and the Playwright smoke test. Deployment (CD) is covered in §5.9.
 
@@ -870,6 +888,8 @@ Added on 5 Dec, in the data-quality plan: the five scan kinds and what the obser
 Added on 5 Dec, in the demand and scenarios plan: scenario inheritance and what the params hash reads; the demand profile's filters and bins, lines per order limited to a trolley, and arrivals stretched over the shift (§5.3); slotting weights by velocity rank (§5.2); the CSV import's rules and samples; how calibration measures busy time; reading the CBSL months from the chart; the reserve pool's members and total stimulus; heavy work, SKU weights and the fairness cap; the overflow placer's load, larder slot and single risk term, and tuning that term; one-pass same-lane replenishment and split pallets feeding one replenishment each; and the driver clearing stale records (§5.5). The team decided peak's order volume (§5.3).
 
 Added on 6 Dec, in the grid plan: the grid's six scenarios and its flags; scaling task times and staffing (§5.9); how each reported figure is measured, including blocked share on foot and overtime on pick work (§5.6); what `summary.json` holds and how policies are compared with FIFO; the demo's summary; and running the grid in the deploy job.
+
+Added on 6 Dec, in the viewer plan: binary search in place of keyframes; the occupancy colour counting the truth; which tasks show as markers and how long trucks stand at docks; opening `peak-fifo-0` by default; the override's minute, which runs can be branched, and the API dropping repeated scenario overrides; each scene's run and moment; and the demo-only runs in the deploy (§5.10).
 
 Also left to the builder: the exact pydantic field names, the internal structure of the SimPy processes, the viewer's component structure, and the visual details within the Figure 3 palette.
 
