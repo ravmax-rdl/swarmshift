@@ -55,5 +55,5 @@ export function FloorView({ layout, timeline, clock }: Props) {
       app?.destroy(true);
     };
   }, [layout, timeline, clock]);
-  return <div ref={host} className="floor" data-testid="floor" />;
+  return <div ref={host} className="h-[560px] w-full overflow-hidden rounded-2xl border border-border" data-testid="floor" />;
 }

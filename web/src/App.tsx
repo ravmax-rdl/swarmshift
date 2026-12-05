@@ -33,8 +33,8 @@ function Replay({ log, startMs }: { log: RunLog; startMs: number }) {
   }, [clock]);
   const { run, params } = log.header;
   return (
-    <section className="replay">
-      <header>
+    <section>
+      <header className="mb-2 flex justify-between gap-6 text-foreground">
         <span data-testid="run-label">
           {run.scenario} · {run.policy} · seed {run.seed}
           {runNotes(params)}
@@ -83,17 +83,18 @@ export function App() {
 
   return (
     <main
+      className="mx-auto max-w-[1100px] p-4"
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
         void openFile(e.dataTransfer.files[0]);
       }}
     >
-      <h1>
-        <img src="./logo.svg" alt="Swarmshift" height={20} />
+      <h1 className="mb-4">
+        <img src="./logo.svg" alt="Swarmshift" className="block h-5 w-auto" />
       </h1>
       {error && (
-        <p className="error" data-testid="error">
+        <p className="text-bad" data-testid="error">
           {error}
         </p>
       )}
@@ -101,7 +102,7 @@ export function App() {
         <Replay log={log} startMs={Number(params.get("t") ?? 0) || 0} />
       ) : (
         ready && (
-          <label className="open">
+          <label className="block rounded-2xl border border-dashed border-input p-12 text-center">
             Drop a run log here, or choose one:{" "}
             <input type="file" accept=".gz,.json" onChange={(e) => void openFile(e.target.files?.[0])} />
           </label>
@@ -115,16 +116,16 @@ export function App() {
         />
       )}
       {api === "waking" && (
-        <p className="note" data-testid="api-waking">
+        <p className="mt-3 text-xs" data-testid="api-waking">
           Waking the run server. Saved runs play meanwhile, and the form for new runs appears here once it
           answers.
         </p>
       )}
-      {api === "down" && <p className="note">The run server isn't answering, so only saved runs can play.</p>}
+      {api === "down" && <p className="mt-3 text-xs">The run server isn't answering, so only saved runs can play.</p>}
       {runs.length > 1 && (
-        <nav className="runs">
+        <nav className="mt-3 flex flex-wrap gap-3">
           {runs.map((r) => (
-            <a key={r.id} href={`?run=${encodeURIComponent(r.id)}`}>
+            <a key={r.id} className="hover:text-foreground" href={`?run=${encodeURIComponent(r.id)}`}>
               {r.id}
             </a>
           ))}
