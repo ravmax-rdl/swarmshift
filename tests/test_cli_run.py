@@ -144,3 +144,60 @@ def test_overrides_file_is_applied(tmp_path, capsys):
         assert message in capsys.readouterr().err and not out.exists()
     path.unlink()
     assert main(args) == 2 and f"--overrides {path}" in capsys.readouterr().err
+
+
+def _workbook_zip(tmp_path):
+    import zipfile
+    from datetime import datetime
+
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["Invoice", "StockCode", "Description", "Quantity", "InvoiceDate", "Price"])
+    for i in range(4):
+        ws.append([489434 + i, 85048 + i % 2, "LIGHTS", 2, datetime(2010, 12, 1, 9, 10 * i), 1.5])
+    xlsx = tmp_path / "online_retail_II.xlsx"
+    wb.save(xlsx)
+    zipped = tmp_path / "online_retail_ii.zip"
+    with zipfile.ZipFile(zipped, "w") as z:
+        z.write(xlsx, xlsx.name)
+    return zipped
+
+
+def test_data_build_writes_a_profile(tmp_path, capsys):
+    from swarmshift.demand.profile import load_profile
+
+    out = tmp_path / "demand" / "p.json"
+    assert main(["data", "build", "--zip", str(_workbook_zip(tmp_path)), "-o", str(out)]) == 0
+    p = load_profile(out)
+    assert (p.orders, p.skus, p.source["licence"]) == (4, [("85048", 2), ("85049", 2)], "CC BY 4.0")
+    assert "4 orders" in capsys.readouterr().out
+
+
+def test_data_build_without_the_download_says_to_fetch(tmp_path, capsys):
+    assert main(["data", "build", "--zip", str(tmp_path / "none.zip"), "-o", "x.json"]) == 1
+    assert "swarmshift data fetch" in capsys.readouterr().err
+
+
+def test_data_fetch_refuses_a_download_with_the_wrong_hash(tmp_path, monkeypatch, capsys):
+    from swarmshift.demand import uci
+
+    junk = tmp_path / "junk.zip"
+    junk.write_bytes(b"not the dataset")
+    monkeypatch.setattr(uci, "UCI_URL", junk.as_uri())
+    dest = tmp_path / "raw" / "online_retail_ii.zip"
+    assert main(["data", "fetch", "--dest", str(dest)]) == 1
+    assert "sha256" in capsys.readouterr().err and not dest.exists()
+    assert not list(dest.parent.iterdir())
+
+
+def test_data_fetch_keeps_a_file_that_matches(tmp_path, monkeypatch, capsys):
+    from swarmshift.demand import uci
+
+    dest = tmp_path / "online_retail_ii.zip"
+    dest.write_bytes(b"pretend dataset")
+    monkeypatch.setattr(uci, "UCI_SHA256", uci.sha256(dest))
+    monkeypatch.setattr(uci, "UCI_URL", (tmp_path / "missing").as_uri())
+    assert main(["data", "fetch", "--dest", str(dest)]) == 0
+    assert "already" in capsys.readouterr().out

@@ -126,6 +126,16 @@ def build_parser() -> argparse.ArgumentParser:
     index = commands.add_parser("index", help="write index.json listing the runs in a folder")
     index.add_argument("--runs", type=Path, required=True)
 
+    data = commands.add_parser("data", help="download and build the demand data")
+    data_commands = data.add_subparsers(dest="data_command", required=True)
+    fetch = data_commands.add_parser("fetch", help="download UCI Online Retail II")
+    fetch.add_argument("--dest", type=Path, default=Path("data/raw/uci/online_retail_ii.zip"))
+    build = data_commands.add_parser("build", help="build the demand profile from it")
+    build.add_argument("--zip", type=Path, default=Path("data/raw/uci/online_retail_ii.zip"))
+    build.add_argument(
+        "-o", "--out", type=Path, default=Path("data/demand/uci-online-retail-ii.json")
+    )
+
     serve = commands.add_parser("serve", help="serve run logs and the built viewer")
     demo = commands.add_parser("demo", help="make sure a run exists, then serve and open it")
     for sub in (serve, demo):
@@ -223,6 +233,24 @@ def _cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_data(args: argparse.Namespace) -> int:
+    from swarmshift.demand import uci
+
+    try:
+        if args.data_command == "fetch":
+            print(uci.fetch(args.dest))
+            return 0
+        p = uci.build(args.zip, args.out)
+    except (OSError, ValueError) as exc:
+        print(f"swarmshift data: {exc}", file=sys.stderr)
+        return 1
+    print(
+        f"wrote {args.out}: {p.orders:,} orders, {len(p.skus):,} SKUs, "
+        f"{p.over_trolley_share:.1%} over {uci.TROLLEY_LINES} lines"
+    )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     try:
@@ -244,6 +272,8 @@ def main(argv: list[str] | None = None) -> int:
 
         write_index(args.runs)
         return 0
+    if args.command == "data":
+        return _cmd_data(args)
     if args.command == "serve":
         return _serve(args)
     if args.command == "demo":
