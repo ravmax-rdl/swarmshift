@@ -20,6 +20,8 @@ import {
 interface Props {
   // Loads a suite's summary; null when the suite has none.
   load(suite: string): Promise<GridSummary | null>;
+  scenario?: string; // the scenario shown first (peak if there is one)
+  metric?: string; // the KPI plotted first
 }
 
 const SUITES = [
@@ -71,11 +73,11 @@ function TargetsCard({ targets }: { targets: Target[] }) {
 
 // The KPI board: the grid's figures per scenario and policy, each against FIFO, from
 // summary.json. Every figure is from the simulation, and the board says so first.
-export function BoardView({ load }: Props) {
+export function BoardView({ load, scenario = "peak", metric: firstMetric }: Props) {
   const [suite, setSuite] = useState("main");
   const [summaries, setSummaries] = useState<Record<string, GridSummary | null | undefined>>({});
   const [view, setView] = useState<string | null>(null);
-  const [metric, setMetric] = useState<string | null>(null);
+  const [metric, setMetric] = useState<string | null>(firstMetric ?? null);
 
   useEffect(() => {
     for (const s of SUITES) void load(s.id).then((found) => setSummaries((had) => ({ ...had, [s.id]: found })));
@@ -84,7 +86,7 @@ export function BoardView({ load }: Props) {
   const summary = summaries[suite];
   const views = useMemo(() => (summary ? boardViews(summary) : []), [summary]);
   const key = (v: { scenario: string; variant: string }) => `${v.scenario}/${v.variant}`;
-  const current = views.find((v) => key(v) === view) ?? views.find((v) => v.scenario === "peak") ?? views[0];
+  const current = views.find((v) => key(v) === view) ?? views.find((v) => v.scenario === scenario) ?? views[0];
 
   if (summary === undefined) return <p data-testid="board-loading">Loading the grid summary…</p>;
   if (summary === null || !current) {

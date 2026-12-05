@@ -49,6 +49,11 @@ export async function loadSummary(
   return getJson<GridSummary>(fetchFn, url);
 }
 
+// Where a listed run's log is: the API's route, or the file next to the viewer.
+export function runUrl(kind: SourceKind, apiBase: string, id: string): string {
+  return kind === "api" ? `${apiBase}/api/runs/${encodeURIComponent(id)}` : `runs/${encodeURIComponent(id)}.json.gz`;
+}
+
 // The runs to open from a list: ?run (else the default, else the first) and ?vs.
 function choose(runs: RunInfo[], params: URLSearchParams, url: (id: string) => string) {
   const wanted = params.get("run");
@@ -68,13 +73,13 @@ export async function resolveSource(params: URLSearchParams, apiBase: string, fe
   if (health?.status === "ok") {
     const runs = (await getJson<RunInfo[]>(fetchFn, `${apiBase}/api/runs`)) ?? [];
     if (runs.length) {
-      return { kind: "api", runs, ...choose(runs, params, (id) => `${apiBase}/api/runs/${encodeURIComponent(id)}`) };
+      return { kind: "api", runs, ...choose(runs, params, (id) => runUrl("api", apiBase, id)) };
     }
   }
 
   const index = await getJson<RunInfo[]>(fetchFn, "runs/index.json");
   if (index && index.length) {
-    return { kind: "static", runs: index, ...choose(index, params, (id) => `runs/${encodeURIComponent(id)}.json.gz`) };
+    return { kind: "static", runs: index, ...choose(index, params, (id) => runUrl("static", apiBase, id)) };
   }
   return { kind: "none", runs: [], missing: [] };
 }

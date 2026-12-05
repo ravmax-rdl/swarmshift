@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BoardView } from "./board/BoardView";
+import { Director } from "./director/Director";
 import { RunForm } from "./controls/RunForm";
 import { loadLogFromBytes, loadLogFromUrl } from "./log/load";
 import type { RunLog } from "./log/types";
@@ -18,7 +19,8 @@ type ApiState = "none" | "up" | "waking" | "down";
 
 export function App() {
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
-  const view = params.get("view") === "board" ? "board" : "replay";
+  const scene = params.get("scene");
+  const view = scene !== null ? "scene" : params.get("view") === "board" ? "board" : "replay";
   const [kind, setKind] = useState<SourceKind | null>(null);
   const [logs, setLogs] = useState<RunLog[] | null>(null);
   const [source, setSource] = useState<Source | null>(null);
@@ -94,7 +96,10 @@ export function App() {
           {error}
         </p>
       )}
-      {view === "board" ? (
+      {view === "scene" ? (
+        ready &&
+        source && <Director id={Number(scene)} source={source} apiBase={API_BASE} loadSummary={loadBoard} />
+      ) : view === "board" ? (
         ready && <BoardView load={loadBoard} />
       ) : logs ? (
         <ReplayView

@@ -28,10 +28,10 @@ export interface ReplayProps {
   speed?: Speed;
   autoplay?: boolean;
   focus?: Focus | null; // a box of the floor to frame (director mode)
-  selected?: string | null; // the worker whose reason card opens first
+  selected?: { pane: number; agent: string } | null; // the worker whose reason card opens first
   runs?: RunInfo[]; // runs to offer for side-by-side comparison
   runId?: string; // the first run's id in that list
-  children?: ReactNode; // shown above the floors (director callouts)
+  overlay?(tMs: number): ReactNode; // shown above the floors (director callouts)
   apiBase?: string; // set when the run server answers and this run came from it: branching is on
 }
 
@@ -56,7 +56,7 @@ export function ReplayView({
   selected: first = null,
   runs = [],
   runId,
-  children,
+  overlay,
   apiBase,
 }: ReplayProps) {
   const built = useMemo(
@@ -74,10 +74,8 @@ export function ReplayView({
     c.playing = autoplay;
     return c;
   }, [built, startMs, speed, autoplay]);
-  const [selected, setSelected] = useState<{ pane: number; agent: string } | null>(
-    first ? { pane: 0, agent: first } : null,
-  );
-  useEffect(() => setSelected(first ? { pane: 0, agent: first } : null), [first]);
+  const [selected, setSelected] = useState(first);
+  useEffect(() => setSelected(first), [first]);
   const [view, setView] = useState({ tMs: clock.tMs, playing: clock.playing });
   const sync = () => setView({ tMs: clock.tMs, playing: clock.playing });
   useEffect(() => {
@@ -197,7 +195,7 @@ export function ReplayView({
           <span data-testid="clock">{formatClock(main.log.header.shift_start, view.tMs)}</span>
         </span>
       </header>
-      {children}
+      {overlay?.(view.tMs)}
       {split ? (
         <>
           <div className="grid gap-3 md:grid-cols-2">
