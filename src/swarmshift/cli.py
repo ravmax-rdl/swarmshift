@@ -92,7 +92,9 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command")
 
     run = commands.add_parser("run", help="simulate one shift and write its event log")
-    run.add_argument("--scenario", type=Path, required=True)
+    run.add_argument(
+        "--scenario", required=True, help="a scenario file, or a name in data/scenarios (peak)"
+    )
     run.add_argument("--policy", default="fifo")
     run.add_argument("--seed", type=_seed, default=0)
     run.add_argument(
@@ -207,7 +209,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
     from swarmshift.policies.base import policy_names, policy_params
     from swarmshift.sim.engine import RunSpec, run
     from swarmshift.sim.overrides import run_overrides
-    from swarmshift.sim.scenario import load_scenario
+    from swarmshift.sim.scenario import find_scenario, load_scenario
 
     if args.policy not in policy_names():
         known = ", ".join(policy_names())
@@ -227,6 +229,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
             print(f"swarmshift run: --param wants NAME=VALUE, got '{item}'", file=sys.stderr)
             return 2
     try:
+        args.scenario = find_scenario(args.scenario)
         policy_params(args.policy, overrides)
         shares = dict(_set_pct(item) for item in args.set)
         scripted = _load_overrides(args.overrides) if args.overrides else ()

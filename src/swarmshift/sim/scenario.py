@@ -359,6 +359,21 @@ def scenario_sources(path: Path) -> list[Path]:
     return bases + ([Path(demand)] if demand else [])
 
 
+SCENARIOS = Path("data/scenarios")  # the shipped scenarios, found by name
+
+
+def find_scenario(name: str, folder: Path = SCENARIOS) -> Path:
+    """A scenario file, given its path or its name in `folder` (`peak` for peak.yaml)."""
+    path = Path(name)
+    if path.is_file():
+        return path
+    named = folder / f"{name}.yaml"
+    if path.name == name and not path.suffix and named.is_file():
+        return named
+    known = ", ".join(sorted(p.stem for p in folder.glob("*.yaml")))
+    raise ValueError(f"no scenario '{name}': give a scenario file, or one of {known}")
+
+
 def load_scenario(path: Path) -> ScenarioSpec:
     """Load a scenario, merged over any file it `extends`. Paths resolve against the folder
     of the file that sets them."""

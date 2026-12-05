@@ -231,3 +231,16 @@ def test_run_refuses_orders_with_a_volume(tmp_path, capsys):
     args = ["run", "--scenario", "data/scenarios/tiny-full.yaml", "--orders", str(csv)]
     assert main([*args, "--set", "orders=1.3", "-o", str(tmp_path / "r.json.gz")]) == 2
     assert "can't be scaled" in capsys.readouterr().err
+
+
+def test_run_finds_a_scenario_by_name(tmp_path):
+    out = tmp_path / "r.json.gz"
+    assert main(["run", "--scenario", "tiny", "-o", str(out)]) == 0
+    assert read_log(out).header.run.scenario == "tiny"
+
+
+@pytest.mark.parametrize("name", ["nope", "data/scenarios/nope.yaml"])
+def test_run_names_a_scenario_it_cannot_find(tmp_path, capsys, name):
+    assert main(["run", "--scenario", name, "-o", str(tmp_path / "r.json.gz")]) == 2
+    err = capsys.readouterr().err
+    assert f"no scenario '{name}'" in err and "peak" in err
