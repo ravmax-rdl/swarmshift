@@ -1,0 +1,5 @@
+# Demo only (scene 8): the peak day on the 40-aisle layout, to show the simulation scales.
+# No KPI claims rest on it (spec §5.2).
+name: large
+extends: peak.yaml
+layout: ../layouts/large-40-aisle.yaml

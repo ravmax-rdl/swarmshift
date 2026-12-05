@@ -1,0 +1,12 @@
+# Test floor with every area: 2 aisles, 2 docks, 2 bulk reserve locations, 1 overflow slot
+# per aisle. assumption: test geometry only
+name: tiny-docks
+aisles: 2
+bays_per_side: 5
+levels: 1
+bay_width_m: 2.0
+aisle_pitch_m: 3.0
+docks: 2
+reserve_locations: 2
+reserve_positions: 2
+overflow_per_aisle: 1

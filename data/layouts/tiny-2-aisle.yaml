@@ -1,0 +1,7 @@
+# Test floor for the thin slice: 2 aisles, 5 bays a side, 20 SKUs.
+name: tiny-2-aisle
+aisles: 2
+bays_per_side: 5
+levels: 1
+bay_width_m: 2.0
+aisle_pitch_m: 3.0

@@ -1,0 +1,33 @@
+# Total container handling at the Port of Colombo, by month, 2025 (revised figures).
+# Source: Central Bank of Sri Lanka, Monthly Economic Indicators, September 2026
+# (MEI_202609_e.pdf), table 13 "Port Services", chart "Total Container Handling" (PDF page 9,
+# printed page 6). Data: Sri Lanka Ports Authority.
+#
+# The table prints only September and January to September, so the 12 months are read from
+# the chart's vector paths: each month is the 2025 curve's anchor point, scaled by the plot's
+# 580 and 820 thousand TEU gridlines, then rounded to 100 TEU. Checks against the table:
+# September 2025 reads 741,988 (table 742,116) and January to September 6,176,477 (table
+# 6,176,954). The 2026 curve checks the same way: 731,843 (731,959) and 6,725,753 (6,726,806).
+# CBSL's site refuses scripted downloads: put the PDF in data/raw/cbsl/ to check these.
+source:
+  publisher: Central Bank of Sri Lanka
+  title: Monthly Economic Indicators
+  issue: September 2026
+  file: MEI_202609_e.pdf
+  page: 9 (printed 6)
+  table: 13. Port Services, chart Total Container Handling
+  url: https://www.cbsl.gov.lk/sites/default/files/cbslweb_documents/statistics/mei/MEI_202609_e.pdf
+unit: TEU
+months:
+  - {month: 2025-01, teu: 657700}
+  - {month: 2025-02, teu: 606800}
+  - {month: 2025-03, teu: 671600}
+  - {month: 2025-04, teu: 623700}
+  - {month: 2025-05, teu: 703200}
+  - {month: 2025-06, teu: 708800}
+  - {month: 2025-07, teu: 721600}
+  - {month: 2025-08, teu: 741000}
+  - {month: 2025-09, teu: 742000}
+  - {month: 2025-10, teu: 744700}
+  - {month: 2025-11, teu: 625400}
+  - {month: 2025-12, teu: 754000}

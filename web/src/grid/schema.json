@@ -1,0 +1,354 @@
+{
+  "$defs": {
+    "Cell": {
+      "additionalProperties": false,
+      "properties": {
+        "policy": {
+          "type": "string"
+        },
+        "scenario": {
+          "type": "string"
+        },
+        "seeds": {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "stats": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Stats"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "object"
+        },
+        "suite": {
+          "type": "string"
+        },
+        "variant": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "suite",
+        "scenario",
+        "variant",
+        "policy",
+        "seeds",
+        "stats"
+      ],
+      "title": "Cell",
+      "type": "object"
+    },
+    "Comparison": {
+      "additionalProperties": false,
+      "properties": {
+        "better_seeds": {
+          "type": "integer"
+        },
+        "change": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fifo_mean": {
+          "type": "number"
+        },
+        "metric": {
+          "type": "string"
+        },
+        "policy": {
+          "type": "string"
+        },
+        "policy_mean": {
+          "type": "number"
+        },
+        "scenario": {
+          "type": "string"
+        },
+        "seeds": {
+          "type": "integer"
+        },
+        "suite": {
+          "type": "string"
+        },
+        "unit": {
+          "enum": [
+            "relative",
+            "points"
+          ],
+          "type": "string"
+        },
+        "variant": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "suite",
+        "scenario",
+        "variant",
+        "policy",
+        "metric",
+        "fifo_mean",
+        "policy_mean",
+        "change",
+        "unit",
+        "better_seeds",
+        "seeds"
+      ],
+      "title": "Comparison",
+      "type": "object"
+    },
+    "MetricInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "better": {
+          "anyOf": [
+            {
+              "enum": [
+                "lower",
+                "higher"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "label": {
+          "type": "string"
+        },
+        "points": {
+          "type": "boolean"
+        },
+        "unit": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "unit",
+        "better",
+        "points"
+      ],
+      "title": "MetricInfo",
+      "type": "object"
+    },
+    "RunRow": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "metrics": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "object"
+        },
+        "params_hash": {
+          "type": "string"
+        },
+        "policy": {
+          "type": "string"
+        },
+        "scenario": {
+          "type": "string"
+        },
+        "seed": {
+          "type": "integer"
+        },
+        "suite": {
+          "type": "string"
+        },
+        "variant": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "suite",
+        "scenario",
+        "variant",
+        "policy",
+        "seed",
+        "params_hash",
+        "metrics"
+      ],
+      "title": "RunRow",
+      "type": "object"
+    },
+    "Stats": {
+      "additionalProperties": false,
+      "properties": {
+        "max": {
+          "type": "number"
+        },
+        "mean": {
+          "type": "number"
+        },
+        "min": {
+          "type": "number"
+        },
+        "n": {
+          "type": "integer"
+        },
+        "sd": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "mean",
+        "sd",
+        "min",
+        "max",
+        "n"
+      ],
+      "title": "Stats",
+      "type": "object"
+    },
+    "Target": {
+      "additionalProperties": false,
+      "properties": {
+        "better_seeds": {
+          "type": "integer"
+        },
+        "change": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "goal": {
+          "type": "number"
+        },
+        "label": {
+          "type": "string"
+        },
+        "met": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "metric": {
+          "type": "string"
+        },
+        "seeds": {
+          "type": "integer"
+        },
+        "unit": {
+          "enum": [
+            "relative",
+            "points"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "metric",
+        "label",
+        "goal",
+        "unit",
+        "change",
+        "met",
+        "better_seeds",
+        "seeds"
+      ],
+      "title": "Target",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "cells": {
+      "items": {
+        "$ref": "#/$defs/Cell"
+      },
+      "type": "array"
+    },
+    "command": {
+      "type": "string"
+    },
+    "comparisons": {
+      "items": {
+        "$ref": "#/$defs/Comparison"
+      },
+      "type": "array"
+    },
+    "label": {
+      "type": "string"
+    },
+    "metrics": {
+      "additionalProperties": {
+        "$ref": "#/$defs/MetricInfo"
+      },
+      "type": "object"
+    },
+    "runs": {
+      "items": {
+        "$ref": "#/$defs/RunRow"
+      },
+      "type": "array"
+    },
+    "suite": {
+      "type": "string"
+    },
+    "targets": {
+      "items": {
+        "$ref": "#/$defs/Target"
+      },
+      "type": "array"
+    },
+    "version": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "version",
+    "label",
+    "suite",
+    "command",
+    "metrics",
+    "runs",
+    "cells",
+    "comparisons",
+    "targets"
+  ],
+  "title": "GridSummary",
+  "type": "object"
+}
