@@ -286,25 +286,44 @@ def _cmd_report(args: argparse.Namespace) -> int:
 
     from swarmshift.grid.report import render
     from swarmshift.grid.summary import GridSummary
+    from swarmshift.ml.store import read_manifest
 
+    def refuse(message: str) -> int:
+        print(f"swarmshift report: {message}", file=sys.stderr)
+        return 2
+
+    def load(path: Path) -> GridSummary | str:
+        try:
+            return GridSummary.model_validate_json(path.read_bytes())
+        except OSError as exc:
+            return f"{path}: {exc.strerror or exc}"
+        except ValidationError:
+            return f"{path} is not a grid summary"
+
+    if (args.summary is None) == (args.readme is None):
+        return refuse("give a summary file, or --readme with the results folder")
     if args.wage_lkr is not None and not (math.isfinite(args.wage_lkr) and args.wage_lkr > 0):
-        print("swarmshift report: --wage-lkr must be above 0", file=sys.stderr)
-        return 2
-    try:
-        summary = GridSummary.model_validate_json(args.summary.read_bytes())
-    except OSError as exc:
-        print(f"swarmshift report: {args.summary}: {exc.strerror or exc}", file=sys.stderr)
-        return 2
-    except ValidationError:
-        print(f"swarmshift report: {args.summary} is not a grid summary", file=sys.stderr)
-        return 2
-    verdicts = None
-    if summary.suite == "ablation":
-        from swarmshift.ml.store import read_manifest
+        return refuse("--wage-lkr must be above 0")
+    verdicts = read_manifest(args.models_dir).get("verdicts")
+    if args.readme is not None:
+        from swarmshift.grid.readme import render_readme
 
-        verdicts = read_manifest(args.models_dir).get("verdicts")
+        loaded = [load(args.readme / f) for f in README_FILES]
+        problems = [x for x in loaded if isinstance(x, str)]
+        if problems:
+            return refuse(problems[0])
+        sys.stdout.write(render_readme(*loaded, verdicts=verdicts))
+        return 0
+    summary = load(args.summary)
+    if isinstance(summary, str):
+        return refuse(summary)
+    if summary.suite != "ablation":
+        verdicts = None
     sys.stdout.write(render(summary, args.wage_lkr, verdicts=verdicts))
     return 0
+
+
+README_FILES = ("summary.json", "sensitivity.json", "ablation.json")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -410,7 +429,17 @@ def build_parser() -> argparse.ArgumentParser:
 
     report = commands.add_parser("report", help="print a grid summary's tables as markdown")
     report.add_argument(
-        "summary", type=Path, metavar="FILE", help="summary.json, sensitivity.json or ablation.json"
+        "summary",
+        type=Path,
+        nargs="?",
+        metavar="FILE",
+        help="summary.json, sensitivity.json or ablation.json",
+    )
+    report.add_argument(
+        "--readme",
+        type=Path,
+        metavar="DIR",
+        help="print the README's Results section from the three summaries in DIR",
     )
     report.add_argument(
         "--wage-lkr", type=float, metavar="X", help="price overtime at X rupees an hour"

@@ -69,6 +69,38 @@ def _table(head: list[str], rows: list[list[str]]) -> list[str]:
     return lines + ["| " + " | ".join(r) + " |" for r in rows]
 
 
+def targets_table(summary: GridSummary) -> list[str]:
+    """The targets, judged against FIFO on peak, as a markdown table."""
+    rows = [
+        [
+            t.label,
+            _goal(t.goal, t.unit),
+            _change(t.change, t.unit),
+            f"{t.better_seeds} of {t.seeds}",
+            "n/a" if t.met is None else ("yes" if t.met else "no"),
+        ]
+        for t in summary.targets
+    ]
+    return _table(["KPI", "Goal", "Measured", "Seeds better", "Met"], rows)
+
+
+def gue_text(summary: GridSummary) -> str | None:
+    """FIFO's blocked share on peak set against Gue et al., or None without it."""
+    cells = {(c.scenario, c.variant, c.policy): c for c in summary.cells}
+    gue = cells.get(("peak", "base", BASELINE))
+    share = gue.stats.get("blocked_share") if gue else None
+    if share is None:
+        return None
+    lo, hi = GUE_RANGE
+    where = "inside" if lo <= share.mean <= hi else ("below" if share.mean < lo else "above")
+    return (
+        f"FIFO's blocked share of time on foot on peak is {share.mean * 100:.1f}% (mean over "
+        f"{share.n} seeds, {share.min * 100:.1f}% to {share.max * 100:.1f}%). Gue, Meller "
+        f"and Skufca (2006) report 2 to 11% for pickers in narrow aisles; this is {where} "
+        "that range."
+    )
+
+
 def brief_section(summary: GridSummary, scenarios_dir: Path = SCENARIOS) -> list[str]:
     """The brief's two test scenarios with its four fields, or one line naming the
     scenario the grid lacks."""
@@ -157,34 +189,10 @@ def render(
 
     if summary.targets:
         out += ["## Targets: Swarmshift against FIFO on peak", ""]
-        rows = [
-            [
-                t.label,
-                _goal(t.goal, t.unit),
-                _change(t.change, t.unit),
-                f"{t.better_seeds} of {t.seeds}",
-                "n/a" if t.met is None else ("yes" if t.met else "no"),
-            ]
-            for t in summary.targets
-        ]
-        out += _table(["KPI", "Goal", "Measured", "Seeds better", "Met"], rows)
-        out += ["", reproduce, ""]
-
-    cells = {(c.scenario, c.variant, c.policy): c for c in summary.cells}
-    gue = cells.get(("peak", "base", BASELINE))
-    share = gue.stats.get("blocked_share") if gue else None
-    if share is not None:
-        lo, hi = GUE_RANGE
-        where = "inside" if lo <= share.mean <= hi else ("below" if share.mean < lo else "above")
-        out += [
-            "## Blocked time against the literature",
-            "",
-            f"FIFO's blocked share of time on foot on peak is {share.mean * 100:.1f}% (mean over "
-            f"{share.n} seeds, {share.min * 100:.1f}% to {share.max * 100:.1f}%). Gue, Meller "
-            f"and Skufca (2006) report 2 to 11% for pickers in narrow aisles; this is {where} "
-            "that range.",
-            "",
-        ]
+        out += targets_table(summary) + ["", reproduce, ""]
+    gue = gue_text(summary)
+    if gue is not None:
+        out += ["## Blocked time against the literature", "", gue, ""]
 
     scenarios = _order({c.scenario for c in summary.cells}, suite.scenarios if suite else ())
     variants = _order(
