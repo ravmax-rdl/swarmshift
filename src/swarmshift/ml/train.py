@@ -12,14 +12,13 @@ reads that with the ablation. Same seeds, same files.
 
 from __future__ import annotations
 
-import traceback
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
-from swarmshift.grid.runner import GridError, pool_map
+from swarmshift.grid.runner import failure, pool_map
 from swarmshift.grid.suites import SUITES, TEST_SEEDS
 from swarmshift.ml import anomaly, forecast, task_times
 from swarmshift.ml.anomaly import detector_scores, train_detector
@@ -68,11 +67,8 @@ def pack(samples: Samples) -> Packed:
 def _collect(spec: RunSpec) -> Packed:
     try:
         result = run(spec, models=ModelSet.none(), collect=True)
-    except Exception as exc:  # sent back as text: not every exception pickles
-        last = traceback.extract_tb(exc.__traceback__)[-1]
-        where = f" ({Path(last.filename).name}:{last.lineno})"
-        name = f"{Path(spec.scenario).stem} seed {spec.seed}"
-        raise GridError(f"{name} failed: {type(exc).__name__}: {exc}{where}") from None
+    except Exception as exc:
+        raise failure(f"{Path(spec.scenario).stem} seed {spec.seed}", exc) from None
     assert result.samples is not None
     return pack(result.samples)
 

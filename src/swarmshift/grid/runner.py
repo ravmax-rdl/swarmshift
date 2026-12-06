@@ -33,6 +33,64 @@ class GridError(RuntimeError):
     """A run failed; the message names it."""
 
 
+class Pool:
+    """Worker processes that outlive one `map`, so a search can send them batch after batch.
+    With one worker everything runs in this process."""
+
+    def __init__(self, workers: int) -> None:
+        self.workers = workers
+        self._pool: ProcessPoolExecutor | None = None
+
+    def __enter__(self) -> Pool:
+        if self.workers > 1:
+            # Workers start from a fork server, never by forking this process: the API server
+            # and the demo have threads, and forking a threaded process can deadlock the child.
+            context = multiprocessing.get_context("forkserver")
+            self._pool = ProcessPoolExecutor(max_workers=self.workers, mp_context=context)
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        if self._pool is not None:
+            self._pool.shutdown(wait=True, cancel_futures=True)
+            self._pool = None
+
+    def map[I, T](
+        self,
+        fn: Callable[[I], T],
+        items: Iterable[I],
+        on_done: Callable[[T, int, int], None] | None = None,
+    ) -> list[T]:
+        """`fn` of each item, in the items' order. `on_done` hears of each result as it
+        finishes. The first failure cancels what is left and is raised."""
+        items = list(items)
+        results: list[Any] = [None] * len(items)
+        count = 0
+
+        def done(i: int, result: T) -> None:
+            nonlocal count
+            results[i] = result
+            count += 1
+            if on_done is not None:
+                on_done(result, count, len(items))
+
+        if self._pool is None:
+            for i, item in enumerate(items):
+                done(i, fn(item))
+            return results
+        index = {self._pool.submit(fn, item): i for i, item in enumerate(items)}
+        pending: set[Future[T]] = set(index)
+        while pending:
+            finished, pending = wait(pending, return_when=FIRST_COMPLETED)
+            for future in sorted(finished, key=index.__getitem__):
+                if future.exception() is not None:
+                    for other in pending:
+                        other.cancel()
+                    wait(pending)
+                    raise future.exception()  # type: ignore[misc]
+                done(index[future], future.result())
+        return results
+
+
 def pool_map[I, T](
     fn: Callable[[I], T],
     items: Iterable[I],
@@ -41,35 +99,16 @@ def pool_map[I, T](
 ) -> list[T]:
     """`fn` of each item, in the items' order, in `workers` processes. `on_done` hears of
     each result as it finishes. The first failure stops the pool and is raised."""
-    items = list(items)
-    results: list[Any] = [None] * len(items)
-    count = 0
+    with Pool(workers) as pool:
+        return pool.map(fn, items, on_done)
 
-    def done(i: int, result: T) -> None:
-        nonlocal count
-        results[i] = result
-        count += 1
-        if on_done is not None:
-            on_done(result, count, len(items))
 
-    if workers <= 1:
-        for i, item in enumerate(items):
-            done(i, fn(item))
-        return results
-    # Workers start from a fork server, never by forking this process: the API server and
-    # the demo have threads, and forking a threaded process can deadlock the child.
-    context = multiprocessing.get_context("forkserver")
-    with ProcessPoolExecutor(max_workers=workers, mp_context=context) as pool:
-        index = {pool.submit(fn, item): i for i, item in enumerate(items)}
-        pending: set[Future[T]] = set(index)
-        while pending:
-            finished, pending = wait(pending, return_when=FIRST_COMPLETED)
-            for future in sorted(finished, key=index.__getitem__):
-                if future.exception() is not None:
-                    pool.shutdown(wait=True, cancel_futures=True)
-                    raise future.exception()  # type: ignore[misc]
-                done(index[future], future.result())
-    return results
+def failure(name: str, exc: BaseException) -> GridError:
+    """A worker's exception as a GridError naming the run and the line that raised it: sent
+    back as text, since not every exception pickles."""
+    last = traceback.extract_tb(exc.__traceback__)[-1]
+    where = f" ({Path(last.filename).name}:{last.lineno})"
+    return GridError(f"{name} failed: {type(exc).__name__}: {exc}{where}")
 
 
 @dataclass(frozen=True)
@@ -90,10 +129,8 @@ def _work(job: _Job) -> RunRow:
         if job.log_to is not None:
             write_log(log, job.log_to)
         metrics = run_metrics(log)
-    except Exception as exc:  # sent back as text: not every exception pickles
-        last = traceback.extract_tb(exc.__traceback__)[-1]
-        where = f" ({Path(last.filename).name}:{last.lineno})"
-        raise GridError(f"{job.id} failed: {type(exc).__name__}: {exc}{where}") from None
+    except Exception as exc:
+        raise failure(job.id, exc) from None
     r = job.run
     return RunRow(
         id=job.id,

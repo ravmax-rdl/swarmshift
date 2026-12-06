@@ -200,6 +200,50 @@ def _cmd_train(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_tune(args: argparse.Namespace) -> int:
+    from concurrent.futures.process import BrokenProcessPool
+
+    from swarmshift.grid.runner import GridError
+    from swarmshift.grid.suites import parse_seeds
+    from swarmshift.ml.tune import tune
+
+    def refuse(message: str) -> int:
+        print(f"swarmshift tune: {message}", file=sys.stderr)
+        return 2
+
+    try:
+        seeds, check_seeds = parse_seeds(args.seeds), parse_seeds(args.check_seeds)
+    except ValueError as exc:
+        return refuse(str(exc))
+    if args.workers < 1:
+        return refuse("--workers must be at least 1")
+    if args.trials < 1:
+        return refuse("--trials must be at least 1")
+
+    def progress(k: int, n: int, value: float, best: float) -> None:
+        print(f"  trial {k}/{n}: {value:.4f} (best {best:.4f})", file=sys.stderr, flush=True)
+
+    try:
+        got = tune(
+            args.models_dir, args.trials, seeds, check_seeds, args.workers, on_trial=progress
+        )
+    except ValueError as exc:
+        return refuse(str(exc))
+    except (GridError, BrokenProcessPool) as exc:
+        print(f"swarmshift tune: {exc}; nothing written", file=sys.stderr)
+        return 1
+    check = got["check"]
+    verdict = "passes" if got["passes"] else "fails"
+    models = ", ".join(got["models"]) or "none"
+    print(f"best of {got['trials']} trials: {got['best']:.4f}, defaults {got['default_value']:.4f}")
+    print(
+        f"on seeds {check['seeds']}: best {check['best']:.4f} against the defaults' "
+        f"{check['defaults']:.4f}, {verdict} (FIFO scores 2; models on: {models})"
+    )
+    print(f"wrote {args.models_dir} (in simulation, synthetic data)")
+    return 0
+
+
 def _cmd_report(args: argparse.Namespace) -> int:
     from pydantic import ValidationError
 
@@ -304,6 +348,17 @@ def build_parser() -> argparse.ArgumentParser:
     train.add_argument("--test-seeds", default="0-9", help="seeds for the offline tests")
     train.add_argument("--workers", type=int, default=os.cpu_count() or 1)
     train.add_argument("--models-dir", type=Path, default=Path("models"))
+
+    tune_cmd = commands.add_parser(
+        "tune", help="search Swarmshift's parameters with Optuna against FIFO"
+    )
+    tune_cmd.add_argument("--trials", type=int, default=200)
+    tune_cmd.add_argument("--seeds", default="100,101", help="tuning seeds, never 0-9")
+    tune_cmd.add_argument(
+        "--check-seeds", default="102-111", help="seeds the best trial must beat the defaults on"
+    )
+    tune_cmd.add_argument("--workers", type=int, default=os.cpu_count() or 1)
+    tune_cmd.add_argument("--models-dir", type=Path, default=Path("models"))
 
     report = commands.add_parser("report", help="print a grid summary's tables as markdown")
     report.add_argument(
@@ -504,6 +559,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_report(args)
     if args.command == "train":
         return _cmd_train(args)
+    if args.command == "tune":
+        return _cmd_tune(args)
     if args.command == "index":
         from swarmshift.log.index import write_index
 
