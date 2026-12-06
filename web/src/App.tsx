@@ -7,7 +7,9 @@ import type { RunLog } from "./log/types";
 import { ReplayView } from "./ReplayView";
 import { currentRun, waitForApi } from "./runs";
 import { cn } from "@/lib/utils";
-import { loadSummary, type RunInfo, resolveSource, type Source, type SourceKind } from "./source";
+import { ModelsCard } from "./panels/ModelsCard";
+import type { ModelsManifest } from "./panels/model";
+import { loadModels, loadSummary, type RunInfo, resolveSource, type Source, type SourceKind } from "./source";
 import "./app.css";
 
 export const API_BASE: string = import.meta.env.VITE_API_BASE ?? "";
@@ -50,6 +52,13 @@ export function App() {
       .finally(() => setReady(true));
   }, [params, view]);
   const loadBoard = useCallback((suite: string) => loadSummary(kind ?? "static", API_BASE, suite), [kind]);
+  const loadManifest = useCallback(() => loadModels(kind ?? "static", API_BASE), [kind]);
+  // The models card sits beside a run that used trained models.
+  const [models, setModels] = useState<ModelsManifest | null>(null);
+  const usedModels = (logs?.[0]?.header.params?.models?.length ?? 0) > 0;
+  useEffect(() => {
+    if (ready && view === "replay" && usedModels) void loadManifest().then(setModels);
+  }, [ready, view, usedModels, loadManifest]);
 
   const openFile = async (file: File | undefined) => {
     if (!file) return;
@@ -98,7 +107,15 @@ export function App() {
       )}
       {view === "scene" ? (
         ready &&
-        source && <Director id={Number(scene)} source={source} apiBase={API_BASE} loadSummary={loadBoard} />
+        source && (
+          <Director
+            id={Number(scene)}
+            source={source}
+            apiBase={API_BASE}
+            loadSummary={loadBoard}
+            loadModels={loadManifest}
+          />
+        )
       ) : view === "board" ? (
         ready && <BoardView load={loadBoard} hasRun={(id) => runs.some((r) => r.id === id)} />
       ) : logs ? (
@@ -108,6 +125,7 @@ export function App() {
           runs={runs}
           runId={source?.runId}
           apiBase={api === "up" && source?.kind === "api" ? API_BASE : undefined}
+          aside={usedModels && models && logs.length === 1 ? <ModelsCard models={models} /> : undefined}
         />
       ) : (
         ready && (

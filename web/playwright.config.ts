@@ -17,9 +17,12 @@ export default defineConfig({
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
     // A throwaway copy of the golden runs (the run form writes new logs into the runs folder),
-    // and a small grid over the tiny scenarios for the KPI board's summary.json.
+    // a small grid over the tiny scenarios for the KPI board's summary.json, and a tiny-full
+    // Swarmshift run with the committed anomaly detector for the anomaly panel.
     command:
       "rm -rf e2e-runs && mkdir e2e-runs && cp ../tests/golden/*.json.gz e2e-runs/ && " +
+      "uv run --project .. swarmshift run --scenario ../data/scenarios/tiny-full.yaml --policy swarmshift " +
+      "--models anomaly --models-dir ../models -o e2e-runs/tiny-full-swarmshift-0-ka.json.gz > /dev/null && " +
       "uv run --project .. swarmshift grid --runs e2e-runs --scenarios ../data/scenarios " +
       "--scenario tiny --scenario tiny-full --seeds 0-1 --workers 2 > /dev/null && " +
       "uv run --project .. swarmshift serve --runs e2e-runs --scenarios ../data/scenarios --static dist --port 8765",

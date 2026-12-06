@@ -70,3 +70,18 @@ test("director mode plays a scene, and names the runs a scene needs", async ({ p
   await page.goto("/?scene=99");
   await expect(page.getByTestId("director-note")).toContainText("There is no scene 99");
 });
+
+test("the anomaly panel lists the detector's flags, and the floor's legend names their outline", async ({ page }) => {
+  await page.goto("/?run=tiny-full-swarmshift-0-ka&t=3000000");
+  await expect(page.getByTestId("run-label")).toContainText("tiny-full · swarmshift · seed 0");
+  const panel = page.getByTestId("anomaly-panel");
+  await expect(panel.getByTestId("flag").first()).toContainText(/model \(0\.\d\d\)/);
+  await expect(panel.getByTestId("flag").first()).toContainText("count CC");
+  await expect(page.getByTestId("legend")).toContainText("flagged scan's face");
+  await expect(page.getByTestId("forecast-strip")).toHaveCount(0); // no forecaster in this run
+});
+
+test("scene 5 says why it isn't shown when no model is kept", async ({ page }) => {
+  await page.goto("/?scene=5");
+  await expect(page.getByTestId("director-note")).toContainText("keeps no model");
+});

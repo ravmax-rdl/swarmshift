@@ -5,18 +5,22 @@ import { BoardView } from "../board/BoardView";
 import type { GridSummary } from "../grid/types";
 import { loadLogFromUrl } from "../log/load";
 import type { RunLog } from "../log/types";
+import { FlowCard } from "../panels/FlowCard";
+import type { ModelsManifest } from "../panels/model";
+import { ModelsCard } from "../panels/ModelsCard";
 import { buildFloorState } from "../replay/floorstate";
 import { buildTimeline } from "../replay/timeline";
 import { ReplayView } from "../ReplayView";
 import { runUrl, type Source } from "../source";
 import { aisleFocus, calloutAt, type Moment } from "./anchors";
-import { makeCommand, type ReplayScene, SCENES, sceneById } from "./scenes";
+import { makeCommand, type ReplayScene, SCENES, sceneById, sceneRefusal } from "./scenes";
 
 interface Props {
   id: number;
   source: Source;
   apiBase: string;
   loadSummary(suite: string): Promise<GridSummary | null>;
+  loadModels(): Promise<ModelsManifest | null>;
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -31,7 +35,7 @@ function Note({ children }: { children: React.ReactNode }) {
 
 // The callout for the moment the replay has reached, fading as it changes.
 function Callout({ scene, moment, tMs }: { scene: ReplayScene; moment: Moment; tMs: number }) {
-  const callout = calloutAt(scene.callouts, tMs, moment.t);
+  const callout = calloutAt(scene.callouts, tMs, moment.t, moment);
   return (
     <div
       className={cn(
@@ -46,11 +50,25 @@ function Callout({ scene, moment, tMs }: { scene: ReplayScene; moment: Moment; t
   );
 }
 
-function ReplayDirector({ scene, source, apiBase }: { scene: ReplayScene; source: Source; apiBase: string }) {
+function ReplayDirector({
+  scene,
+  source,
+  apiBase,
+  loadModels,
+}: {
+  scene: ReplayScene;
+  source: Source;
+  apiBase: string;
+  loadModels(): Promise<ModelsManifest | null>;
+}) {
   const listed = new Set(source.runs.map((r) => r.id));
   const missing = scene.runs.filter((id) => !listed.has(id));
   const [logs, setLogs] = useState<RunLog[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [models, setModels] = useState<ModelsManifest | null | undefined>(undefined);
+  useEffect(() => {
+    void loadModels().then(setModels);
+  }, [loadModels]);
   useEffect(() => {
     if (missing.length) return;
     Promise.all(scene.runs.map((id) => loadLogFromUrl(runUrl(source.kind, apiBase, id))))
@@ -72,6 +90,9 @@ function ReplayDirector({ scene, source, apiBase }: { scene: ReplayScene; source
     };
   }, [logs, scene]);
 
+  if (models === undefined) return <p>Loading scene {scene.id}…</p>;
+  const refusal = sceneRefusal(scene, models);
+  if (refusal) return <Note>{refusal}</Note>;
   if (missing.length) {
     return (
       <Note>
@@ -106,12 +127,19 @@ function ReplayDirector({ scene, source, apiBase }: { scene: ReplayScene; source
       focus={staged.focus}
       selected={staged.selected}
       overlay={(tMs) => <Callout scene={scene} moment={moment} tMs={tMs} />}
+      aside={
+        models && scene.aside === "models" ? (
+          <ModelsCard models={models} />
+        ) : models && scene.aside === "flow" ? (
+          <FlowCard models={models} />
+        ) : undefined
+      }
     />
   );
 }
 
 // `?scene=N`: a scripted take for the video, the same every time (spec §5.10).
-export function Director({ id, source, apiBase, loadSummary }: Props) {
+export function Director({ id, source, apiBase, loadSummary, loadModels }: Props) {
   const scene = sceneById(id);
   if (!scene) {
     return (
@@ -128,7 +156,7 @@ export function Director({ id, source, apiBase, loadSummary }: Props) {
       {scene.kind === "board" ? (
         <BoardView load={loadSummary} scenario={scene.scenario} metric={scene.metric} />
       ) : (
-        <ReplayDirector scene={scene} source={source} apiBase={apiBase} />
+        <ReplayDirector scene={scene} source={source} apiBase={apiBase} loadModels={loadModels} />
       )}
     </section>
   );
