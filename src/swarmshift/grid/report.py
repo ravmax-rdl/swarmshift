@@ -7,8 +7,12 @@ by the command that reproduces it.
 
 from __future__ import annotations
 
-from swarmshift.grid.suites import SUITES
+from pathlib import Path
+
+from swarmshift.grid.brief import brief_rows
+from swarmshift.grid.suites import BRIEF_SCENARIOS, SUITES
 from swarmshift.grid.summary import BASELINE, Cell, Comparison, GridSummary, Stats
+from swarmshift.sim.scenario import SCENARIOS
 
 GUE_RANGE = (0.02, 0.11)  # Gue, Meller and Skufca (2006): picker blocking in narrow aisles
 UNIT_TEXT = {"share": "%", "picks": "", "tasks": "", "catches": "", "records": ""}
@@ -55,11 +59,47 @@ def _table(head: list[str], rows: list[list[str]]) -> list[str]:
     return lines + ["| " + " | ".join(r) + " |" for r in rows]
 
 
-def render(summary: GridSummary, wage_lkr: float | None = None) -> str:
+def brief_section(summary: GridSummary, scenarios_dir: Path = SCENARIOS) -> list[str]:
+    """The brief's two test scenarios with its four fields, or one line naming the
+    scenario the grid lacks."""
+    names = [name for name, _ in BRIEF_SCENARIOS]
+    out = ["## The brief's two test scenarios", ""]
+    try:
+        found = {name: brief_rows(summary, name, scenarios_dir) for name in names}
+    except ValueError:  # find_scenario: no such file
+        return out + [
+            f"The brief's inputs are read from the scenario files, and {scenarios_dir} has no "
+            f"{' or '.join(f'{n}.yaml' for n in names)}: run the report from the repository "
+            "root.",
+            "",
+        ]
+    missing = [name for name, rows in found.items() if rows is None]
+    if missing:
+        need = " and ".join(names)
+        return out + [
+            f"The brief's two test scenarios need {need}; this grid has no {' or '.join(missing)}.",
+            "",
+        ]
+    out += [
+        "Swarmshift against FIFO on the same seeds, mean ± standard deviation. In "
+        "simulation, synthetic data.",
+        "",
+    ]
+    for name, heading in BRIEF_SCENARIOS:
+        rows = [[field, text] for field, text in found[name] or []]
+        out += [f"### {heading}, `{name}`", ""] + _table(["Field", name], rows) + [""]
+    return out + [f"Reproduce: `{summary.command}`", ""]
+
+
+def render(
+    summary: GridSummary, wage_lkr: float | None = None, scenarios_dir: Path = SCENARIOS
+) -> str:
     suite = SUITES.get(summary.suite)
     reproduce = f"Reproduce: `{summary.command}`"
     title = TITLES.get(summary.suite, summary.suite)
     out = [f"# Swarmshift grid: {title}", "", summary.label, ""]
+    if summary.suite == "main":
+        out += brief_section(summary, scenarios_dir)
 
     if summary.targets:
         out += ["## Targets: Swarmshift against FIFO on peak", ""]
