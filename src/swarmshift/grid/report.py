@@ -7,16 +7,26 @@ by the command that reproduces it.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 
 from swarmshift.grid.brief import brief_rows
-from swarmshift.grid.suites import BRIEF_SCENARIOS, SUITES
+from swarmshift.grid.suites import BRIEF_SCENARIOS, SUITES, WITHOUT
 from swarmshift.grid.summary import BASELINE, Cell, Comparison, GridSummary, Stats
+from swarmshift.ml.keep import HEADLINE, Effect, effects
 from swarmshift.sim.scenario import SCENARIOS
 
 GUE_RANGE = (0.02, 0.11)  # Gue, Meller and Skufca (2006): picker blocking in narrow aisles
 UNIT_TEXT = {"share": "%", "picks": "", "tasks": "", "catches": "", "records": ""}
-TITLES = {"main": "main suite", "sensitivity": "sensitivity check"}
+TITLES = {"main": "main suite", "sensitivity": "sensitivity check", "ablation": "ablation"}
+# The models in the viewer's order, with the ablation variant that switches each off.
+MODELS = (
+    ("forecaster", "Task-arrival forecaster"),
+    ("task_times", "Task-time model"),
+    ("anomaly", "Scan anomaly detector"),
+    ("tuned", "Tuned parameters"),
+)
+RULES_ONLY = "rules_only"
 
 
 def _order(names: set[str], preferred: tuple[str, ...]) -> list[str]:
@@ -91,8 +101,50 @@ def brief_section(summary: GridSummary, scenarios_dir: Path = SCENARIOS) -> list
     return out + [f"Reproduce: `{summary.command}`", ""]
 
 
+def _effect(e: Effect) -> str:
+    if e.seeds == 0:
+        return "not measured"
+    seeds = f"{e.wins} of {e.seeds} seeds better, {e.losses} worse"
+    if e.change is None:
+        return f"n/a, 0 without it ({seeds})"
+    change = f"{e.change:+.1f} pts" if e.points else f"{e.change * 100:+.1f}%"
+    return f"{change} ({seeds})"
+
+
+def model_section(summary: GridSummary, verdicts: Mapping[str, Mapping] | None) -> list[str]:
+    """What each model adds: Swarmshift with every model against it with that one off,
+    pooled over the scenarios as `swarmshift keep` pools them, and the verdict if given."""
+    head = ["Model", *(summary.metrics[k].label for k in HEADLINE)]
+    if verdicts is not None:
+        head.append("Verdict")
+    rows = []
+    for name, words in (*MODELS, (None, "Every model, against rules only")):
+        found = effects(summary, WITHOUT[name] if name else RULES_ONLY)
+        cells = [words, *(_effect(found[k]) for k in HEADLINE)]
+        if verdicts is not None:
+            cells.append("" if name is None else verdicts.get(name, {}).get("reason", "not judged"))
+        rows.append(cells)
+    return [
+        "## What each model adds",
+        "",
+        "Swarmshift with every model against Swarmshift with one switched off, each KPI "
+        "pooled over the scenarios seed by seed (minutes and picks summed, on-time shares "
+        "averaged). A model is kept when it passed its offline test and is better on at "
+        "least 8 of 10 seeds on one KPI, and worse on 8 of 10 on none. In simulation, "
+        "synthetic data.",
+        "",
+        *_table(head, rows),
+        "",
+        f"Reproduce: `{summary.command}`",
+        "",
+    ]
+
+
 def render(
-    summary: GridSummary, wage_lkr: float | None = None, scenarios_dir: Path = SCENARIOS
+    summary: GridSummary,
+    wage_lkr: float | None = None,
+    scenarios_dir: Path = SCENARIOS,
+    verdicts: Mapping[str, Mapping] | None = None,
 ) -> str:
     suite = SUITES.get(summary.suite)
     reproduce = f"Reproduce: `{summary.command}`"
@@ -100,6 +152,8 @@ def render(
     out = [f"# Swarmshift grid: {title}", "", summary.label, ""]
     if summary.suite == "main":
         out += brief_section(summary, scenarios_dir)
+    if summary.suite == "ablation":
+        out += model_section(summary, verdicts)
 
     if summary.targets:
         out += ["## Targets: Swarmshift against FIFO on peak", ""]

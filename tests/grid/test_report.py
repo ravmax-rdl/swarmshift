@@ -119,3 +119,89 @@ def test_report_command_refuses_a_file_that_is_not_a_summary(tmp_path, capsys):
     path.write_text(json.dumps({"runs": []}))
     assert main(["report", str(path)]) == 2
     assert "is not a grid summary" in capsys.readouterr().err
+
+
+ABLATION = "swarmshift grid --suite ablation --seeds 0-1"
+
+
+def ablation_rows(drop=()):
+    """Peak on two seeds: switching the detector off gives 5 wrong-location picks for 4."""
+    base = dict(idle_min=70.0, blocked_min=40.0, on_time_share=0.6, wrong_location_picks=4)
+    off = {
+        "no_anomaly": {"wrong_location_picks": 5},
+        "no_forecaster": {},
+        "no_task_times": {},
+        "untuned": {"idle_min": 80.0},
+        "rules_only": {"idle_min": 80.0, "wrong_location_picks": 5},
+    }
+    rows = []
+    for seed in (0, 1):
+        rows.append(row("fifo", seed, suite="ablation", **base))
+        rows.append(row("swarmshift", seed, suite="ablation", **base))
+        for variant, change in off.items():
+            if variant not in drop:
+                kpis = {**base, **change}
+                rows.append(row("swarmshift", seed, suite="ablation", variant=variant, **kpis))
+    return rows
+
+
+def test_ablation_report_has_a_row_per_model():
+    text = render(summarize("ablation", ABLATION, ablation_rows()))
+    assert text.startswith("# Swarmshift grid: ablation")
+    assert "## What each model adds" in text
+    assert text.index("## What each model adds") < text.index("## peak")
+    head = (
+        "| Model | Idle while work waits (KPI 1) | Blocked in aisles (KPI 2) "
+        "| Orders on their truck (KPI 3) | Wrong-location picks (KPI 4) |"
+    )
+    assert head in text
+    assert "| Scan anomaly detector | +0.0% (0 of 2 seeds better, 0 worse) |" in text
+    assert "| -20.0% (2 of 2 seeds better, 0 worse) |" in text  # 4 picks with it, 5 without
+    assert "| Tuned parameters | -12.5% (2 of 2 seeds better, 0 worse) |" in text
+    assert "| Every model, against rules only | -12.5% (2 of 2 seeds better, 0 worse) |" in text
+    assert "+0.0 pts (0 of 2 seeds better, 0 worse)" in text  # on time, in points
+    assert "Verdict" not in text  # no verdicts given
+    assert f"Reproduce: `{ABLATION}`" in text
+
+
+def test_ablation_cell_counts_the_seeds_a_model_made_worse():
+    rows = ablation_rows()
+    for r in rows:
+        if r.variant == "no_task_times":
+            r.metrics["blocked_min"] = 30.0  # better without the model on both seeds
+    text = render(summarize("ablation", ABLATION, rows))
+    assert (
+        "| Task-time model | +0.0% (0 of 2 seeds better, 0 worse) "
+        "| +33.3% (0 of 2 seeds better, 2 worse) |" in text
+    )
+
+
+def test_ablation_row_for_a_missing_variant_says_not_measured():
+    text = render(summarize("ablation", ABLATION, ablation_rows(drop=("no_forecaster",))))
+    line = next(x for x in text.splitlines() if x.startswith("| Task-arrival forecaster |"))
+    assert line.count("not measured") == 4
+
+
+def test_ablation_report_quotes_the_verdict():
+    verdicts = {
+        "anomaly": {"kept": True, "reason": "kept: fewer wrong-location picks on 2 of 2 seeds"},
+        "tuned": {"kept": False, "reason": "dropped: it failed its offline test"},
+    }
+    text = render(summarize("ablation", ABLATION, ablation_rows()), verdicts=verdicts)
+    assert "| Wrong-location picks (KPI 4) | Verdict |" in text
+    assert "| kept: fewer wrong-location picks on 2 of 2 seeds |" in text
+    assert "| dropped: it failed its offline test |" in text
+    line = next(x for x in text.splitlines() if x.startswith("| Task-time model |"))
+    assert line.endswith("| not judged |")
+
+
+def test_report_command_reads_the_verdicts_for_an_ablation(tmp_path, capsys):
+    path = tmp_path / "ablation.json"
+    path.write_text(dump_summary(summarize("ablation", ABLATION, ablation_rows())))
+    models = tmp_path / "models"
+    models.mkdir()
+    reason = "kept: fewer wrong-location picks on 2 of 2 seeds"
+    verdicts = {"anomaly": {"kept": True, "reason": reason}}
+    (models / "models.json").write_text(json.dumps({"verdicts": verdicts}))
+    assert main(["report", str(path), "--models-dir", str(models)]) == 0
+    assert reason in capsys.readouterr().out

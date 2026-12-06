@@ -297,7 +297,12 @@ def _cmd_report(args: argparse.Namespace) -> int:
     except ValidationError:
         print(f"swarmshift report: {args.summary} is not a grid summary", file=sys.stderr)
         return 2
-    sys.stdout.write(render(summary, args.wage_lkr))
+    verdicts = None
+    if summary.suite == "ablation":
+        from swarmshift.ml.store import read_manifest
+
+        verdicts = read_manifest(args.models_dir).get("verdicts")
+    sys.stdout.write(render(summary, args.wage_lkr, verdicts=verdicts))
     return 0
 
 
@@ -404,10 +409,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     report = commands.add_parser("report", help="print a grid summary's tables as markdown")
     report.add_argument(
-        "summary", type=Path, metavar="FILE", help="summary.json or sensitivity.json"
+        "summary", type=Path, metavar="FILE", help="summary.json, sensitivity.json or ablation.json"
     )
     report.add_argument(
         "--wage-lkr", type=float, metavar="X", help="price overtime at X rupees an hour"
+    )
+    report.add_argument(
+        "--models-dir",
+        type=Path,
+        default=Path("models"),
+        help="where models.json is, for the ablation's verdicts",
     )
 
     index = commands.add_parser("index", help="write index.json listing the runs in a folder")

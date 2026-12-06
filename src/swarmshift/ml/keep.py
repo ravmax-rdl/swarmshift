@@ -65,24 +65,58 @@ def _pooled(summary: GridSummary, variant: str) -> dict[int, dict[str, float | N
     return pooled
 
 
-def _verdict(summary: GridSummary, offline: bool, without: str) -> Verdict:
-    on, off = _pooled(summary, WITH), _pooled(summary, without)
+@dataclass(frozen=True)
+class Effect:
+    """One headline KPI, Swarmshift in one variant against another, pooled seed by seed."""
+
+    change: float | None  # relative, or percentage points for on-time; None if 0 without
+    points: bool
+    wins: int  # seeds where the first variant did better
+    losses: int
+    seeds: int  # seeds both variants measured
+
+
+def effects(summary: GridSummary, without: str, with_: str = WITH) -> dict[str, Effect]:
+    """What Swarmshift in `with_` changes against Swarmshift in `without`, by headline KPI:
+    the change in the mean over seeds, and on how many seeds it did better or worse."""
+    on, off = _pooled(summary, with_), _pooled(summary, without)
     seeds = sorted(set(on) & set(off))
-    wins = dict.fromkeys(HEADLINE, 0)
-    losses = dict.fromkeys(HEADLINE, 0)
-    for seed in seeds:
-        for key, lower in HEADLINE.items():
+    out = {}
+    for key, lower in HEADLINE.items():
+        wins = losses = 0
+        a_values, b_values = [], []
+        for seed in seeds:
             a, b = on[seed][key], off[seed][key]
-            if a is None or b is None or a == b:
+            if a is None or b is None:
                 continue
-            if (a < b) == lower:
-                wins[key] += 1
-            else:
-                losses[key] += 1
-    need = math.ceil(NEED * len(seeds)) if seeds else 1
+            a_values.append(a)
+            b_values.append(b)
+            if a != b:
+                if (a < b) == lower:
+                    wins += 1
+                else:
+                    losses += 1
+        points = key == "on_time_share"
+        change = None
+        if a_values:
+            a_mean, b_mean = sum(a_values) / len(a_values), sum(b_values) / len(b_values)
+            if points:
+                change = (a_mean - b_mean) * 100
+            elif b_mean:
+                change = (a_mean - b_mean) / b_mean
+        out[key] = Effect(change, points, wins, losses, len(seeds))
+    return out
+
+
+def _verdict(summary: GridSummary, offline: bool, without: str) -> Verdict:
+    found = effects(summary, without)
+    wins = {k: e.wins for k, e in found.items()}
+    losses = {k: e.losses for k, e in found.items()}
+    n = next(iter(found.values())).seeds
+    need = math.ceil(NEED * n) if n else 1
     won = [k for k in HEADLINE if wins[k] >= need]
     lost = [k for k in HEADLINE if losses[k] >= need]
-    n = len(seeds)
+    seeds = range(n)
     if not offline:
         reason = "dropped: it failed its offline test"
     elif not seeds:
