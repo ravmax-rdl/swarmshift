@@ -13,9 +13,11 @@ export function FlowCard({ models }: { models: ModelsManifest }) {
   const curve = flowCurve(models);
   if (!curve || curve.points.length === 0) return null;
   const { points, kMeasured, kTuned } = curve;
+  const minPeople = Math.min(...points.map((p) => p.people));
   const maxPeople = Math.max(...points.map((p) => p.people), kTuned ?? 0);
   const maxRate = Math.max(1, ...points.map((p) => p.picksPerHour));
-  const x = (people: number) => LEFT + ((people - 0.5) / maxPeople) * (W - LEFT - 6);
+  // One band per level of people, each point at its band's middle.
+  const x = (people: number) => LEFT + ((people - minPeople + 0.5) / (maxPeople - minPeople + 1)) * (W - LEFT - 6);
   const y = (rate: number) => H - BOTTOM - (rate / maxRate) * (H - BOTTOM - TOP);
   const rule = (k: number | null, label: string, dash?: string) =>
     k === null ? null : (
