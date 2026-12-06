@@ -2,8 +2,11 @@
 
 `main`: six scenarios, four policies, the test seeds; seed 0 of each scenario and policy
 keeps its replay log. `sensitivity`: peak under FIFO, Hungarian and Swarmshift with task
-times and staffing each at 80% and 120%, and no logs. Faults, large and the size probe are
-left out of the grid: faults shows the fault scenes, and the other two are for timing.
+times and staffing each at 80% and 120%, and no logs. `ablation` (§5.7): the main suite's
+scenarios under FIFO and Swarmshift with all four models, then Swarmshift with each model
+off in turn and with none, and no logs; `swarmshift keep` reads its summary. Faults, large
+and the size probe are left out of the grid: faults shows the fault scenes, and the other
+two are for timing.
 """
 
 from __future__ import annotations
@@ -25,22 +28,42 @@ class GridRun:
     task_time_pct: int | None = None
     staff_pct: int | None = None
     keep_log: bool = False  # write the replay log
+    models: tuple[str, ...] | None = None  # None: the models `swarmshift keep` kept
+
+
+@dataclass(frozen=True)
+class Variant:
+    task_time_pct: int | None = None
+    staff_pct: int | None = None
+    models: tuple[str, ...] | None = None  # None: the kept models
+    policies: tuple[str, ...] | None = None  # None: the suite's; a variant without FIFO is
+    # compared with the base variant's FIFO
 
 
 @dataclass(frozen=True)
 class Suite:
     scenarios: tuple[str, ...]
     policies: tuple[str, ...]
-    variants: dict[str, tuple[int | None, int | None]]  # name -> (task_time_pct, staff_pct)
+    variants: dict[str, Variant]
     summary_file: str
     log_seed: int | None  # the seed whose runs keep their logs, if any
+
+
+ALL_MODELS = ("anomaly", "forecaster", "task_times", "tuned")
+# The ablation variant that switches each model off.
+WITHOUT = {
+    "anomaly": "no_anomaly",
+    "forecaster": "no_forecaster",
+    "task_times": "no_task_times",
+    "tuned": "untuned",
+}
 
 
 SUITES = {
     "main": Suite(
         scenarios=("normal", "peak", "absent15", "scans20", "spike", "breakdown"),
         policies=("fifo", "greedy", "hungarian", "swarmshift"),
-        variants={"base": (None, None)},
+        variants={"base": Variant()},
         summary_file="summary.json",
         log_seed=0,
     ),
@@ -48,12 +71,28 @@ SUITES = {
         scenarios=("peak",),
         policies=("fifo", "hungarian", "swarmshift"),
         variants={
-            "task_times_80": (80, None),
-            "task_times_120": (120, None),
-            "staff_80": (None, 80),
-            "staff_120": (None, 120),
+            "task_times_80": Variant(task_time_pct=80),
+            "task_times_120": Variant(task_time_pct=120),
+            "staff_80": Variant(staff_pct=80),
+            "staff_120": Variant(staff_pct=120),
         },
         summary_file="sensitivity.json",
+        log_seed=None,
+    ),
+    "ablation": Suite(
+        scenarios=("normal", "peak", "absent15", "scans20", "spike", "breakdown"),
+        policies=("fifo", "swarmshift"),
+        variants={
+            "base": Variant(models=ALL_MODELS),
+            **{
+                off: Variant(
+                    models=tuple(m for m in ALL_MODELS if m != model), policies=("swarmshift",)
+                )
+                for model, off in WITHOUT.items()
+            },
+            "rules_only": Variant(models=(), policies=("swarmshift",)),
+        },
+        summary_file="ablation.json",
         log_seed=None,
     ),
 }
@@ -77,13 +116,15 @@ def suite_runs(
             variant=variant,
             policy=policy,
             seed=seed,
-            task_time_pct=task_time_pct,
-            staff_pct=staff_pct,
+            task_time_pct=v.task_time_pct,
+            staff_pct=v.staff_pct,
             keep_log=seed == spec.log_seed,
+            models=v.models,
         )
         for scenario in scenarios
-        for variant, (task_time_pct, staff_pct) in spec.variants.items()
+        for variant, v in spec.variants.items()
         for policy in policies
+        if v.policies is None or policy in v.policies
         for seed in dict.fromkeys(seeds)
     ]
 

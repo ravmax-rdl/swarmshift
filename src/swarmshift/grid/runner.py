@@ -153,6 +153,7 @@ def _jobs(runs: list[GridRun], scenarios_dir: Path, scratch: Path) -> list[_Job]
             seed=r.seed,
             task_time_pct=r.task_time_pct,
             staff_pct=r.staff_pct,
+            models=r.models,
         )
         run_id = run_id_for(r.scenario, spec)
         jobs.append(

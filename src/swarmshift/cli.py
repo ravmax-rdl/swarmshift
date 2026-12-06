@@ -244,6 +244,42 @@ def _cmd_tune(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_keep(args: argparse.Namespace) -> int:
+    from dataclasses import asdict
+
+    from pydantic import ValidationError
+
+    from swarmshift.grid.summary import GridSummary
+    from swarmshift.ml.keep import verdicts
+    from swarmshift.ml.store import read_manifest, update_manifest
+
+    def refuse(message: str) -> int:
+        print(f"swarmshift keep: {message}", file=sys.stderr)
+        return 2
+
+    try:
+        summary = GridSummary.model_validate_json(args.summary.read_bytes())
+    except OSError as exc:
+        return refuse(f"{args.summary}: {exc.strerror or exc}")
+    except ValidationError:
+        return refuse(f"{args.summary} is not a grid summary")
+    if summary.suite != "ablation":
+        return refuse(
+            f"{args.summary} is the {summary.suite} suite's summary; keep reads the ablation's "
+            "(swarmshift grid --suite ablation)"
+        )
+    got = verdicts(summary, read_manifest(args.models_dir))
+    kept = [name for name, v in got.items() if v.kept]
+    args.models_dir.mkdir(parents=True, exist_ok=True)
+    update_manifest(args.models_dir, "verdicts", {name: asdict(v) for name, v in got.items()})
+    update_manifest(args.models_dir, "kept", kept)
+    for name, v in got.items():
+        print(f"{name}: {v.reason}")
+    print(f"kept: {', '.join(kept) or 'none'}")
+    print(f"wrote {args.models_dir} (in simulation, synthetic data)")
+    return 0
+
+
 def _cmd_report(args: argparse.Namespace) -> int:
     from pydantic import ValidationError
 
@@ -359,6 +395,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     tune_cmd.add_argument("--workers", type=int, default=os.cpu_count() or 1)
     tune_cmd.add_argument("--models-dir", type=Path, default=Path("models"))
+
+    keep = commands.add_parser(
+        "keep", help="keep the models that passed offline and won in the ablation"
+    )
+    keep.add_argument("summary", type=Path, metavar="FILE", help="the ablation's summary")
+    keep.add_argument("--models-dir", type=Path, default=Path("models"))
 
     report = commands.add_parser("report", help="print a grid summary's tables as markdown")
     report.add_argument(
@@ -561,6 +603,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_train(args)
     if args.command == "tune":
         return _cmd_tune(args)
+    if args.command == "keep":
+        return _cmd_keep(args)
     if args.command == "index":
         from swarmshift.log.index import write_index
 

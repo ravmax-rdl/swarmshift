@@ -58,6 +58,33 @@ def test_the_sensitivity_suite_scales_task_times_and_staffing_on_peak():
     assert not any(r.keep_log for r in runs)
 
 
+ALL = ("anomaly", "forecaster", "task_times", "tuned")
+
+
+def test_the_ablation_suite_switches_each_model_off_in_turn(tmp_path):
+    runs = suite_runs("ablation", range(10))
+    assert len(runs) == 420
+    variants: dict[str, set] = {}
+    for r in runs:
+        variants.setdefault(r.variant, set()).add((r.policy, r.models))
+    assert variants == {
+        "base": {("fifo", ALL), ("swarmshift", ALL)},
+        "no_anomaly": {("swarmshift", ("forecaster", "task_times", "tuned"))},
+        "no_forecaster": {("swarmshift", ("anomaly", "task_times", "tuned"))},
+        "no_task_times": {("swarmshift", ("anomaly", "forecaster", "tuned"))},
+        "untuned": {("swarmshift", ("anomaly", "forecaster", "task_times"))},
+        "rules_only": {("swarmshift", ())},
+    }
+    assert not any(r.keep_log for r in runs)
+    ids = [job.id for job in runner._jobs(runs, Path("data/scenarios"), tmp_path)]
+    assert len(set(ids)) == 420
+    assert all(job.spec.models == job.run.models for job in runner._jobs(runs, Path("."), tmp_path))
+
+
+def test_the_main_suite_runs_the_kept_models():
+    assert all(r.models is None for r in suite_runs("main", range(2)))
+
+
 @pytest.mark.parametrize(
     "text, seeds", [("0-9", list(range(10))), ("3", [3]), ("0,2,5", [0, 2, 5]), ("2,0,2", [0, 2])]
 )

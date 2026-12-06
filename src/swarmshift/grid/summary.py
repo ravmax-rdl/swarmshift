@@ -64,7 +64,7 @@ class RunRow(_Model):
     id: str
     suite: str
     scenario: str
-    variant: str  # "base", or the sensitivity setting, e.g. "task_times_80"
+    variant: str  # "base", a sensitivity setting ("task_times_80") or an ablation ("untuned")
     policy: str
     seed: int
     params_hash: str
@@ -222,7 +222,8 @@ def summarize(suite: str, command: str, rows: list[RunRow]) -> GridSummary:
 
     comparisons = []
     for key, members in groups.items():
-        fifo = groups.get((*key[:3], BASELINE))
+        # A variant without FIFO of its own (the ablation's) is compared with the base's.
+        fifo = groups.get((*key[:3], BASELINE)) or groups.get((*key[:2], "base", BASELINE))
         if key[3] == BASELINE or fifo is None:
             continue
         for metric in COMPARED:
