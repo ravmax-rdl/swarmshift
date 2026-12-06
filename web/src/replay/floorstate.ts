@@ -3,6 +3,8 @@
 // assignment, the supervisor's overrides and overflow placements. Built once per log.
 import type {
   AssignEvent,
+  FlagEvent,
+  ForecastEvent,
   KpiEvent,
   OverrideEvent,
   PlaceEvent,
@@ -18,6 +20,8 @@ import type { Timeline } from "./timeline";
 export const DEFAULT_K_STAR = 3;
 // How long an overflow placement stays marked on the floor, in simulated time.
 export const PLACE_SHOWN_MS = 5 * 60_000;
+// How long a flagged face stays outlined on the floor.
+export const FLAG_SHOWN_MS = 5 * 60_000;
 
 export type OccupancyLevel = "empty" | "below" | "at" | "above";
 
@@ -67,6 +71,15 @@ export interface FloorState {
   assignAt(agent: string, tMs: number): AssignEvent | null;
   // Overflow placements made in the last PLACE_SHOWN_MS.
   placesAt(tMs: number): PlaceEvent[];
+  // The anomaly detector's flags (log 1.7.0 on; none before), in time order.
+  flags: FlagEvent[];
+  // Flags so far, newest first.
+  flagsAt(tMs: number): FlagEvent[];
+  // Flags of the last FLAG_SHOWN_MS: their faces are outlined on the floor.
+  flaggedAt(tMs: number): FlagEvent[];
+  // The forecaster's predictions, one per WMS export tick, in time order.
+  forecasts: ForecastEvent[];
+  forecastAt(tMs: number): ForecastEvent | null;
 }
 
 // The last item whose t is <= tMs, or null.
@@ -153,6 +166,8 @@ export function buildFloorState(log: RunLog, timeline: Timeline): FloorState {
   const kpiSeries: KpiEvent[] = [];
   const overrides: OverrideEvent[] = [];
   const places: PlaceEvent[] = [];
+  const flags: FlagEvent[] = [];
+  const forecasts: ForecastEvent[] = [];
   const arrivals: TruckArriveEvent[] = [];
   const departs: TruckDepartEvent[] = [];
   const ended = (id: string, t: number) => {
@@ -204,6 +219,12 @@ export function buildFloorState(log: RunLog, timeline: Timeline): FloorState {
       case "place":
         places.push(e);
         break;
+      case "flag":
+        flags.push(e);
+        break;
+      case "forecast":
+        forecasts.push(e);
+        break;
       case "truck_arrive":
         arrivals.push(e);
         break;
@@ -215,7 +236,8 @@ export function buildFloorState(log: RunLog, timeline: Timeline): FloorState {
   // Logs without task_visible events have the WMS see each task as it is created.
   for (const task of tasks.values()) task.visible = visible.size ? (visible.get(task.id) ?? Infinity) : task.created;
   const byTime = (a: { t: number }, b: { t: number }) => a.t - b.t;
-  for (const list of [kpiSeries, overrides, places, arrivals, departs, ...assigns.values()]) list.sort(byTime);
+  for (const list of [kpiSeries, overrides, places, flags, forecasts, arrivals, departs, ...assigns.values()])
+    list.sort(byTime);
   const ordered = [...tasks.values()].sort((a, b) => a.created - b.created);
 
   const dues = new Map<string, number[]>();
@@ -262,6 +284,17 @@ export function buildFloorState(log: RunLog, timeline: Timeline): FloorState {
     },
     placesAt(tMs) {
       return places.filter((p) => p.t <= tMs && tMs < p.t + PLACE_SHOWN_MS);
+    },
+    flags,
+    flagsAt(tMs) {
+      return flags.filter((f) => f.t <= tMs).reverse();
+    },
+    flaggedAt(tMs) {
+      return flags.filter((f) => f.t <= tMs && tMs < f.t + FLAG_SHOWN_MS);
+    },
+    forecasts,
+    forecastAt(tMs) {
+      return lastBy(forecasts, tMs);
     },
   };
 }

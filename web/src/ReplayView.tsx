@@ -5,6 +5,8 @@ import type { DragItem, Focus } from "./floor/draw";
 import { FloorView } from "./floor/FloorView";
 import { Legend } from "./floor/Legend";
 import type { RunLog } from "./log/types";
+import { AnomalyPanel } from "./panels/AnomalyPanel";
+import { ForecastStrip } from "./panels/ForecastStrip";
 import { KpiStrip } from "./panels/KpiStrip";
 import { BranchPanel, type Proposal } from "./panels/BranchPanel";
 import { OverrideCards } from "./panels/OverrideCards";
@@ -33,6 +35,7 @@ export interface ReplayProps {
   runId?: string; // the first run's id in that list
   overlay?(tMs: number): ReactNode; // shown above the floors (director callouts)
   apiBase?: string; // set when the run server answers and this run came from it: branching is on
+  aside?: ReactNode; // a card below the panels (director mode: the models or flow card)
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -58,6 +61,7 @@ export function ReplayView({
   runId,
   overlay,
   apiBase,
+  aside,
 }: ReplayProps) {
   const built = useMemo(
     () =>
@@ -155,9 +159,22 @@ export function ReplayView({
         tMs={view.tMs}
         onPick={pick(pane)}
       />
+      {run.floor.flags.length > 0 && (
+        <AnomalyPanel flags={run.floor.flagsAt(view.tMs)} shiftStart={run.log.header.shift_start} />
+      )}
       <OverrideCards overrides={run.floor.overrides} tMs={view.tMs} />
     </>
   );
+  const forecastStrip = (run: Run) =>
+    run.floor.forecasts.length > 0 && (
+      <ForecastStrip
+        forecasts={run.floor.forecasts}
+        durationMs={run.timeline.durationMs}
+        tMs={view.tMs}
+        shiftStart={run.log.header.shift_start}
+      />
+    );
+  const flagged = built.some((r) => r.floor.flags.length > 0);
   const kStars = [...new Set(built.map((r) => r.floor.kStar))];
   const others = runs.filter((r) => r.id !== runId);
 
@@ -206,12 +223,13 @@ export function ReplayView({
                   <span data-testid="agent-count">{agentCount(run.timeline)}</span>
                 </div>
                 <KpiStrip series={run.floor.kpiSeries} durationMs={run.timeline.durationMs} tMs={view.tMs} />
+                {forecastStrip(run)}
                 {floorOf(run, pane, "h-[460px] w-full overflow-hidden rounded-2xl border border-border")}
               </div>
             ))}
           </div>
           <Playback clock={clock} playing={view.playing} tMs={view.tMs} onChange={sync} />
-          <Legend kStar={kStars.join(" / ")} />
+          <Legend kStar={kStars.join(" / ")} flags={flagged} />
           <div className="mt-3 grid gap-3 md:grid-cols-2">
             {built.map((run, pane) => (
               <div key={pane} className="flex min-w-0 flex-col gap-3">
@@ -223,13 +241,15 @@ export function ReplayView({
       ) : (
         <>
           <KpiStrip series={main.floor.kpiSeries} durationMs={main.timeline.durationMs} tMs={view.tMs} />
-          <div className="mt-3 grid gap-3 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="mt-3">{forecastStrip(main)}</div>
+          <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_340px]">
             <div>
               {floorOf(main, 0)}
               <Playback clock={clock} playing={view.playing} tMs={view.tMs} onChange={sync} />
-              <Legend kStar={String(main.floor.kStar)} />
+              <Legend kStar={String(main.floor.kStar)} flags={flagged} />
             </div>
             <aside className="flex flex-col gap-3">
+              {aside}
               {panels(main, 0)}
               {canBranch && (
                 <BranchPanel

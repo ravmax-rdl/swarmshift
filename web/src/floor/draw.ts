@@ -4,7 +4,7 @@
 // Over that: lanes tinted by how many people are in them against the cap, waiting tasks as
 // markers, trucks at the docks, and the slots an overflow pallet was just put in.
 import { Application, Circle, Container, Graphics, Text } from "pixi.js";
-import type { LogLayout, PlaceEvent } from "../log/types";
+import type { FlagEvent, LogLayout, PlaceEvent } from "../log/types";
 import type { OccupancyLevel, TaskInfo, Truck } from "../replay/floorstate";
 import type { AgentKind, AgentState, GateState, Point } from "../replay/timeline";
 
@@ -42,6 +42,7 @@ export const COLORS = {
   } satisfies Record<TaskInfo["cls"], number>,
   truck: { inbound: 0x8ab4ff, outbound: 0xc08cff } satisfies Record<Truck["kind"], number>,
   place: { nearest: 0x6e6e6e, larder: 0x6be0a0, scatter: 0xffb020 } satisfies Record<PlaceEvent["rule"], number>,
+  flag: 0xe24d8b, // a face the anomaly detector flagged
   label: 0xa3a3a3,
   selected: 0xffffff,
 };
@@ -379,6 +380,36 @@ export class PlaceLayer {
         const p = this.fit.toScreen(node);
         this.g.rect(p.x - r, p.y - r, r * 2, r * 2).stroke({ width: 1.5, color: COLORS.place[place.rule] });
       }
+    }
+  }
+}
+
+// The slots of the faces flagged scans name ("A03.s07.R2" is slot "A03.s07"), each once.
+export function flagSlots(flags: FlagEvent[]): string[] {
+  return [...new Set(flags.map((f) => f.location.slice(0, f.location.lastIndexOf("."))))];
+}
+
+// Faces the anomaly detector flagged in the last few minutes, ringed at their slot.
+export class FlagLayer {
+  readonly container = new Container();
+  private readonly g = new Graphics();
+
+  constructor(
+    private readonly layout: LogLayout,
+    private readonly fit: Fit,
+  ) {
+    this.container.addChild(this.g);
+  }
+
+  update(flags: FlagEvent[]): void {
+    const nodes = new Map(this.layout.nodes.map((n) => [n.id, n]));
+    const r = Math.max(4, this.fit.scale * 0.8);
+    this.g.clear();
+    for (const slot of flagSlots(flags)) {
+      const node = nodes.get(slot);
+      if (!node) continue;
+      const p = this.fit.toScreen(node);
+      this.g.circle(p.x, p.y, r).stroke({ width: 2, color: COLORS.flag });
     }
   }
 }

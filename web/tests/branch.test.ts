@@ -26,8 +26,15 @@ test("a branch repeats the run's settings and overrides, plus the new one", () =
     orders_pct: 130,
     absent_pct: 10,
     scans_missing_pct: null,
+    models: null,
     overrides: [params.overrides[0]!, give],
   });
+});
+
+test("a branch of a run with models repeats them", () => {
+  const header = floorHeader({ params: { ...params, models: ["anomaly", "forecaster"] } });
+  const req = branchRequest(header, give);
+  expect("refused" in req ? null : req.models).toEqual(["anomaly", "forecaster"]);
 });
 
 test("a run without params or overrides branches with just the new override", () => {

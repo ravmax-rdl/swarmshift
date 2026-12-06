@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import type { GridSummary, Target } from "../grid/types";
 import { DotPlot } from "./DotPlot";
 import {
+  ALL_VARIANTS,
   boardRows,
   boardViews,
   comparedMetrics,
@@ -14,6 +15,7 @@ import {
   formatStat,
   isBetter,
   seedPoints,
+  shortLabel,
   variantLabel,
 } from "./model";
 
@@ -28,6 +30,7 @@ interface Props {
 const SUITES = [
   { id: "main", name: "Main grid" },
   { id: "sensitivity", name: "Sensitivity" },
+  { id: "ablation", name: "Ablation" },
 ];
 
 function TargetsCard({ targets }: { targets: Target[] }) {
@@ -105,9 +108,15 @@ export function BoardView({ load, scenario = "peak", metric: firstMetric, hasRun
   const metrics = comparedMetrics(summary);
   const chosen = metric && metrics.includes(metric) ? metric : (metrics[0] ?? "");
   const rows = boardRows(summary, current.scenario, current.variant);
-  const policies = rows.map((r) => r.policy);
+  const policies = rows.map((r) => r.label);
+  const ticks = Object.fromEntries(rows.map((r) => [r.label, shortLabel(r, suite)]));
+  // The accent goes to Swarmshift, and in the ablation to Swarmshift with every model.
+  const focusRow = rows.find((r) => r.policy === "swarmshift" && r.variant === "base")?.label ?? "swarmshift";
   const info = summary.metrics[chosen];
   const canReplay = suite === "main";
+  // The view's name: the scenario, and the variant unless the view shows every one.
+  const viewName = (v: { scenario: string; variant: string }) =>
+    [v.scenario, v.variant === ALL_VARIANTS ? "" : variantLabel(v.variant, suite)].filter(Boolean).join(" · ");
 
   return (
     <section className="flex flex-col gap-4" data-testid="board">
@@ -128,18 +137,14 @@ export function BoardView({ load, scenario = "peak", metric: firstMetric, hasRun
             variant={key(v) === key(current) ? "default" : "ghost"}
             onClick={() => setView(key(v))}
           >
-            {[v.scenario, variantLabel(v.variant)].filter(Boolean).join(" · ")}
+            {viewName(v)}
           </Button>
         ))}
       </div>
       {suite === "main" && summary.targets.length > 0 && <TargetsCard targets={summary.targets} />}
       <Card>
         <CardHeader>
-          <CardTitle>
-            {current.scenario}
-            {variantLabel(current.variant) && ` · ${variantLabel(current.variant)}`}: mean over seeds, change against
-            FIFO
-          </CardTitle>
+          <CardTitle>{viewName(current)}: mean over seeds, change against FIFO</CardTitle>
           <span className="text-[11px]">Pick a column to plot its seeds</span>
         </CardHeader>
         <CardContent>
@@ -165,9 +170,9 @@ export function BoardView({ load, scenario = "peak", metric: firstMetric, hasRun
             </TableHeader>
             <TableBody>
               {rows.map((row) => (
-                <TableRow key={row.policy} data-testid={`board-row-${row.policy}`}>
+                <TableRow key={row.label} data-testid={`board-row-${row.policy}`}>
                   <TableCell className="whitespace-nowrap text-foreground">
-                    <div>{row.policy}</div>
+                    <div>{row.label}</div>
                     {canReplay && hasRun(`${current.scenario}-${row.policy}-0`) && (
                       <a
                         className="text-[11px] text-muted-foreground hover:text-foreground"
@@ -215,6 +220,8 @@ export function BoardView({ load, scenario = "peak", metric: firstMetric, hasRun
               points={seedPoints(summary, current.scenario, current.variant, chosen)}
               policies={policies}
               info={info}
+              focus={focusRow}
+              tickLabel={(label) => ticks[label] ?? label}
             />
           </CardContent>
         </Card>

@@ -14,11 +14,12 @@ interface Props {
   policies: string[];
   info: MetricInfo;
   focus?: string; // the policy drawn in the accent colour
+  tickLabel?(policy: string): string; // its name on the axis, when shorter than the policy's
 }
 
 // One dot per seed for each policy, seeds side by side in order, with a bar at the mean.
 // Hovering a dot names its seed and value.
-export function DotPlot({ points, policies, info, focus = "swarmshift" }: Props) {
+export function DotPlot({ points, policies, info, focus = "swarmshift", tickLabel }: Props) {
   const [hover, setHover] = useState<SeedPoint | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const [W, setW] = useState(640);
@@ -55,6 +56,7 @@ export function DotPlot({ points, policies, info, focus = "swarmshift" }: Props)
         <AxisBottom
           scale={x}
           top={H - M.bottom}
+          tickFormat={tickLabel}
           stroke={INK.axis}
           tickStroke={INK.axis}
           tickLabelProps={{ fill: INK.text, fontSize: 11, fontFamily: "monospace" }}

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { resolveSource } from "../src/source";
+import { loadModels, resolveSource } from "../src/source";
 
 type Reply = number | unknown;
 function fakeFetch(routes: Record<string, Reply>) {
@@ -65,4 +65,15 @@ test("runs asked for but not there are named, so the viewer can say so", async (
   const files = fakeFetch({ "/api/health": 503, "runs/index.json": [run("a")] });
   const s = await resolveSource(new URLSearchParams("run=nope&vs=gone"), "", files);
   expect([s.logUrl, s.vsUrl, s.missing]).toEqual(["runs/a.json.gz", undefined, ["nope", "gone"]]);
+});
+
+test("the models manifest comes from the API when it answers, else next to the viewer", async () => {
+  const asked: string[] = [];
+  const fetchFn = async (url: string) => {
+    asked.push(url);
+    return url.startsWith("runs/") ? new Response("nope", { status: 404 }) : Response.json({ kept: ["tuned"] });
+  };
+  expect(await loadModels("api", "https://api", fetchFn)).toEqual({ kept: ["tuned"] });
+  expect(await loadModels("static", "", fetchFn)).toBeNull();
+  expect(asked).toEqual(["https://api/api/models", "runs/models.json"]);
 });

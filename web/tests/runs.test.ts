@@ -96,9 +96,28 @@ test("currentRun starts the form from the run on screen", () => {
     orders_pct: 130,
     absent_pct: 15,
     scans_missing_pct: null,
+    models: null,
   });
   const old = { run: header.run, params: { orders_pct: 100, policy: null } } as unknown as RunHeader;
-  expect(currentRun(old)).toMatchObject({ orders_pct: 100, absent_pct: null, scans_missing_pct: null });
+  expect(currentRun(old)).toMatchObject({ orders_pct: 100, absent_pct: null, scans_missing_pct: null, models: null });
+});
+
+test("currentRun carries the models the run used, so a branch repeats them", () => {
+  const header = {
+    run: { scenario: "peak", policy: "swarmshift", seed: 0 },
+    params: { orders_pct: 100, policy: null, models: ["anomaly", "task_times"] },
+  } as unknown as RunHeader;
+  expect(currentRun(header).models).toEqual(["anomaly", "task_times"]);
+  const off = { ...header, params: { ...header.params, models: [] } } as unknown as RunHeader;
+  expect(currentRun(off).models).toEqual([]);
+});
+
+test("a run asked with its models off sends an empty list; the kept ones send none", async () => {
+  const { fetchFn, calls } = scripted([() => json({ id: "j", run_id: "r", status: "queued", error: null })]);
+  await requestRun("", { scenario: "tiny", policy: "fifo", seed: 0, orders_pct: 100, models: [] }, fetchFn);
+  await requestRun("", { scenario: "tiny", policy: "fifo", seed: 0, orders_pct: 100, models: null }, fetchFn);
+  expect(JSON.parse(String(calls[0]!.init!.body)).models).toEqual([]);
+  expect("models" in JSON.parse(String(calls[1]!.init!.body))).toBe(false);
 });
 
 test("requestRun leaves out the shares it keeps from the scenario", async () => {

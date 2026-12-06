@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
-import { fitLayout } from "../src/floor/draw";
-import type { LogLayout } from "../src/log/types";
+import { fitLayout, flagSlots } from "../src/floor/draw";
+import type { FlagEvent, LogLayout } from "../src/log/types";
+import { flag } from "./fixtures";
 
 const layout: LogLayout = {
   name: "t",
@@ -103,4 +104,9 @@ test("waiting tasks are marked at their node, and pick lists as one count at the
     ["dp", 0, -4, ["P1", "P2"]],
   ]);
   expect(markerPositions([task("P1", null, "pick")], { ...floorHeader().layout, nodes: [] })).toEqual([]);
+});
+
+test("a flag outlines the slot of the face it names, once per slot", () => {
+  const flags = [flag(0, "s11.L1"), flag(1, "s11.R1"), flag(2, "s21.L2")] as FlagEvent[];
+  expect(flagSlots(flags)).toEqual(["s11", "s21"]);
 });

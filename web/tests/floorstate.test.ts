@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { buildFloorState, DEFAULT_K_STAR, occupancyLevel } from "../src/replay/floorstate";
 import { buildTimeline } from "../src/replay/timeline";
-import { assign, created, type Event, floorLog, kpi, move } from "./fixtures";
+import { assign, created, type Event, flag, floorLog, forecast, kpi, move } from "./fixtures";
 
 const stateOf = (events: Event[], header = {}) => {
   const log = floorLog(events, header);
@@ -149,4 +149,30 @@ test("a log with none of these events gives empty answers", () => {
   expect(fs.overrides).toEqual([]);
   expect(fs.placesAt(500)).toEqual([]);
   expect(Object.fromEntries(fs.occupancy(500))).toEqual({ A1: 0, A2: 0 });
+});
+
+test("flags so far, newest first, and the faces flagged in the last five minutes", () => {
+  const fs = stateOf([flag(600_000, "s11.L1"), flag(900_000, "s21.R1", { sku: "SKU2" })]);
+  expect(fs.flags.map((f) => f.t)).toEqual([600_000, 900_000]);
+  expect(fs.flagsAt(599_999)).toEqual([]);
+  expect(fs.flagsAt(900_000).map((f) => f.sku)).toEqual(["SKU2", "SKU1"]);
+  expect(fs.flaggedAt(899_999).map((f) => f.location)).toEqual(["s11.L1"]);
+  expect(fs.flaggedAt(1_000_000).map((f) => f.location)).toEqual(["s21.R1"]); // s11's 5 min are up
+  expect(fs.flaggedAt(1_200_000)).toEqual([]);
+});
+
+test("the latest forecast at a time", () => {
+  const fs = stateOf([forecast(0, 4, 5), forecast(300_000, 6, 2)]);
+  expect(fs.forecasts.length).toBe(2);
+  expect(fs.forecastAt(299_999)?.predicted.pick).toBe(4);
+  expect(fs.forecastAt(300_000)?.predicted.pick).toBe(6);
+});
+
+test("a log from before 1.7.0 has no flags or forecasts", () => {
+  const fs = stateOf([kpi(60_000)]);
+  expect(fs.flags).toEqual([]);
+  expect(fs.flagsAt(1e9)).toEqual([]);
+  expect(fs.flaggedAt(1e9)).toEqual([]);
+  expect(fs.forecasts).toEqual([]);
+  expect(fs.forecastAt(1e9)).toBeNull();
 });

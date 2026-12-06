@@ -23,7 +23,7 @@ from swarmshift.api.jobs import Job, JobQueue, QueueFull, RunFn, run_id_for
 from swarmshift.grid.suites import SUITES
 from swarmshift.log.index import LOG_SUFFIX, RunInfo, build_index
 from swarmshift.log.models import SCHEMA_VERSION
-from swarmshift.ml.store import MODELS_DIR, ModelError, load_models, resolve_names
+from swarmshift.ml.store import MANIFEST, MODELS_DIR, ModelError, load_models, resolve_names
 from swarmshift.policies.base import policy_names
 from swarmshift.sim.engine import RunResult, RunSpec, run
 from swarmshift.sim.overrides import new_overrides, run_overrides
@@ -107,6 +107,14 @@ def create_app(
         if suite not in SUITES:
             raise HTTPException(status_code=404)
         path = runs_dir / SUITES[suite].summary_file
+        if not path.is_file():
+            raise HTTPException(status_code=404)
+        return FileResponse(path, media_type="application/json")
+
+    @app.get("/api/models")
+    def models_manifest() -> FileResponse:
+        """models.json: the trained models' offline figures, tuning and keep-or-drop verdicts."""
+        path = Path(models_dir) / MANIFEST
         if not path.is_file():
             raise HTTPException(status_code=404)
         return FileResponse(path, media_type="application/json")

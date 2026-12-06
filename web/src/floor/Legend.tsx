@@ -2,18 +2,32 @@ import { COLORS } from "./draw";
 
 const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
 
-function Swatch({ color, label, shape = "dot" }: { color: number; label: string; shape?: "dot" | "bar" | "diamond" }) {
-  const cls = shape === "dot" ? "size-2 rounded-full" : shape === "bar" ? "h-2 w-3 rounded-[2px]" : "size-2 rotate-45";
+function Swatch({
+  color,
+  label,
+  shape = "dot",
+}: {
+  color: number;
+  label: string;
+  shape?: "dot" | "bar" | "diamond" | "ring";
+}) {
+  const cls = {
+    dot: "size-2 rounded-full",
+    bar: "h-2 w-3 rounded-[2px]",
+    diamond: "size-2 rotate-45",
+    ring: "size-2.5 rounded-full border-2",
+  }[shape];
+  const style = shape === "ring" ? { borderColor: hex(color) } : { background: hex(color) };
   return (
     <span className="inline-flex items-center gap-1.5">
-      <span className={cls} style={{ background: hex(color) }} />
+      <span className={cls} style={style} />
       {label}
     </span>
   );
 }
 
 // What the floor's colours mean. Text stays grey; the swatch beside it carries the colour.
-export function Legend({ kStar }: { kStar: string }) {
+export function Legend({ kStar, flags = false }: { kStar: string; flags?: boolean }) {
   return (
     <div className="mt-2 flex flex-col gap-1 text-[11px]" data-testid="legend">
       <div className="flex flex-wrap gap-x-4 gap-y-1">
@@ -50,6 +64,7 @@ export function Legend({ kStar }: { kStar: string }) {
         <Swatch color={COLORS.place.larder} label="near its face" shape="bar" />
         <Swatch color={COLORS.place.scatter} label="split" shape="bar" />
         <Swatch color={COLORS.place.nearest} label="nearest" shape="bar" />
+        {flags && <Swatch color={COLORS.flag} label="flagged scan's face" shape="ring" />}
       </div>
     </div>
   );

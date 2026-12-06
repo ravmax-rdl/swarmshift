@@ -66,6 +66,19 @@ def test_a_missing_summary_or_unknown_suite_is_404(runs, suite):
     assert TestClient(create_app(runs)).get(f"/api/summary/{suite}").status_code == 404
 
 
+def test_serves_the_models_manifest(runs, tmp_path):
+    models = tmp_path / "models"
+    models.mkdir()
+    (models / "models.json").write_text('{"kept": ["task_times"]}')
+    r = TestClient(create_app(runs, models_dir=models)).get("/api/models")
+    assert r.status_code == 200 and r.json() == {"kept": ["task_times"]}
+    assert r.headers["content-type"] == "application/json"
+
+
+def test_no_models_manifest_is_404(runs, tmp_path):
+    assert TestClient(create_app(runs, models_dir=tmp_path)).get("/api/models").status_code == 404
+
+
 def test_serves_the_built_viewer(runs, tmp_path):
     static = tmp_path / "dist"
     static.mkdir()

@@ -15,6 +15,8 @@ export interface BoardCell {
 
 export interface BoardRow {
   policy: string;
+  variant: string;
+  label: string; // the policy, or in the ablation the policy and its variant
   seeds: number[];
   cells: Record<string, BoardCell>;
 }
@@ -30,8 +32,38 @@ const VARIANTS: Record<string, (pct: string) => string> = {
   staff: (pct) => `staffing ${pct}%`,
 };
 
+// The ablation's variants, named for the model each switches off (spec §5.7).
+const ABLATION: Record<string, string> = {
+  base: "all four models",
+  no_anomaly: "without the anomaly detector",
+  no_forecaster: "without the forecaster",
+  no_task_times: "without the task-time model",
+  untuned: "untuned",
+  rules_only: "rules only",
+};
+
+// Short names for the dot plot's axis, where the full ones don't fit.
+const ABLATION_SHORT: Record<string, string> = {
+  base: "all models",
+  no_anomaly: "no anomaly",
+  no_forecaster: "no forecaster",
+  no_task_times: "no task times",
+  untuned: "untuned",
+  rules_only: "rules only",
+};
+
+// A row's name on the dot plot's axis.
+export function shortLabel(row: Pick<BoardRow, "policy" | "variant" | "label">, suite: string): string {
+  return suite === "ablation" && row.policy !== "fifo" ? (ABLATION_SHORT[row.variant] ?? row.variant) : row.label;
+}
+
+// The ablation's board shows a scenario's variants side by side, as rows: its views name
+// this in place of one variant.
+export const ALL_VARIANTS = "*";
+
 // "task_times_80" -> "task times 80%"; the main suite's "base" has no name.
-export function variantLabel(variant: string): string {
+export function variantLabel(variant: string, suite = "main"): string {
+  if (suite === "ablation") return ABLATION[variant] ?? variant.replaceAll("_", " ");
   if (variant === "base") return "";
   const match = /^(.+)_(\d+)$/.exec(variant);
   const name = match ? VARIANTS[match[1]!] : undefined;
@@ -43,12 +75,25 @@ const unique = <T>(items: T[], key: (item: T) => string): T[] => {
   return items.filter((item) => !seen.has(key(item)) && seen.add(key(item)));
 };
 
-// Scenario and variant pairs, in the order the suite ran them.
+const ablation = (summary: GridSummary) => summary.suite === "ablation";
+
+// Scenario and variant pairs, in the order the suite ran them; the ablation's scenarios once
+// each, with every variant.
 export function boardViews(summary: GridSummary): BoardView[] {
+  if (ablation(summary))
+    return unique(summary.cells, (c) => c.scenario).map((c) => ({ scenario: c.scenario, variant: ALL_VARIANTS }));
   return unique(summary.cells, (c) => `${c.scenario}/${c.variant}`).map((c) => ({
     scenario: c.scenario,
     variant: c.variant,
   }));
+}
+
+const inView = (variant: string, wanted: string) => wanted === ALL_VARIANTS || variant === wanted;
+
+// A row's name: the policy, and in the ablation the variant of Swarmshift it ran.
+function rowLabel(summary: GridSummary, policy: string, variant: string): string {
+  if (!ablation(summary) || policy === "fifo") return policy;
+  return `${policy}, ${variantLabel(variant, "ablation")}`;
 }
 
 // The metrics compared with FIFO, in the summary's metric order.
@@ -58,10 +103,12 @@ export function comparedMetrics(summary: GridSummary): string[] {
 }
 
 export function boardRows(summary: GridSummary, scenario: string, variant: string): BoardRow[] {
-  const cells = summary.cells.filter((c: Cell) => c.scenario === scenario && c.variant === variant);
+  const cells = summary.cells.filter((c: Cell) => c.scenario === scenario && inView(c.variant, variant));
   const metrics = comparedMetrics(summary);
   return cells.map((cell) => ({
     policy: cell.policy,
+    variant: cell.variant,
+    label: rowLabel(summary, cell.policy, cell.variant),
     seeds: cell.seeds,
     cells: Object.fromEntries(
       metrics.map((metric) => [
@@ -71,7 +118,10 @@ export function boardRows(summary: GridSummary, scenario: string, variant: strin
           comparison:
             summary.comparisons.find(
               (c) =>
-                c.scenario === scenario && c.variant === variant && c.policy === cell.policy && c.metric === metric,
+                c.scenario === scenario &&
+                c.variant === cell.variant &&
+                c.policy === cell.policy &&
+                c.metric === metric,
             ) ?? null,
         },
       ]),
@@ -82,8 +132,8 @@ export function boardRows(summary: GridSummary, scenario: string, variant: strin
 export function seedPoints(summary: GridSummary, scenario: string, variant: string, metric: string): SeedPoint[] {
   return summary.runs.flatMap((run) => {
     const value = run.metrics[metric];
-    if (run.scenario !== scenario || run.variant !== variant || value == null) return [];
-    return [{ policy: run.policy, seed: run.seed, value }];
+    if (run.scenario !== scenario || !inView(run.variant, variant) || value == null) return [];
+    return [{ policy: rowLabel(summary, run.policy, run.variant), seed: run.seed, value }];
   });
 }
 

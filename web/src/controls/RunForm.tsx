@@ -31,6 +31,8 @@ export function RunForm({ apiBase, current }: Props) {
   const [ordersPct, setOrdersPct] = useState(String(current?.orders_pct ?? 100));
   const [absentPct, setAbsentPct] = useState(current?.absent_pct?.toString() ?? "");
   const [missingPct, setMissingPct] = useState(current?.scans_missing_pct?.toString() ?? "");
+  // The trained models: the ones `swarmshift keep` kept, or none (the rules alone).
+  const [models, setModels] = useState(current?.models?.length === 0 ? "off" : "kept");
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -59,6 +61,7 @@ export function RunForm({ apiBase, current }: Props) {
         orders_pct: Number(ordersPct),
         absent_pct: share(absentPct),
         scans_missing_pct: share(missingPct),
+        models: models === "off" ? [] : null,
       };
       const job = await requestRun(apiBase, req);
       setStatus("Simulating the shift");
@@ -148,6 +151,14 @@ export function RunForm({ apiBase, current }: Props) {
           )}
         </Field>
       )}
+      <Field label="Models">
+        {(id) => (
+          <select id={id} value={models} onChange={(e) => setModels(e.target.value)}>
+            <option value="kept">kept</option>
+            <option value="off">off (rules only)</option>
+          </select>
+        )}
+      </Field>
       <Button type="submit" disabled={status !== null}>
         Run
       </Button>

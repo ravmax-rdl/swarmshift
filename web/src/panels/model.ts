@@ -1,6 +1,7 @@
 // What the replay's panels say, from the log alone: why a worker got their task (the
 // policy's logged scores, never recomputed), the KPIs so far, and the supervisor's overrides.
-import type { AssignEvent, KpiEvent } from "../log/types";
+import type { AssignEvent, FlagEvent, ForecastEvent, KpiEvent } from "../log/types";
+import { formatClock } from "../replay/clock";
 
 export interface ThresholdClass {
   cls: string;
@@ -108,4 +109,175 @@ export function describeOverride(spec: Record<string, string>): string {
   if (spec.type === "reassign") return `${spec.t} give ${spec.task} to ${spec.worker}`;
   if (spec.type === "send_vehicle") return `${spec.t} send ${spec.vehicle} to ${spec.to}`;
   return `${spec.t} ${spec.type}`;
+}
+
+// models.json as `swarmshift train`, `tune` and `keep` write it (spec §5.7). Every section
+// is optional: a folder may hold some models and not others.
+interface Rates {
+  flagged: number;
+  found: number;
+  precision: number | null;
+  recall: number | null;
+}
+export interface Verdict {
+  kept: boolean;
+  offline: boolean;
+  wins: Record<string, number>;
+  losses: Record<string, number>;
+  seeds: number;
+  reason: string;
+}
+export interface ModelsManifest {
+  kept?: string[];
+  verdicts?: Record<string, Verdict>;
+  forecaster?: { mae: number; baseline_mae: number; passes: boolean };
+  task_times?: { mae_s: number; standard_mae_s: number; passes: boolean };
+  anomaly?: {
+    passes: boolean;
+    test: { scans: number; anomalies: number; rule: Rates; model: Rates; both: Rates };
+  };
+  tuned?: {
+    params: Record<string, number>;
+    defaults: Record<string, number>;
+    trials: number;
+    passes: boolean;
+    check: { seeds: string; best: number; defaults: number };
+  };
+  flow_density?: {
+    scenario: string;
+    levels: number[];
+    aisle_hours: number[];
+    picks_per_hour: number[];
+    k_measured: number | null;
+  };
+}
+
+export interface ForecastPoint {
+  t: number;
+  predicted: number;
+  baseline: number;
+  actual: number | null; // what arrived, once the horizon has passed
+}
+
+// The classes the forecaster predicts, in the log's order.
+export function forecastClasses(forecasts: ForecastEvent[]): string[] {
+  return forecasts.length ? Object.keys(forecasts[0]!.predicted) : [];
+}
+
+// One class's forecasts over the shift. A tick's actual arrivals are shown only once its
+// horizon has passed: before then the replay doesn't know them yet.
+export function forecastSeries(forecasts: ForecastEvent[], cls: string, tMs: number): ForecastPoint[] {
+  return forecasts.map((e) => ({
+    t: e.t,
+    predicted: e.predicted[cls] ?? 0,
+    baseline: e.baseline[cls] ?? 0,
+    actual: e.t + e.horizon_ms <= tMs ? (e.actual[cls] ?? 0) : null,
+  }));
+}
+
+export interface FlagRow {
+  time: string;
+  sku: string;
+  location: string;
+  by: string; // what fired: the rule, the model with its score, or both
+  hint: string;
+  count: string;
+}
+
+export function flagRows(flags: FlagEvent[], shiftStart: string): FlagRow[] {
+  return flags.map((f) => {
+    const score = f.score === null ? "" : ` (${f.score.toFixed(2)})`;
+    const by = f.rule && f.model ? `rule and model${score}` : f.model ? `model${score}` : "rule";
+    return {
+      time: formatClock(shiftStart, f.t),
+      sku: f.sku,
+      location: f.location,
+      by,
+      hint: f.hint ?? "none",
+      count: f.count ?? "none",
+    };
+  });
+}
+
+export interface ModelRow {
+  name: string;
+  kept: boolean;
+  offline: string; // the offline test's figures, or why there are none
+  passes: boolean | null;
+  verdict: string;
+}
+
+const MODEL_ORDER = ["forecaster", "task_times", "anomaly", "tuned"] as const;
+
+function offlineText(m: ModelsManifest, name: (typeof MODEL_ORDER)[number]): [string, boolean | null] {
+  if (name === "forecaster" && m.forecaster)
+    return [
+      `MAE ${m.forecaster.mae.toFixed(1)} against ${m.forecaster.baseline_mae.toFixed(1)} for the last hour's average`,
+      m.forecaster.passes,
+    ];
+  if (name === "task_times" && m.task_times)
+    return [
+      `MAE ${m.task_times.mae_s.toFixed(1)} s against ${m.task_times.standard_mae_s.toFixed(1)} s for standard times`,
+      m.task_times.passes,
+    ];
+  if (name === "anomaly" && m.anomaly) {
+    const t = m.anomaly.test;
+    return [`finds ${t.both.found} of ${t.anomalies} with the rule, the rule alone ${t.rule.found}`, m.anomaly.passes];
+  }
+  if (name === "tuned" && m.tuned) {
+    const c = m.tuned.check;
+    return [
+      `${c.best.toFixed(3)} against ${c.defaults.toFixed(3)} for the defaults on seeds ${c.seeds}`,
+      m.tuned.passes,
+    ];
+  }
+  return ["not trained", null];
+}
+
+// Each model's offline test and keep-or-drop verdict, for the models card.
+export function modelRows(m: ModelsManifest): ModelRow[] {
+  const kept = new Set(m.kept ?? []);
+  return MODEL_ORDER.map((name) => {
+    const [offline, passes] = offlineText(m, name);
+    return {
+      name,
+      kept: kept.has(name),
+      offline,
+      passes,
+      verdict: m.verdicts?.[name]?.reason ?? "not judged yet: run swarmshift keep",
+    };
+  });
+}
+
+// Tuned parameters beside their defaults, where the search moved them. A pair of whole
+// numbers is a count (k*, R); anything else shows two decimals.
+export function tunedRows(m: ModelsManifest): { name: string; tuned: string; default: string }[] {
+  const t = m.tuned;
+  if (!t) return [];
+  return Object.entries(t.params).flatMap(([name, value]) => {
+    const was = t.defaults[name];
+    if (was === undefined || was === value) return [];
+    const text = (x: number) => (Number.isInteger(value) && Number.isInteger(was) ? String(x) : x.toFixed(2));
+    return [{ name, tuned: text(value), default: text(was) }];
+  });
+}
+
+export interface FlowCurve {
+  scenario: string;
+  points: { people: number; picksPerHour: number }[];
+  kMeasured: number | null;
+  kTuned: number | null;
+}
+
+// The measured flow-density curve (picks an hour per aisle against people in it), with the
+// cap where it peaks and the cap the tuning picked.
+export function flowCurve(m: ModelsManifest): FlowCurve | null {
+  const f = m.flow_density;
+  if (!f) return null;
+  return {
+    scenario: f.scenario,
+    points: f.levels.map((people, i) => ({ people, picksPerHour: f.picks_per_hour[i]! })),
+    kMeasured: f.k_measured,
+    kTuned: m.tuned?.params.k_star ?? null,
+  };
 }

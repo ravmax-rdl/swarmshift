@@ -18,6 +18,7 @@ import {
   GateLayer,
   MarkerLayer,
   nearest,
+  FlagLayer,
   PlaceLayer,
   TruckLayer,
 } from "./draw";
@@ -86,6 +87,7 @@ export function FloorView({
       world.addChild(drawFloor(layout, fit));
       const aisles = new AisleLayer(layout, fit);
       const places = new PlaceLayer(layout, fit);
+      const flags = new FlagLayer(layout, fit);
       const gates = new GateLayer(layout, fit);
       const markers = new MarkerLayer(layout, fit);
       const trucks = new TruckLayer(layout, fit, (t) => formatClock(shiftStart, t));
@@ -94,7 +96,7 @@ export function FloorView({
         Math.min(9, Math.max(3, fit.scale * 0.3)),
         (id) => onSelectRef.current?.(id),
       );
-      for (const layer of [aisles, places, gates, markers, trucks, agents]) world.addChild(layer.container);
+      for (const layer of [aisles, places, flags, gates, markers, trucks, agents]) world.addChild(layer.container);
       let firstFrame = true;
       const draw = () => {
         const t = clock.tMs;
@@ -106,6 +108,7 @@ export function FloorView({
         markers.update(floor.waitingTasks(t));
         trucks.update(floor.trucksAt(t));
         places.update(floor.placesAt(t));
+        flags.update(floor.flaggedAt(t));
         agents.select(selectedRef.current);
         for (const id of timeline.agents) {
           const at = fit.toScreen(timeline.positionAt(id, t));
