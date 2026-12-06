@@ -26,7 +26,7 @@ test("a branch repeats the run's settings and overrides, plus the new one", () =
     orders_pct: 130,
     absent_pct: 10,
     scans_missing_pct: null,
-    models: null,
+    models: [],
     overrides: [params.overrides[0]!, give],
   });
 });

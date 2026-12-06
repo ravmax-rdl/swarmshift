@@ -96,10 +96,15 @@ test("currentRun starts the form from the run on screen", () => {
     orders_pct: 130,
     absent_pct: 15,
     scans_missing_pct: null,
-    models: null,
+    models: [],
   });
   const old = { run: header.run, params: { orders_pct: 100, policy: null } } as unknown as RunHeader;
-  expect(currentRun(old)).toMatchObject({ orders_pct: 100, absent_pct: null, scans_missing_pct: null, models: null });
+  expect(currentRun(old)).toMatchObject({ orders_pct: 100, absent_pct: null, scans_missing_pct: null, models: [] });
+});
+
+test("a run whose header names no models used none, so its request asks for none, not the kept ones", () => {
+  const header = { run: { scenario: "peak", policy: "swarmshift", seed: 0 }, params: null } as unknown as RunHeader;
+  expect(currentRun(header).models).toEqual([]);
 });
 
 test("currentRun carries the models the run used, so a branch repeats them", () => {

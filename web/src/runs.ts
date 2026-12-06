@@ -33,7 +33,9 @@ export function currentRun(header: RunHeader): RunRequest {
     orders_pct: params?.orders_pct ?? 100,
     absent_pct: params?.absent_pct ?? null,
     scans_missing_pct: params?.scans_missing_pct ?? null,
-    models: params?.models ?? null,
+    // A header without models is a run that used none (or a log from before them), so the
+    // request names none: null would ask for the kept ones, a different run.
+    models: params?.models ?? [],
   };
 }
 export type Job = {
