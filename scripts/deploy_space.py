@@ -13,7 +13,7 @@ import tempfile
 from pathlib import Path
 
 FILES = ["pyproject.toml", "uv.lock", ".python-version"]
-DIRS = ["src", "data"]
+DIRS = ["src", "data", "models"]
 SPACE_FILES = ["deploy/space/Dockerfile", "deploy/space/README.md"]
 SKIP = shutil.ignore_patterns("__pycache__", "*.pyc", "raw")
 

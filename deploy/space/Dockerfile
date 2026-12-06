@@ -10,6 +10,8 @@ WORKDIR /app
 COPY pyproject.toml uv.lock .python-version ./
 COPY src ./src
 COPY data ./data
+# The trained models and models.json (spec §5.7): runs use the kept ones by default.
+COPY models ./models
 RUN uv sync --locked --no-dev
 
 # Precompute a run so the API has something to serve the moment it wakes.
