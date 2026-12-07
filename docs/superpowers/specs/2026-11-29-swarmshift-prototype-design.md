@@ -628,6 +628,7 @@ That is 120 more runs, reported beside the main grid.
 - **How it's kept:**
   - times are written to the log rounded to milliseconds
   - LightGBM inference runs single-threaded with `deterministic=True`
+  - **(7 Dec)** a scan's anomaly flag is decided on its summed tree depth, additions in a fixed order, never on the score: NumPy computes the score's power with different code on CPUs with and without AVX-512, and scans with the same features score exactly at the threshold, so a flag decided on the score differed between machines. A test runs a seed with such a scan with NumPy's AVX-512 code on and off.
   - the Python hash seed is fixed
   - no decision iterates over an unordered set
 - **Branching never mixes machines.** The server that computes a branch also computes its base run (or has it cached), and the viewer switches to that pair.
