@@ -59,13 +59,13 @@ def read_manifest(models_dir: Path = MODELS_DIR) -> dict:
     return json.loads(path.read_text()) if path.is_file() else {}
 
 
-def _rounded(value: Any) -> Any:
+def rounded(value: Any) -> Any:
     if isinstance(value, float):
         return round(value, 4)
     if isinstance(value, dict):
-        return {k: _rounded(v) for k, v in value.items()}
+        return {k: rounded(v) for k, v in value.items()}
     if isinstance(value, list | tuple):
-        return [_rounded(v) for v in value]
+        return [rounded(v) for v in value]
     return value
 
 
@@ -74,7 +74,7 @@ def update_manifest(models_dir: Path, section: str, value: Any) -> None:
     models_dir = Path(models_dir)
     models_dir.mkdir(parents=True, exist_ok=True)
     manifest = read_manifest(models_dir)
-    manifest[section] = _rounded(value)
+    manifest[section] = rounded(value)
     text = json.dumps(manifest, indent=2, sort_keys=True) + "\n"
     (models_dir / MANIFEST).write_text(text)
 

@@ -6,6 +6,7 @@ import optuna
 import pytest
 
 from swarmshift.cli import main
+from swarmshift.ml import tune as tune_module
 from swarmshift.ml.store import read_manifest
 from swarmshift.ml.tune import SPACE, objective, sample, tune
 from swarmshift.policies.swarmshift.params import SwarmshiftParams
@@ -71,6 +72,23 @@ def test_tune_is_reproducible_and_tries_the_defaults_first(tmp_path):
     check = one["check"]
     assert check["seeds"] == "102" and one["passes"] == (check["best"] < check["defaults"])
     assert read_manifest(tmp_path / "one")["tuned"] == one
+
+
+def test_the_check_runs_the_values_the_manifest_stores(tmp_path, monkeypatch):
+    """The manifest keeps 4 decimals and runs use what it keeps, so the check must
+    measure those values, not the trial's unrounded ones."""
+    checked = []
+    measure = tune_module._measure
+
+    def spy(job):
+        if job.seed == 102 and job.policy == "swarmshift":
+            checked.append(job.params)
+        return measure(job)
+
+    monkeypatch.setattr(tune_module, "_measure", spy)
+    section = small(tmp_path, trials=5)  # trial 5 beats the defaults on tiny-full
+    assert section["params"] != section["defaults"]  # else the check reruns nothing
+    assert section["params"] in checked
 
 
 def test_tune_keeps_the_other_sections_of_the_manifest(tmp_path):

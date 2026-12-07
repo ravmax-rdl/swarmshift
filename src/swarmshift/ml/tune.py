@@ -20,7 +20,13 @@ from pathlib import Path
 from swarmshift.grid.metrics import run_metrics
 from swarmshift.grid.runner import Pool, failure
 from swarmshift.grid.suites import TEST_SEEDS
-from swarmshift.ml.store import MODEL_NAMES, load_models, read_manifest, update_manifest
+from swarmshift.ml.store import (
+    MODEL_NAMES,
+    load_models,
+    read_manifest,
+    rounded,
+    update_manifest,
+)
 from swarmshift.ml.train import TRAIN_SCENARIOS, seeds_text
 from swarmshift.policies.swarmshift.params import SwarmshiftParams
 from swarmshift.sim.engine import RunSpec, run
@@ -173,7 +179,8 @@ def tune(
             history.append(value)
             if on_trial is not None:
                 on_trial(k + 1, trials, value, min(history))
-        best = dict(study.best_trial.params)
+        # The manifest keeps 4 decimals and runs use what it keeps: check those values.
+        best = rounded(dict(study.best_trial.params))
         check_fifo = measure(pool, "fifo", {}, check_seeds)
         check_default = objective(measure(pool, "swarmshift", defaults(), check_seeds), check_fifo)
         check_best = (
