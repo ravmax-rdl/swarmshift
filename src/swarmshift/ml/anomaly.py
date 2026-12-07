@@ -37,6 +37,11 @@ COPY_WINDOW_MS = 5000
 TREES = 100
 SAMPLES = 256
 CHUNK = 8192  # scans scored at once, to bound the memory of scoring a whole test set
+# A scan's summed depth within this share of the threshold's depth is at the threshold, and a
+# scan at the threshold is not flagged (scikit-learn's rule). Scans with the same features
+# score exactly at the threshold, and 2 ** x differs in its last bit between the CPU code
+# NumPy picks, so a decision on the score itself flags them on one machine and not another.
+TIE = 1e-9
 
 
 @dataclass(frozen=True)
@@ -142,14 +147,22 @@ class Forest:
         return cls(dict(zip(names, (feature, threshold, left, right, value, c), strict=True)))
 
     def score(self, x: np.ndarray) -> np.ndarray:
-        """Anomaly scores, 0 to 1: higher is stranger. Features are compared as float32,
-        as scikit-learn's trees compare them."""
+        """Anomaly scores, 0 to 1: higher is stranger."""
+        return self.score_of(self.depths(x))
+
+    def score_of(self, depths: np.ndarray) -> np.ndarray:
+        return 2.0 ** (-depths / self.a["denominator"][0])
+
+    def depths(self, x: np.ndarray) -> np.ndarray:
+        """Each scan's path lengths summed over the trees. Only additions, in a fixed order,
+        so every CPU gets the same sums. Features are compared as float32, as scikit-learn's
+        trees compare them."""
         x = np.asarray(x, dtype=np.float32).astype(np.float64)
         if len(x) <= CHUNK:
-            return self._score(x)
-        return np.concatenate([self._score(x[i : i + CHUNK]) for i in range(0, len(x), CHUNK)])
+            return self._depths(x)
+        return np.concatenate([self._depths(x[i : i + CHUNK]) for i in range(0, len(x), CHUNK)])
 
-    def _score(self, x: np.ndarray) -> np.ndarray:
+    def _depths(self, x: np.ndarray) -> np.ndarray:
         a, trees = self.a, self._trees
         cols = np.arange(x.shape[0])[None, :]
         nodes = np.zeros((len(trees), x.shape[0]), dtype=np.int64)
@@ -161,8 +174,7 @@ class Forest:
             value = x[cols, np.maximum(a["feature"][trees, nodes], 0)]
             step = np.where(value <= a["threshold"][trees, nodes], lefts, a["right"][trees, nodes])
             nodes = np.where(leaf, nodes, step)
-        depths = np.add.reduce(a["value"][trees, nodes], axis=0)  # tree by tree, in order
-        return 2.0 ** (-depths / a["denominator"][0])
+        return np.add.reduce(a["value"][trees, nodes], axis=0)  # tree by tree, in order
 
 
 class Detector:
@@ -171,9 +183,21 @@ class Detector:
     def __init__(self, forest: Forest, threshold: float) -> None:
         self.forest = forest
         self.threshold = float(threshold)
+        # score > threshold  <=>  depth < -denominator * log2(threshold), less the tie margin
+        denominator = float(forest.a["denominator"][0])
+        self._flag_below = (
+            -denominator * math.log2(self.threshold) * (1.0 - TIE)
+            if self.threshold > 0
+            else math.inf
+        )
 
     def score(self, x: np.ndarray) -> np.ndarray:
         return self.forest.score(x)
+
+    def judge(self, x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Scores and flags. A flag is decided on the summed depth, never on the score."""
+        depths = self.forest.depths(x)
+        return self.forest.score_of(depths), depths < self._flag_below
 
     def save(self, path: Path) -> None:
         arrays = {**self.forest.a, "flag_above": np.array([self.threshold])}
@@ -234,7 +258,7 @@ def detector_scores(rows: Sequence[ScanRow] | Table, detector) -> dict:
     alone and the two together."""
     t = table(rows)
     positive, rule = t.cols["labelled"], t.cols["rule"]
-    model = detector.score(t.x) > detector.threshold
+    model = detector.judge(t.x)[1]
     return {
         "scans": len(t),
         "anomalies": int(positive.sum()),

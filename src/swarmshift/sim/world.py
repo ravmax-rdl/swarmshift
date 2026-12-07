@@ -567,11 +567,11 @@ class World:
                 self.samples.scans.append(ScanRow(tuple(features), scan.truth, rule))
         if self.detector is None:
             return
-        scores = self.detector.score(np.array([f for _, f, _ in rows], dtype=float))
-        for (scan, _, rule), score in zip(rows, scores, strict=True):
+        scores, flags = self.detector.judge(np.array([f for _, f, _ in rows], dtype=float))
+        for (scan, _, rule), score, flag in zip(rows, scores, flags, strict=True):
             if scan.sku in self.hints:  # a flagged SKU's hint follows its last scan
                 self.hints[scan.sku] = scan.location
-            model = bool(score > self.detector.threshold)
+            model = bool(flag)
             if rule or model:
                 self._flag(scan, rule, model, float(score), tick_s)
 

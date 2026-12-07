@@ -1,6 +1,9 @@
 """The scan anomaly detector: features, the rule, the forest, and what a flag does (§5.7)."""
 
 import math
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -50,6 +53,10 @@ class AwayFromRecord:
     def score(self, x: np.ndarray) -> np.ndarray:
         return (x[:, SCAN_FEATURES.index("distance_m")] > 0).astype(float)
 
+    def judge(self, x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        scores = self.score(x)
+        return scores, scores > self.threshold
+
 
 def detecting() -> ModelSet:
     return ModelSet(detector=AwayFromRecord(), files={"anomaly": "stub#00000000"})
@@ -75,6 +82,41 @@ def test_a_saved_detector_loads_and_scores_the_same(tmp_path):
     again = Detector.load(tmp_path / "a.npz")
     assert np.array_equal(again.score(x), detector.score(x))
     assert again.threshold == detector.threshold
+
+
+def test_a_score_within_rounding_of_the_threshold_is_not_flagged():
+    x = np.random.default_rng(1).normal(0, 1, (500, 4))
+    detector = train_detector([ScanRow(tuple(r), (), False) for r in x], contamination=0.02)
+    score = float(detector.score(x[:1])[0])
+    for threshold in (np.nextafter(score, 0.0), score, np.nextafter(score, 1.0)):
+        scores, flagged = Detector(detector.forest, float(threshold)).judge(x[:1])
+        assert scores[0] == score and not flagged[0]
+    assert Detector(detector.forest, score - 1e-6).judge(x[:1])[1][0]
+
+
+def _cpu_features() -> dict:
+    from numpy._core._multiarray_umath import __cpu_features__
+
+    return __cpu_features__
+
+
+@pytest.mark.skipif(
+    not _cpu_features().get("X86_V4"), reason="NumPy has no AVX-512 code to switch off here"
+)
+def test_flags_do_not_depend_on_the_cpu_code_numpy_picks(tmp_path):
+    """tiny-full seed 3 has a scan that scores exactly at the threshold with NumPy's
+    AVX-512 code and 1 ULP above it without: the same run must give the same log."""
+    logs = []
+    for i, off in enumerate((None, "X86_V4 AVX512_ICL AVX512_SPR")):
+        env = {k: v for k, v in os.environ.items() if k != "NPY_DISABLE_CPU_FEATURES"}
+        if off:
+            env["NPY_DISABLE_CPU_FEATURES"] = off
+        out = tmp_path / f"{i}.json.gz"
+        args = ["run", "--scenario", str(SCENARIOS / "tiny-full.yaml"), "--policy", "swarmshift"]
+        args += ["--models", "anomaly", "--seed", "3", "-o", str(out)]
+        subprocess.run([sys.executable, "-m", "swarmshift", *args], env=env, check=True)
+        logs.append(out.read_bytes())
+    assert logs[0] == logs[1]
 
 
 def scan(sku, location, recorded, t=0, kind="pick", qty=None, book=None, agent="W01"):
@@ -116,8 +158,9 @@ def test_detector_scores_rule_model_and_both():
     class FirstTwo:
         threshold = 0.5
 
-        def score(self, x):
-            return np.array([1.0, 1.0, 0.0, 0.0])
+        def judge(self, x):
+            scores = np.array([1.0, 1.0, 0.0, 0.0])
+            return scores, scores > self.threshold
 
     got = detector_scores(rows, FirstTwo())
     assert got["anomalies"] == 3 and got["scans"] == 4
