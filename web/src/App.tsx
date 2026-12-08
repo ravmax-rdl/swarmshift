@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Card } from "@/components/ui/card";
+import { Icon } from "@/components/ui/icon";
 import { BoardView } from "./board/BoardView";
-import { Director } from "./director/Director";
 import { RunForm } from "./controls/RunForm";
+import { RunStatus } from "./controls/RunStatus";
+import { Director } from "./director/Director";
+import { sceneById } from "./director/scenes";
 import { loadLogFromBytes, loadLogFromUrl } from "./log/load";
 import type { RunLog } from "./log/types";
-import { ReplayView } from "./ReplayView";
-import { currentRun, waitForApi } from "./runs";
-import { cn } from "@/lib/utils";
-import { ModelsCard } from "./panels/ModelsCard";
 import type { ModelsManifest } from "./panels/model";
-import { loadModels, loadSummary, type RunInfo, resolveSource, type Source, type SourceKind } from "./source";
+import { type InspectorTab, ReplayView } from "./ReplayView";
+import { runNotes } from "./replay/label";
+import { currentRun, waitForApi } from "./runs";
+import { loadModels, loadSummary, type RunInfo, resolveSource, runUrl, type Source, type SourceKind } from "./source";
+import { TopBar } from "./TopBar";
 import "./app.css";
 
 export const API_BASE: string = import.meta.env.VITE_API_BASE ?? "";
@@ -18,6 +22,12 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 // up: the API answers, so new runs can be asked for. waking: a hosted API is configured but
 // asleep; saved runs play while the viewer keeps asking. down: it never answered.
 type ApiState = "none" | "up" | "waking" | "down";
+
+// "Scene 4 · title" for ?scene=4, or null for an unknown scene (the director says so).
+function sceneTitle(id: string | null): string | null {
+  const scene = id === null ? undefined : sceneById(Number(id));
+  return scene ? `Scene ${scene.id} · ${scene.title}` : null;
+}
 
 export function App() {
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
@@ -30,6 +40,7 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [api, setApi] = useState<ApiState>("none");
+  const [tab, setTab] = useState<InspectorTab | undefined>(undefined);
 
   useEffect(() => {
     resolveSource(params, API_BASE)
@@ -53,7 +64,8 @@ export function App() {
   }, [params, view]);
   const loadBoard = useCallback((suite: string) => loadSummary(kind ?? "static", API_BASE, suite), [kind]);
   const loadManifest = useCallback(() => loadModels(kind ?? "static", API_BASE), [kind]);
-  // The models card sits beside a run that used trained models.
+  const loadRun = useCallback((id: string) => loadLogFromUrl(runUrl(kind ?? "static", API_BASE, id)), [kind]);
+  // The models tab sits beside a run that used trained models.
   const [models, setModels] = useState<ModelsManifest | null>(null);
   const usedModels = (logs?.[0]?.header.params?.models?.length ?? 0) > 0;
   useEffect(() => {
@@ -71,53 +83,48 @@ export function App() {
     }
   };
 
+  const header = logs?.[0]?.header;
+  const newRun =
+    view === "replay" && api === "up" ? (
+      <RunForm key={header?.params_hash ?? "none"} apiBase={API_BASE} current={header ? currentRun(header) : undefined} />
+    ) : view === "replay" && api === "waking" ? (
+      <div className="p-4" data-testid="api-waking">
+        <RunStatus state="asleep">Waking the server. Saved runs still play, and new runs open here once it answers.</RunStatus>
+      </div>
+    ) : undefined;
+
   return (
     <main
-      className="mx-auto max-w-[1400px] p-4"
+      className="flex h-full flex-col bg-page"
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
         void openFile(e.dataTransfer.files[0]);
       }}
     >
-      <header className="mb-4 flex items-center gap-6">
-        <h1>
-          <img src="./logo.svg" alt="Swarmshift" className="block h-5 w-auto" />
-        </h1>
-        <nav aria-label="Views" className="flex gap-4 text-xs">
-          {[
-            { id: "replay", name: "Replay", href: "?" },
-            { id: "board", name: "KPI board", href: "?view=board" },
-          ].map((v) => (
-            <a
-              key={v.id}
-              href={v.href}
-              aria-current={v.id === view ? "page" : undefined}
-              className={cn("hover:text-foreground", v.id === view && "text-foreground underline underline-offset-4")}
-            >
-              {v.name}
-            </a>
-          ))}
-        </nav>
-      </header>
+      <TopBar
+        view={view}
+        scene={sceneTitle(scene)}
+        runs={runs}
+        current={header ? { ...header.run, notes: runNotes(header.params) } : null}
+        runSimulation={newRun ? { asleep: api !== "up", onClick: () => setTab("new") } : null}
+      />
       {error && (
-        <p className="text-bad" data-testid="error">
+        <p className="flex shrink-0 items-center gap-2 border-b border-line bg-danger-subtle px-4 py-2 type-body-13 text-fg-danger" data-testid="error">
+          <Icon name="alert" size={14} />
           {error}
+        </p>
+      )}
+      {api === "down" && view === "replay" && (
+        <p className="shrink-0 border-b border-line bg-warn-subtle px-4 py-2 type-body-13 text-fg-warn">
+          The run server isn't answering, so only saved runs can play.
         </p>
       )}
       {view === "scene" ? (
         ready &&
-        source && (
-          <Director
-            id={Number(scene)}
-            source={source}
-            apiBase={API_BASE}
-            loadSummary={loadBoard}
-            loadModels={loadManifest}
-          />
-        )
+        source && <Director id={Number(scene)} source={source} apiBase={API_BASE} loadSummary={loadBoard} loadModels={loadManifest} />
       ) : view === "board" ? (
-        ready && <BoardView load={loadBoard} hasRun={(id) => runs.some((r) => r.id === id)} />
+        ready && <BoardView load={loadBoard} loadModels={loadManifest} hasRun={(id) => runs.some((r) => r.id === id)} />
       ) : logs ? (
         <ReplayView
           logs={logs}
@@ -125,38 +132,28 @@ export function App() {
           runs={runs}
           runId={source?.runId}
           apiBase={api === "up" && source?.kind === "api" ? API_BASE : undefined}
-          aside={usedModels && models && logs.length === 1 ? <ModelsCard models={models} /> : undefined}
+          models={usedModels && logs.length === 1 ? models : null}
+          loadRun={source ? loadRun : undefined}
+          newRun={newRun}
+          tab={tab}
+          onTab={setTab}
         />
       ) : (
         ready && (
-          <label className="block rounded-2xl border border-dashed border-input p-12 text-center">
-            Drop a run log here, or choose one:{" "}
-            <input type="file" accept=".gz,.json" onChange={(e) => void openFile(e.target.files?.[0])} />
-          </label>
+          <div className="flex flex-1 items-center justify-center bg-subtle p-8">
+            <Card className="flex w-full max-w-md flex-col items-center gap-4 border-dashed p-10 text-center shadow-elevation-1">
+              <Icon name="box" size={24} className="text-fg-tertiary" />
+              <div className="flex flex-col gap-1">
+                <h2 className="type-heading-16 text-fg">Open a run log</h2>
+                <p className="type-body-13 text-fg-secondary">Drop a .json.gz log anywhere on the page, or choose one.</p>
+              </div>
+              <label className="cursor-pointer rounded-sm border border-line bg-raised px-4 py-2 type-label-13 text-fg hover:border-line-strong hover:bg-hover">
+                Choose a file
+                <input type="file" accept=".gz,.json" className="sr-only" onChange={(e) => void openFile(e.target.files?.[0])} />
+              </label>
+            </Card>
+          </div>
         )
-      )}
-      {view === "replay" && api === "up" && (
-        <RunForm
-          key={logs?.[0]?.header.params_hash ?? "none"}
-          apiBase={API_BASE}
-          current={logs?.[0] ? currentRun(logs[0].header) : undefined}
-        />
-      )}
-      {view === "replay" && api === "waking" && (
-        <p className="mt-3 text-xs" data-testid="api-waking">
-          Waking the run server. Saved runs play meanwhile, and the form for new runs appears here once it
-          answers.
-        </p>
-      )}
-      {view === "replay" && api === "down" && <p className="mt-3 text-xs">The run server isn't answering, so only saved runs can play.</p>}
-      {view === "replay" && runs.length > 1 && (
-        <nav className="mt-3 flex flex-wrap gap-3">
-          {runs.map((r) => (
-            <a key={r.id} className="hover:text-foreground" href={`?run=${encodeURIComponent(r.id)}`}>
-              {r.id}
-            </a>
-          ))}
-        </nav>
       )}
     </main>
   );
