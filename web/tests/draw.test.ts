@@ -28,10 +28,12 @@ test("fit keeps the layout inside the canvas and puts the front at the bottom", 
   expect(fit.scale).toBeCloseTo(260 / 14, 6);
 });
 
-test("gate colours cover truck and backout", async () => {
-  const { COLORS } = await import("../src/floor/draw");
-  expect(COLORS.gate).toEqual({ open: 0x6be0a0, closed: 0xff5a4f, truck: 0xf5a623, backout: 0x8ab4ff });
-  expect(Object.keys(COLORS.state).sort()).toEqual([
+test("every agent state has a look in both themes, from the design tokens", async () => {
+  const { floorPalette } = await import("../src/floor/draw");
+  const light = floorPalette("light");
+  const dark = floorPalette("dark");
+  expect(Object.keys(light.agent).sort()).toEqual([
+    "blocked",
     "break",
     "down",
     "handling",
@@ -41,6 +43,11 @@ test("gate colours cover truck and backout", async () => {
     "searching",
     "waiting",
   ]);
+  expect(light.agent.moving.color).toBe(0x0a0a0a); // viz/agent inverts in dark
+  expect(dark.agent.moving.color).toBe(0xfafafa);
+  expect(light.agent.picking.color).toBe(0xff6b00);
+  expect(light.agent.waiting).toEqual({ color: 0xff6b00, hollow: true });
+  expect(light.agent.blocked).toEqual({ color: 0xd2272e, hollow: false });
 });
 
 test("floor marks place docks, staging, parking, reserve and overflow", async () => {
@@ -70,11 +77,11 @@ test("floor marks place docks, staging, parking, reserve and overflow", async ()
   expect(floorMarks(layout).docks).toEqual([]);
 });
 
-test("an aisle's lane is tinted by its occupancy against the cap", async () => {
-  const { COLORS, occupancyTint } = await import("../src/floor/draw");
-  expect(occupancyTint("empty")).toBe(COLORS.lane);
-  const tints = (["empty", "below", "at", "above"] as const).map(occupancyTint);
-  expect(new Set(tints).size).toBe(4);
+test("congestion climbs the heat ramp to the cap and past it", async () => {
+  const { congestion, heatStep } = await import("../src/floor/draw");
+  expect([0, 1, 2, 3, 4, 7].map((n) => congestion(n, 3))).toEqual([0, 1, 2, 3, 4, 4]);
+  expect([0, 1, 3, 4, 6].map((n) => congestion(n, 6))).toEqual([0, 1, 2, 2, 3]);
+  expect([0, 0.05, 0.2, 0.4, 0.9].map(heatStep)).toEqual([0, 1, 2, 3, 4]);
 });
 
 test("waiting tasks are marked at their node, and pick lists as one count at the depot", async () => {
