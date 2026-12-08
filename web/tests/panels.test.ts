@@ -6,7 +6,7 @@ import {
   flowCurve,
   forecastClasses,
   forecastSeries,
-  kpiCells,
+  kpiTiles,
   type ModelsManifest,
   modelRows,
   reasonFor,
@@ -71,37 +71,43 @@ test("the threshold curve is s²/(s²+θ²), a half at s = θ", () => {
   expect(curve[12]!.p).toBeCloseTo(144 / 160, 10);
 });
 
-test("the KPI strip shows the KPIs so far, n/a where the log has none", () => {
-  const cells = kpiCells(
-    kpi(600_000, {
-      idle_while_queued_ms: 125 * 60_000,
-      blocked_ms: 30 * 60_000,
-      orders_on_time: 30,
-      orders_late: 10,
-      wrong_location_picks: null,
-      tasks_done: 40,
-      tasks_waiting: 7,
-    }) as KpiEvent,
-  );
-  expect(cells.map((c) => [c.key, c.value])).toEqual([
-    ["idle_while_queued_ms", "125 min"],
-    ["blocked_ms", "30 min"],
-    ["on_time", "75.0%"],
-    ["wrong_location_picks", "n/a"],
-    ["tasks", "40 done · 7 waiting"],
+test("KPI tiles read the shift so far against FIFO on the same seed, with the targets' goals", () => {
+  const run = kpi(600_000, {
+    idle_while_queued_ms: 108 * 60_000,
+    blocked_ms: 30 * 60_000,
+    orders_on_time: 30,
+    orders_late: 10,
+    wrong_location_picks: null,
+  }) as KpiEvent;
+  const fifo = kpi(600_000, {
+    idle_while_queued_ms: 180 * 60_000,
+    blocked_ms: 20 * 60_000,
+    orders_on_time: 25,
+    orders_late: 15,
+    wrong_location_picks: 4,
+  }) as KpiEvent;
+  expect(kpiTiles(run, fifo).map((t) => [t.key, t.value, t.unit, t.delta, t.better, t.goal])).toEqual([
+    ["idle", "108", "min", "−40%", true, "goal −20%"],
+    ["blocked", "30", "min", "+50%", false, "goal −30%"],
+    ["on_time", "75.0", "%", "+12.5 pts", true, "goal +5 pts"],
+    ["wrong", "n/a", "", null, null, "goal −50%"],
   ]);
-  expect(kpiCells(null).every((c) => c.value === "n/a")).toBe(true);
-  const noTrucks = kpiCells(kpi(0, { orders_on_time: 0, orders_late: 0 }) as KpiEvent);
-  expect(noTrucks.find((c) => c.key === "on_time")?.value).toBe("no truck yet");
+});
+
+test("without a FIFO run, or before any truck leaves, a tile says so", () => {
+  const tiles = kpiTiles(kpi(0, { orders_on_time: 0, orders_late: 0 }) as KpiEvent, null);
+  expect(tiles.every((t) => t.delta === null)).toBe(true);
+  expect(tiles.find((t) => t.key === "on_time")?.note).toBe("No truck has left yet");
+  expect(kpiTiles(null, null).every((t) => t.value === "n/a")).toBe(true);
 });
 
 test("a sparkline runs over the KPI events up to now", () => {
   const series = [
     kpi(0, { blocked_ms: 0 }),
-    kpi(60_000, { blocked_ms: 5 }),
-    kpi(120_000, { blocked_ms: 9 }),
+    kpi(60_000, { blocked_ms: 5 * 60_000 }),
+    kpi(120_000, { blocked_ms: 9 * 60_000 }),
   ] as KpiEvent[];
-  expect(sparkPoints(series, "blocked_ms", 90_000)).toEqual([
+  expect(sparkPoints(series, "blocked", 90_000)).toEqual([
     { t: 0, v: 0 },
     { t: 60_000, v: 5 },
   ]);

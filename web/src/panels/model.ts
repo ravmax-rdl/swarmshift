@@ -54,53 +54,78 @@ export function thresholdCurve(theta: number, sMax: number, steps: number): { s:
   });
 }
 
-export interface KpiCell {
-  key: string;
+// The four Round 2 targets' goals against FIFO on the same seed: a relative change, or
+// percentage points for orders on time (TARGETS in grid/summary.py; tests/
+// test_viewer_constants.py keeps the two in step).
+export const KPI_GOALS = { idle_min: -0.2, blocked_min: -0.3, on_time_share: 5, wrong_location_picks: -0.5 };
+
+export type KpiKey = "idle" | "blocked" | "on_time" | "wrong";
+
+const minus = (text: string) => text.replace("-", "\u2212");
+const signed = (x: number, digits: number) => minus(`${x > 0 ? "+" : ""}${x.toFixed(digits)}`);
+
+// A KPI's value at a KPI event: minutes, a share in percent, or a count. null when the log
+// doesn't track it, or (on time) before any truck has left.
+export function kpiValue(key: KpiKey, e: KpiEvent): number | null {
+  if (key === "idle") return e.idle_while_queued_ms / 60_000;
+  if (key === "blocked") return e.blocked_ms / 60_000;
+  if (key === "wrong") return e.wrong_location_picks ?? null;
+  const { orders_on_time: on, orders_late: late } = e;
+  return on == null || late == null || on + late === 0 ? null : (100 * on) / (on + late);
+}
+
+export interface KpiTile {
+  key: KpiKey;
   label: string;
+  info: string;
   value: string;
-  field: keyof KpiEvent | null; // the field its sparkline follows
+  unit: string;
+  delta: string | null; // against FIFO at the same moment
+  better: boolean | null; // whether that is better than FIFO
+  goal: string;
+  note: string | null; // why there is no value yet
 }
 
-const minutes = (ms: number | null | undefined) =>
-  ms == null ? "n/a" : `${Math.round(ms / 60_000).toLocaleString("en-US")} min`;
+const TILES: { key: KpiKey; label: string; info: string; unit: string; goal: number; points: boolean }[] = [
+  { key: "idle", label: "Idle while work waits", info: "Minutes people and vehicles stood idle with tasks waiting", unit: "min", goal: KPI_GOALS.idle_min, points: false },
+  { key: "blocked", label: "Blocked in aisles", info: "Minutes people were held at a full aisle or a truck", unit: "min", goal: KPI_GOALS.blocked_min, points: false },
+  { key: "on_time", label: "Orders on their truck", info: "Share of orders loaded before their truck left", unit: "%", goal: KPI_GOALS.on_time_share, points: true },
+  { key: "wrong", label: "Wrong-location picks", info: "Picks sent to a location the SKU wasn't at", unit: "", goal: KPI_GOALS.wrong_location_picks, points: false },
+];
 
-// The KPIs so far in the shift, from the last KPI event.
-export function kpiCells(kpi: KpiEvent | null): KpiCell[] {
-  const onTime = kpi?.orders_on_time;
-  const late = kpi?.orders_late;
-  let share = "n/a";
-  if (onTime != null && late != null)
-    share = onTime + late ? `${((100 * onTime) / (onTime + late)).toFixed(1)}%` : "no truck yet";
-  const wrong = kpi?.wrong_location_picks;
-  return [
-    {
-      key: "idle_while_queued_ms",
-      label: "Idle while work waits",
-      value: minutes(kpi?.idle_while_queued_ms),
-      field: "idle_while_queued_ms",
-    },
-    { key: "blocked_ms", label: "Blocked in aisles", value: minutes(kpi?.blocked_ms), field: "blocked_ms" },
-    { key: "on_time", label: "Orders on their truck", value: share, field: "orders_on_time" },
-    {
-      key: "wrong_location_picks",
-      label: "Wrong-location picks",
-      value: wrong == null ? "n/a" : String(wrong),
-      field: "wrong_location_picks",
-    },
-    {
-      key: "tasks",
-      label: "Tasks",
-      value: kpi ? `${kpi.tasks_done} done · ${kpi.tasks_waiting} waiting` : "n/a",
-      field: "tasks_waiting",
-    },
-  ];
+// The run's KPIs so far, each against FIFO on the same seed at the same moment.
+export function kpiTiles(kpi: KpiEvent | null, fifo: KpiEvent | null): KpiTile[] {
+  return TILES.map((t) => {
+    const v = kpi ? kpiValue(t.key, kpi) : null;
+    const f = fifo ? kpiValue(t.key, fifo) : null;
+    const goal = `goal ${t.points ? `${signed(t.goal, 0)} pts` : `${signed(t.goal * 100, 0)}%`}`;
+    let delta: string | null = null;
+    let better: boolean | null = null;
+    if (v !== null && f !== null && (t.points || f > 0)) {
+      const change = t.points ? v - f : (v - f) / f;
+      delta = t.points ? `${signed(change, 1)} pts` : `${signed(change * 100, 0)}%`;
+      better = change === 0 ? null : t.key === "on_time" ? change > 0 : change < 0;
+    }
+    const value = v === null ? (kpi && t.key === "on_time" ? "\u2013" : "n/a") : t.key === "on_time" ? v.toFixed(1) : Math.round(v).toLocaleString("en-US");
+    return {
+      key: t.key,
+      label: t.label,
+      info: t.info,
+      value,
+      unit: v === null ? "" : t.unit,
+      delta,
+      better,
+      goal,
+      note: kpi && v === null && t.key === "on_time" ? "No truck has left yet" : null,
+    };
+  });
 }
 
-// A KPI's values over the shift up to now, for a sparkline; events without the field are skipped.
-export function sparkPoints(series: KpiEvent[], field: keyof KpiEvent, tMs: number): { t: number; v: number }[] {
+// A KPI's values over the shift up to now, for a sparkline; moments without a value are skipped.
+export function sparkPoints(series: KpiEvent[], key: KpiKey, tMs: number): { t: number; v: number }[] {
   return series.flatMap((e) => {
-    const v = e[field];
-    return e.t <= tMs && typeof v === "number" ? [{ t: e.t, v }] : [];
+    const v = e.t <= tMs ? kpiValue(key, e) : null;
+    return v === null ? [] : [{ t: e.t, v }];
   });
 }
 
