@@ -65,6 +65,13 @@ def _kpi_rows(summary: GridSummary, by: str) -> list[list[str]]:
     return rows
 
 
+def kpi_table(summary: GridSummary) -> str:
+    """The headline KPIs, mean ± standard deviation, by scenario (or setting) and policy."""
+    by = "scenario" if summary.suite == "main" else "variant"
+    first = "Scenario" if by == "scenario" else "Setting"
+    return "\n".join(_table(_head(summary, first), _kpi_rows(summary, by)))
+
+
 def hungarian_text(summary: GridSummary) -> str:
     """Where Hungarian assignment's mean beats Swarmshift's, KPI by KPI."""
     cells = {(c.scenario, c.policy): c for c in summary.cells if c.variant == "base"}
@@ -114,8 +121,7 @@ def render_readme(
         out += [gue, ""]
     out += [f"Reproduce: `{main.command}`", ""]
     out += ["### Every scenario and policy", ""]
-    out += _table(_head(main, "Scenario"), _kpi_rows(main, "scenario"))
-    out += ["", hungarian_text(main), "", f"Reproduce: `{main.command}`", ""]
+    out += [kpi_table(main), "", hungarian_text(main), "", f"Reproduce: `{main.command}`", ""]
     out += [
         "### Sensitivity check",
         "",
@@ -123,7 +129,6 @@ def render_readme(
         "comparison hold when the assumptions are off?",
         "",
     ]
-    out += _table(_head(sensitivity, "Setting"), _kpi_rows(sensitivity, "variant"))
-    out += ["", f"Reproduce: `{sensitivity.command}`", ""]
+    out += [kpi_table(sensitivity), "", f"Reproduce: `{sensitivity.command}`", ""]
     out += _demote(model_section(ablation, verdicts))
     return "\n".join(out).rstrip() + "\n"

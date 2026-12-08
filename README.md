@@ -120,7 +120,8 @@ Each run writes a self-contained event log: the layout, every move, wait, pick a
 | `swarmshift train [--seeds 100-149] [--workers N]` | Rebuild the forecaster, the task-time model and the anomaly detector from FIFO runs on the training seeds, test each against its simpler alternative on seeds 0 to 9, measure flow against density on `peak`, and write it all to `models/` |
 | `swarmshift tune [--trials 200] [--seeds 100,101] [--check-seeds 102-111]` | Search Swarmshift's parameters with Optuna against FIFO, with the defaults as the first trial, and check the best on seeds the search never saw |
 | `swarmshift keep runs/ablation.json` | Keep each model that passed its offline test and won on 8 of 10 test seeds in the ablation, and write the verdicts to `models/models.json` |
-| `swarmshift report summary.json [--wage-lkr X]` | Print a grid's tables in markdown: mean ± sd (min to max) over seeds, each policy against FIFO, the targets, and the command that reproduces each table; `--wage-lkr` prices overtime as a labelled assumption |
+| `swarmshift report FILE [--wage-lkr X]` | Print a grid summary's tables in markdown: mean ± sd (min to max) over seeds, each policy against FIFO, the targets, and the command that reproduces each table. The main suite's report opens with the brief's two test scenarios and their four fields; the ablation's, with what each model adds and its verdict. `--wage-lkr` prices overtime as a labelled assumption |
+| `swarmshift report --readme results` | Print this README's [Results](#results) section from the three summaries in `results/` |
 | `swarmshift log schema [--summary] -o schema.json` | Write the log's JSON Schema, or with `--summary` the grid summary's; the viewer's types are generated from them |
 | `swarmshift index --runs DIR` | List the runs in a folder as `index.json` |
 | `swarmshift data fetch`, then `swarmshift data build` | Download UCI Online Retail II and rebuild the demand profile from it |
@@ -134,6 +135,9 @@ The viewer can also open a log file you drop on the page, or `?log=<url>`.
 - **KPI board** (`?view=board`): every scenario and policy from `summary.json`, against FIFO on the same seeds, labelled "in simulation, synthetic data".
 - **Models:** a run with the forecaster shows its forecast for each class of work above the floor, beside the last hour's average and what arrived. A run with the anomaly detector lists its flagged scans and rings each flagged face on the floor. The models card gives each model's offline test and whether it was kept.
 - **Director mode** (`?scene=N`) plays the video's scenes the same way every time: 1 FIFO at the peak, 2 FIFO beside Swarmshift with a reason card, 3 the aisle cap closing a gate, with the measured flow against density, 4 a reach-truck breakdown with scans missing and the first flagged scan, 5 what the kept models show (the forecast strip with the forecaster, the flagged scans with the detector) and the models card, shown only if a model was kept, 6 the KPI board, 7 the driver's check catching a picker the scans missed, 8 the 40-aisle floor. Scenes 4 and 8 need runs outside the grid, and say how to make them.
+
+<!-- results:start -->
+<!-- results:end -->
 
 ## Status
 
@@ -151,7 +155,7 @@ The viewer can also open a log file you drop on the page, or `?log=<url>`.
 | The grid runner, `summary.json`, the report and the sensitivity check | Working, covered by tests; the deploy runs the grid for the hosted viewer |
 | Running a new scenario from the viewer (`POST /api/runs`, a run form, order volume) | Working locally, with API and browser tests; hosted once the deploys are on |
 | Forecaster, task-time model, scan anomaly detector, Optuna tuning; each kept only if a test shows a gain | Working, committed in `models/`. All three trained models pass their offline tests (forecaster error 2.2 against 9.1 for the moving average; task times 73 s against 92 s for standard times; rule plus detector find 97% of injected scan errors, the rule alone 76%). Tuning fails its own: its best trial is no better than the defaults on unseen seeds. The ablation keeps the anomaly detector alone (less blocked time and fewer wrong-location picks on 10 of 10 test seeds); the forecaster and task-time model show no gain on 8 of 10, so runs leave them off |
-| Test results for a normal and a stress scenario against FIFO | 8 Dec |
+| Test results for a normal and a stress scenario against FIFO, the full grid, the sensitivity check and the ablation; the step-by-step notebook | Working: see [Results](#results), from the summaries in `results/`, and `notebooks/rules_step_by_step.ipynb` |
 
 The full design is in [`docs/superpowers/specs`](docs/superpowers/specs/2026-11-29-swarmshift-prototype-design.md).
 
@@ -163,6 +167,8 @@ data/             layouts, scenarios and labelled assumptions (assumptions.yaml)
 models/           the trained models and models.json (their tests, tuning and verdicts)
 web/              replay viewer (bun, Vite, React, TypeScript, PixiJS)
 tests/            pytest suite, including golden logs in tests/golden/
+results/          the grid summaries the Results tables come from (summary, sensitivity, ablation)
+notebooks/        rules_step_by_step.ipynb, built and run by scripts/make_notebook.py
 docs/             design spec, implementation plans, the figures in this README, and the logo in docs/brand/
 ```
 
@@ -170,13 +176,26 @@ docs/             design spec, implementation plans, the figures in this README,
 
 ```sh
 uv run pytest                                   # Python tests
-uv run pytest -m slow                           # a full peak shift under each policy (about 20 s)
+uv run pytest -m slow                           # a full peak shift under each policy, and the notebook
+uv run python scripts/make_notebook.py          # rebuild the notebook with its outputs (about 30 s)
 uv run ruff check && uv run ruff format --check
 cd web && bun install && bun test tests && bun run typecheck
 bunx playwright install chromium-headless-shell && bun run build && bun run e2e   # browser test
 ```
 
 If you change the simulation on purpose, regenerate the golden logs with `UPDATE_GOLDEN=1 uv run pytest tests/test_golden.py` and say why in the commit. Commits follow `type(scope): description`.
+
+Then refresh the results. The ablation goes first, because `keep` picks the models the other two suites run with:
+
+```sh
+uv run swarmshift grid --suite ablation --runs runs && uv run swarmshift keep runs/ablation.json
+uv run swarmshift grid --suite main --runs runs && uv run swarmshift grid --suite sensitivity --runs runs
+cp runs/summary.json runs/sensitivity.json runs/ablation.json results/
+uv run swarmshift report --readme results   # paste between the results markers in this README
+uv run python scripts/make_notebook.py
+```
+
+Commit `models/models.json`, `results/`, this README and the notebook together. A test fails while `results/` is stale against the data, parameters or models, and another while the README's Results section differs from what `report --readme` prints.
 
 The figures are built with one script each in `docs/figures/`: `node docs/figures/aisle.mjs`, then `dispatcher.mjs`, `aisle-cap.mjs`, `reported.mjs` and `driver-check.mjs`. Each writes a dark and a light SVG with the rounded corners built in. Figs 3–5 also take `--audit`, which checks the paint order from the geometry and that every part rests on another, and `--check <dir>`, which writes pages for anatomy's line check (`scripts/lines.mjs`).
 
