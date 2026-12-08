@@ -173,6 +173,25 @@ def test_the_pool_starts_its_workers_without_forking_this_process(tmp_path):
         busy.join()
 
 
+def test_without_a_fork_server_the_pool_spawns_its_workers(tmp_path, monkeypatch):
+    """Windows has no fork server: there the workers are spawned, with the same output."""
+    import multiprocessing
+
+    one = grid(tmp_path / "one", 1)
+    real = multiprocessing.get_context
+
+    def windows(method=None):
+        if method == "forkserver":
+            raise ValueError("cannot find context for 'forkserver'")
+        return real(method)
+
+    monkeypatch.setattr(multiprocessing, "get_context", windows)
+    monkeypatch.setattr(multiprocessing, "get_all_start_methods", lambda: ["spawn"])
+    assert grid(tmp_path / "two", 2) == one == 0
+    summary = "summary.json"
+    assert (tmp_path / "two" / summary).read_bytes() == (tmp_path / "one" / summary).read_bytes()
+
+
 def test_the_sensitivity_suite_writes_its_own_file_and_no_logs(tmp_path):
     args = ["grid", "--suite", "sensitivity", "--runs", str(tmp_path), "--workers", "2"]
     assert main([*args, "--seeds", "0", "--scenario", "tiny", "--policy", "fifo"]) == 0

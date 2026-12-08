@@ -45,7 +45,11 @@ class Pool:
         if self.workers > 1:
             # Workers start from a fork server, never by forking this process: the API server
             # and the demo have threads, and forking a threaded process can deadlock the child.
-            context = multiprocessing.get_context("forkserver")
+            # Windows has no fork server, and spawns them.
+            methods = multiprocessing.get_all_start_methods()
+            context = multiprocessing.get_context(
+                "forkserver" if "forkserver" in methods else "spawn"
+            )
             self._pool = ProcessPoolExecutor(max_workers=self.workers, mp_context=context)
         return self
 
