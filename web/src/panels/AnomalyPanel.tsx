@@ -1,6 +1,6 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { FlagEvent } from "../log/types";
-import { flagRows } from "./model";
+import { flagDetail, flagRows } from "./model";
 
 interface Props {
   flags: FlagEvent[]; // so far, newest first
@@ -29,9 +29,7 @@ export function AnomalyPanel({ flags, shiftStart }: Props) {
               </span>
               <span className="tabular-nums">{r.time}</span>
             </div>
-            <div className="mt-0.5 text-[11px]">
-              {r.by} · picks go to {r.hint} · count {r.count}
-            </div>
+            <div className="mt-0.5 text-[11px]">{flagDetail(r)}</div>
           </div>
         ))}
         {flags.length > SHOWN && <p className="text-[11px]">and {flags.length - SHOWN} earlier</p>}

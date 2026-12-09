@@ -163,7 +163,7 @@ export const SCENES: Scene[] = [
         text: (m) =>
           m.forecasts
             ? "Above the floor: each class's forecast arrivals for the next 30 minutes, beside the last hour's average and what then arrived."
-            : "Beside the floor: the scans the anomaly detector flagged so far, each with its score, the hint and the count it queued.",
+            : "On the floor, a ring marks each face whose scan the anomaly detector flagged in the last 5 minutes; a count of it is queued.",
       },
       {
         from: 600_000,

@@ -146,6 +146,6 @@ test("scene 5 names the forecast strip only when its run has forecasts", () => {
   };
   const flagsOnly = first(floorLog([flag(600_000, "s11.L1")]));
   expect(flagsOnly).not.toContain("forecast");
-  expect(flagsOnly).toContain("flagged");
+  expect(flagsOnly).toContain("ring");
   expect(first(floorLog([forecast(600_000, 3, 2)]))).toContain("forecast");
 });

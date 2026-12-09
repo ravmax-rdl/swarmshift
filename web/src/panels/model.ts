@@ -180,8 +180,8 @@ export interface FlagRow {
   sku: string;
   location: string;
   by: string; // what fired: the rule, the model with its score, or both
-  hint: string;
-  count: string;
+  hint: string | null; // the face its next picks go to, if any
+  count: string | null; // the count it queued, if any
 }
 
 export function flagRows(flags: FlagEvent[], shiftStart: string): FlagRow[] {
@@ -193,10 +193,16 @@ export function flagRows(flags: FlagEvent[], shiftStart: string): FlagRow[] {
       sku: f.sku,
       location: f.location,
       by,
-      hint: f.hint ?? "none",
-      count: f.count ?? "none",
+      hint: f.hint ?? null,
+      count: f.count ?? null,
     };
   });
+}
+
+export function flagDetail(r: FlagRow): string {
+  const hint = r.hint ? `picks go to ${r.hint}` : "no other face known";
+  const count = r.count ? `count ${r.count}` : "no count queued";
+  return `${r.by} · ${hint} · ${count}`;
 }
 
 export interface ModelRow {
@@ -266,7 +272,8 @@ export interface FlowCurve {
   scenario: string;
   points: { people: number; picksPerHour: number }[];
   kMeasured: number | null;
-  kTuned: number | null;
+  kCap: number | null; // the cap runs use: tuned if the tuning was kept, else the default
+  capTuned: boolean;
 }
 
 // The measured flow-density curve (picks an hour per aisle against people in it), with the
@@ -278,6 +285,23 @@ export function flowCurve(m: ModelsManifest): FlowCurve | null {
     scenario: f.scenario,
     points: f.levels.map((people, i) => ({ people, picksPerHour: f.picks_per_hour[i]! })),
     kMeasured: f.k_measured,
-    kTuned: m.tuned?.params.k_star ?? null,
+    ...runCap(m),
   };
+}
+
+function runCap(m: ModelsManifest): { kCap: number | null; capTuned: boolean } {
+  const tuned = m.kept?.includes("tuned") ?? false;
+  const k = tuned ? m.tuned?.params.k_star : m.tuned?.defaults.k_star;
+  return { kCap: k ?? null, capTuned: tuned && k != null };
+}
+
+export function flowCaption(c: FlowCurve): string {
+  const peak = `Flow peaks at ${c.kMeasured ?? "n/a"} people`;
+  const cap =
+    c.kCap === null
+      ? ""
+      : c.capTuned
+        ? `; runs cap an aisle at k* = ${c.kCap}, as tuned`
+        : `; runs cap an aisle at k* = ${c.kCap}, the default, as the tuning was dropped`;
+  return `${peak}${cap}. In simulation, synthetic data.`;
 }

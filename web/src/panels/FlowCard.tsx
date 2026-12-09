@@ -1,5 +1,5 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { flowCurve, type ModelsManifest } from "./model";
+import { flowCaption, flowCurve, type ModelsManifest } from "./model";
 
 const W = 300;
 const H = 120;
@@ -8,13 +8,13 @@ const BOTTOM = 18;
 const TOP = 10;
 
 // The measured flow-density curve (spec §5.7): picks an hour per aisle against the people on
-// foot in it, from FIFO runs, with the cap where it peaks and the cap the tuning chose.
+// foot in it, from FIFO runs, with where it peaks and the cap k* that runs use.
 export function FlowCard({ models }: { models: ModelsManifest }) {
   const curve = flowCurve(models);
   if (!curve || curve.points.length === 0) return null;
-  const { points, kMeasured, kTuned } = curve;
+  const { points, kMeasured, kCap } = curve;
   const minPeople = Math.min(...points.map((p) => p.people));
-  const maxPeople = Math.max(...points.map((p) => p.people), kTuned ?? 0);
+  const maxPeople = Math.max(...points.map((p) => p.people), kCap ?? 0);
   const maxRate = Math.max(1, ...points.map((p) => p.picksPerHour));
   // One band per level of people, each point at its band's middle.
   const x = (people: number) => LEFT + ((people - minPeople + 0.5) / (maxPeople - minPeople + 1)) * (W - LEFT - 6);
@@ -58,12 +58,9 @@ export function FlowCard({ models }: { models: ModelsManifest }) {
             </g>
           ))}
           {rule(kMeasured, `peak ${kMeasured}`)}
-          {kTuned !== kMeasured && rule(kTuned, `tuned k* ${kTuned}`, "3 2")}
+          {kCap !== kMeasured && rule(kCap, `cap k* ${kCap}`, "3 2")}
         </svg>
-        <p className="mt-1 text-[11px]">
-          Flow peaks at {kMeasured ?? "n/a"} people
-          {kTuned !== null && `; the tuning set the cap k* to ${kTuned}`}. In simulation, synthetic data.
-        </p>
+        <p className="mt-1 text-[11px]">{flowCaption(curve)}</p>
       </CardContent>
     </Card>
   );
