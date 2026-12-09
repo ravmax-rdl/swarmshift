@@ -189,12 +189,13 @@ FLOW_RULE = """\
 The cap is a bet that past some number of people, an aisle picks less, not more, because \
 pickers block each other. `swarmshift train` measured it in FIFO runs of the peak day on \
 the training seeds: the time each aisle spent with each number of people on foot in it, \
-and the picks made then. The curve measures throughput only; k\\* is tuned against the \
-whole objective, which also counts blocked and idle minutes, so it can sit below the \
-curve's peak."""
+and the picks made then. The curve measures throughput only. The cap also weighs blocked \
+and idle minutes, so it can sit below the curve's peak."""
 
 FLOW = """\
-flow = json.loads(Path("models/models.json").read_text())["flow_density"]
+manifest = json.loads(Path("models/models.json").read_text())
+flow = manifest["flow_density"]
+tuned = "tuned" in manifest.get("kept", [])
 levels, rate, hours = flow["levels"], flow["picks_per_hour"], flow["aisle_hours"]
 fig, ax = plt.subplots(figsize=(6.4, 3.2))
 ax.plot(levels, rate, color=BLUE, marker="o", markersize=7)
@@ -215,7 +216,10 @@ plt.show()
 cells = " | ".join(f"{h:,.1f}" for h in hours)
 display(
     Markdown(
-        f"Most picks an hour at {flow['k_measured']} people. Each point rests on the "
+        f"Most picks an hour at {flow['k_measured']} people. This run capped each aisle at "
+        f"k* = {k_star}, "
+        + ("as tuned. " if tuned else "the default, as `swarmshift keep` dropped the tuning. ")
+        + "Each point rests on the "
         "aisle-hours spent at that level, so the right of the curve is thin:\\n\\n"
         f"| People | {' | '.join(map(str, levels))} |\\n|{' --- |' * (len(levels) + 1)}\\n"
         f"| Aisle-hours | {cells} |"
