@@ -67,6 +67,9 @@
     "mae": 2.1962,
     "passes": true
   },
+  "kept": [
+    "anomaly"
+  ],
   "task_times": {
     "file": "task_times.txt#8b9949cc",
     "mae_s": 73.4369,
@@ -356,5 +359,79 @@
     ],
     "seeds": "100-101",
     "trials": 200
+  },
+  "verdicts": {
+    "anomaly": {
+      "kept": true,
+      "losses": {
+        "blocked_min": 0,
+        "idle_min": 5,
+        "on_time_share": 5,
+        "wrong_location_picks": 0
+      },
+      "offline": true,
+      "reason": "kept: less blocked time on 10 of 10 seeds, fewer wrong-location picks on 10 of 10 seeds",
+      "seeds": 10,
+      "wins": {
+        "blocked_min": 10,
+        "idle_min": 5,
+        "on_time_share": 5,
+        "wrong_location_picks": 10
+      }
+    },
+    "forecaster": {
+      "kept": false,
+      "losses": {
+        "blocked_min": 5,
+        "idle_min": 4,
+        "on_time_share": 6,
+        "wrong_location_picks": 6
+      },
+      "offline": true,
+      "reason": "dropped: no headline KPI better on 8 of 10 seeds",
+      "seeds": 10,
+      "wins": {
+        "blocked_min": 5,
+        "idle_min": 6,
+        "on_time_share": 4,
+        "wrong_location_picks": 4
+      }
+    },
+    "task_times": {
+      "kept": false,
+      "losses": {
+        "blocked_min": 3,
+        "idle_min": 7,
+        "on_time_share": 1,
+        "wrong_location_picks": 5
+      },
+      "offline": true,
+      "reason": "dropped: no headline KPI better on 8 of 10 seeds",
+      "seeds": 10,
+      "wins": {
+        "blocked_min": 7,
+        "idle_min": 3,
+        "on_time_share": 1,
+        "wrong_location_picks": 4
+      }
+    },
+    "tuned": {
+      "kept": false,
+      "losses": {
+        "blocked_min": 10,
+        "idle_min": 7,
+        "on_time_share": 0,
+        "wrong_location_picks": 8
+      },
+      "offline": false,
+      "reason": "dropped: it failed its offline test",
+      "seeds": 10,
+      "wins": {
+        "blocked_min": 0,
+        "idle_min": 3,
+        "on_time_share": 10,
+        "wrong_location_picks": 2
+      }
+    }
   }
 }

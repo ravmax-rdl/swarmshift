@@ -558,6 +558,8 @@ That is 120 more runs, reported beside the main grid.
 - task-time model: mean absolute error 73.4 s, against 91.9 s for standard times. Passes.
 - anomaly detector: rule plus model find 12,081 of 12,472 injected errors (recall 0.97, precision 0.82); the rule alone finds 9,467 (recall 0.76, precision 1.0). Passes.
 - flow density on `peak`: picks an hour in an aisle rise from 48 with one person on foot to 121 with six. Seven or more were seen for under 3 aisle-hours.
+- tuning (`uv run swarmshift tune`, 7 Dec): 200 trials with the three models on; the defaults score 0.5543 against FIFO's 2, the best trial 0.4058 (k\* 5). On check seeds 102 to 111 the best scores 0.6321 and the defaults 0.6315, so the search found no gain beyond its own seeds. Fails, and runs keep the default parameters.
+- keep (`swarmshift grid --suite ablation`, then `swarmshift keep`, 7 Dec; seeds pooled over the six scenarios): the anomaly detector is kept, with less blocked time and fewer wrong-location picks than Swarmshift without it on 10 of 10 test seeds. The forecaster (best: less idle time on 6 of 10) and the task-time model (less blocked time on 7 of 10) are dropped, as no headline KPI is better on 8 of 10. Tuning is dropped for its offline test. Runs use the anomaly detector alone.
 
 ### 5.8 Event log: the contract between the simulation and the viewer
 
