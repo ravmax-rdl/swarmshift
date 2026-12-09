@@ -733,7 +733,7 @@ That is 120 more runs, reported beside the main grid.
 | 2 | `peak-fifo-0` beside `peak-swarmshift-0` | Swarmshift's first assignment after 08:00 that weighed two classes, with that worker's reason card open |
 | 3 | `peak-swarmshift-0` | the first gate to close, framed, with the measured flow-density card |
 | 4 | `faults-swarmshift-0` | the first vehicle down, with a callout on the first flag from then on |
-| 5 | `peak-swarmshift-0` | 08:00, with the forecast strip and the models card; shown only when `models.json` keeps a model |
+| 5 | `peak-swarmshift-0` | 08:00, with what the kept models show and the models card; shown only when `models.json` keeps a model. **(7 Dec)** With the forecaster kept that is the forecast strip; with the anomaly detector alone, the flagged scans, and the first callout says which |
 | 6 | the KPI board | peak, idle while work waits |
 | 7 | `scans20-swarmshift-0` | the first unseen picker the driver's check caught, framed |
 | 8 | `large-swarmshift-0` | 08:00 on the 40-aisle floor |
