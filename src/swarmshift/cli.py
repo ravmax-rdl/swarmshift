@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from swarmshift import __version__
+from swarmshift.grid.suites import SUITES
 from swarmshift.sim.rng import (
     MAX_FAULT_PCT,
     MAX_ORDERS_PCT,
@@ -367,7 +368,7 @@ def build_parser() -> argparse.ArgumentParser:
     schema.add_argument("-o", "--out", type=Path, required=True)
 
     grid = commands.add_parser("grid", help="run a grid suite in parallel into summary.json")
-    grid.add_argument("--suite", choices=("main", "sensitivity"), default="main")
+    grid.add_argument("--suite", choices=tuple(SUITES), default="main")
     grid.add_argument(
         "--runs", type=Path, default=Path("runs"), help="where logs and the summary go"
     )

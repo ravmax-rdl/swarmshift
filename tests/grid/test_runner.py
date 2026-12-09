@@ -192,6 +192,13 @@ def test_without_a_fork_server_the_pool_spawns_its_workers(tmp_path, monkeypatch
     assert (tmp_path / "two" / summary).read_bytes() == (tmp_path / "one" / summary).read_bytes()
 
 
+def test_the_cli_runs_the_ablation_suite(tmp_path):
+    args = ["grid", "--suite", "ablation", "--runs", str(tmp_path), "--seeds", "0"]
+    assert main([*args, "--scenario", "tiny", "--workers", "1"]) == 0
+    summary = json.loads((tmp_path / "ablation.json").read_text())
+    assert summary["suite"] == "ablation" and summary["runs"]
+
+
 def test_the_sensitivity_suite_writes_its_own_file_and_no_logs(tmp_path):
     args = ["grid", "--suite", "sensitivity", "--runs", str(tmp_path), "--workers", "2"]
     assert main([*args, "--seeds", "0", "--scenario", "tiny", "--policy", "fifo"]) == 0
