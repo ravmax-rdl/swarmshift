@@ -2,7 +2,8 @@
 // Move legs run at constant speed along their path; between legs an agent stays put.
 // Vehicles are agents of their own; a person riding one is where the vehicle is.
 // A person on break, or searching a wrong location, and a vehicle that is down, each have a
-// state of their own. People absent all shift are flagged so the floor can leave them out.
+// state of their own; so does a wait the simulation counts as blocked (KPI 2). People
+// absent all shift are flagged so the floor can leave them out.
 import type {
   AgentInfo,
   GateEvent,
@@ -14,7 +15,21 @@ import type {
   WaitEvent,
 } from "../log/types";
 
-export type AgentState = "moving" | "waiting" | "picking" | "handling" | "idle" | "break" | "searching" | "down";
+export type AgentState =
+  | "moving"
+  | "blocked"
+  | "waiting"
+  | "picking"
+  | "handling"
+  | "idle"
+  | "break"
+  | "searching"
+  | "down";
+
+// The waits the simulation counts as blocked in aisles (BLOCKED_REASONS in sim/world.py;
+// tests/test_viewer_constants.py keeps the two in step). Any other wait is for work, a
+// vehicle or a break.
+export const BLOCKED_REASONS: readonly WaitEvent["reason"][] = ["slot", "entry", "truck", "gate"];
 export type AgentKind = AgentInfo["kind"];
 export type GateState = GateEvent["state"];
 export interface Point {
@@ -239,6 +254,7 @@ export function buildTimeline(log: RunLog): Timeline {
       const wait = spanAt(track.waits, tMs);
       if (wait) {
         if (wait.reason === "break") return "break";
+        if (BLOCKED_REASONS.includes(wait.reason)) return "blocked";
         return wait.reason === "radio" ? "idle" : "waiting"; // radioing in a finished task
       }
       const pick = spanAt(track.picks, tMs);

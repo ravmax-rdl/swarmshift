@@ -252,7 +252,7 @@ Reproduce: `swarmshift grid --suite ablation --seeds 0-9`
 | Part | State |
 | --- | --- |
 | Floor geometry, single-file lanes, FIFO policy, event log (schema v1.7.0), KPI counters, CLI | Working, covered by tests and three golden logs |
-| Replay viewer (React and PixiJS): floor with occupancy, tasks and trucks, playback, KPI strip, reason card, override cards, KPI board, two runs on one clock, branching, director scenes | Working, with unit and end-to-end browser tests |
+| Replay viewer (React and PixiJS): floor with occupancy, tasks and trucks, playback, KPI tiles, dispatcher, reason card, override cards, KPI board, two runs on one clock, branching, director scenes, light and dark themes, phone layout | Working, with unit and end-to-end browser tests |
 | Local API, `serve` and `demo` | Working |
 | CI on Linux and Windows; deploys to Cloudflare Pages and a Hugging Face Space | Written; deploys switch on once the accounts are set up |
 | Greedy and Hungarian baselines; Swarmshift's aisle cap and dispatcher, with due times | Working, covered by tests; the viewer shows each aisle's gate |

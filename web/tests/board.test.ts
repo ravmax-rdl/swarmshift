@@ -5,6 +5,7 @@ import {
   comparedMetrics,
   formatChange,
   formatStat,
+  seedChanges,
   seedPoints,
   variantLabel,
 } from "../src/board/model";
@@ -187,4 +188,24 @@ test("the summary comes from the API when it answers, else next to the viewer", 
   expect((await loadSummary("static", "", "main", fetchFn))?.suite).toBe("main");
   expect(await loadSummary("static", "", "sensitivity", fetchFn)).toBeNull();
   expect(asked).toEqual(["https://api/api/summary/main", "runs/summary.json", "runs/sensitivity.json"]);
+});
+
+test("a target's seeds: Swarmshift's change against FIFO on the same seed, and whether it is better", () => {
+  const s = summary();
+  s.runs.push(
+    { id: "peak-fifo-2", suite: "main", scenario: "peak", variant: "base", policy: "fifo", seed: 2, params_hash: "0", metrics: { idle_min: 100, on_time_share: 0.5 } },
+    { id: "peak-swarmshift-2", suite: "main", scenario: "peak", variant: "base", policy: "swarmshift", seed: 2, params_hash: "0", metrics: { idle_min: 110, on_time_share: 0.56 } },
+  );
+  s.runs[0]!.metrics.on_time_share = 0.5;
+  s.runs[2]!.metrics.on_time_share = 0.45;
+  expect(seedChanges(s, "idle_min")).toEqual([
+    { seed: 0, change: (2900 - 3600) / 3600, better: true },
+    { seed: 2, change: 0.1, better: false },
+  ]); // seed 1 has no Swarmshift value
+  const points = seedChanges(s, "on_time_share");
+  expect(points.map((p) => [p.seed, p.better])).toEqual([
+    [0, false],
+    [2, true],
+  ]);
+  expect(points[1]!.change).toBeCloseTo(6, 9); // shares change in points
 });
