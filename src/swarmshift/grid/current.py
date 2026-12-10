@@ -36,3 +36,16 @@ def stale_runs(
         if params_hash(spec, models) != row.params_hash:
             stale.append(row.id)
     return stale
+
+
+def missing_runs(summary: GridSummary) -> list[str]:
+    """The runs its suite makes on the summary's seeds that the summary lacks, as
+    "scenario variant policy seed N": a grid run on a few scenarios or policies is not
+    the suite's results."""
+    seeds = sorted({r.seed for r in summary.runs})
+    held = {(r.scenario, r.variant, r.policy, r.seed) for r in summary.runs}
+    return [
+        f"{g.scenario} {g.variant} {g.policy} seed {g.seed}"
+        for g in suite_runs(summary.suite, seeds)
+        if (g.scenario, g.variant, g.policy, g.seed) not in held
+    ]

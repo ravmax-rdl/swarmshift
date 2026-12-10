@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from swarmshift.grid.current import stale_runs
+from swarmshift.grid.current import missing_runs, stale_runs
 from swarmshift.grid.readme import render_readme
 from swarmshift.grid.summary import GridSummary
 from swarmshift.ml.store import read_manifest
@@ -28,6 +28,8 @@ def test_committed_results_are_current(suite, monkeypatch):
     assert summary.suite == suite
     seeds = sorted({r.seed for r in summary.runs})
     assert seeds == list(range(10)), "the results are on test seeds 0 to 9"
+    missing = missing_runs(summary)
+    assert not missing, f"{FILES[suite]}: {len(missing)} missing, first {missing[0]}; {REFRESH}"
     stale = stale_runs(summary)
     assert not stale, f"{FILES[suite]}: {len(stale)} runs stale, first {stale[0]}; {REFRESH}"
 

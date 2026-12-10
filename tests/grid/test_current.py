@@ -4,7 +4,7 @@ parameters and models give it now (spec §5.6)."""
 import shutil
 from pathlib import Path
 
-from swarmshift.grid.current import stale_runs
+from swarmshift.grid.current import missing_runs, stale_runs
 from swarmshift.grid.metrics import METRICS
 from swarmshift.grid.runner import spec_for
 from swarmshift.grid.suites import GridRun
@@ -64,3 +64,12 @@ def test_a_run_the_suite_no_longer_makes_is_stale(tmp_path):
     run = GridRun("main", "normal", "base", "fifo", 0)
     summary = summary_of(run, scenarios, tmp_path, variant="gone")
     assert stale_runs(summary, scenarios, tmp_path) == ["normal-fifo-0"]
+
+
+def test_missing_runs_names_the_runs_a_summary_lacks(tmp_path):
+    scenarios = copy_data(tmp_path)
+    summary = summary_of(GridRun("main", "normal", "base", "fifo", 0), scenarios, tmp_path)
+    missing = missing_runs(summary)
+    assert len(missing) == 6 * 4 - 1  # the main suite on seed 0, less the one it holds
+    assert "peak base swarmshift seed 0" in missing
+    assert "normal base fifo seed 0" not in missing
