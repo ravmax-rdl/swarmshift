@@ -2,7 +2,9 @@ import { expect, test } from "bun:test";
 import type { AssignEvent, FlagEvent, ForecastEvent, KpiEvent } from "../src/log/types";
 import {
   describeOverride,
+  flagDetail,
   flagRows,
+  flowCaption,
   flowCurve,
   forecastClasses,
   forecastSeries,
@@ -12,6 +14,7 @@ import {
   reasonFor,
   sparkPoints,
   thresholdCurve,
+  tunedCaption,
   tunedRows,
 } from "../src/panels/model";
 import { assign, flag, forecast, kpi } from "./fixtures";
@@ -150,7 +153,9 @@ test("an anomaly panel row says who fired, the hint and the count", () => {
     count: "CC0001",
   });
   expect(rows[1]!.by).toBe("model (0.66)");
-  expect([rows[1]!.hint, rows[1]!.count]).toEqual(["none", "none"]);
+  expect([rows[1]!.hint, rows[1]!.count]).toEqual([null, null]);
+  expect(flagDetail(rows[0]!)).toBe("rule and model (0.71) · picks go to A05.s01.L1 · count CC0001");
+  expect(flagDetail(rows[1]!)).toBe("model (0.66) · no other face known · no count queued");
 });
 
 const manifest = {
@@ -211,6 +216,13 @@ test("tuned values beside the defaults, only where they moved", () => {
   expect(tunedRows({} as ModelsManifest)).toEqual([]);
 });
 
+test("the tuned table says which values runs use", () => {
+  expect(tunedCaption({ ...manifest, kept: ["tuned"] })).toBe("Runs use the tuned values.");
+  expect(tunedCaption({ ...manifest, kept: ["anomaly"] })).toBe(
+    "Runs use the defaults, as swarmshift keep dropped the tuning.",
+  );
+});
+
 test("the flow card's points and the measured and tuned caps", () => {
   expect(flowCurve(manifest)).toEqual({
     scenario: "peak",
@@ -220,7 +232,18 @@ test("the flow card's points and the measured and tuned caps", () => {
       { people: 3, picksPerHour: 75 },
     ],
     kMeasured: 3,
-    kTuned: 2,
+    kCap: 3,
+    capTuned: false,
   });
   expect(flowCurve({} as ModelsManifest)).toBeNull();
+});
+
+test("the flow card's cap is the one runs use: tuned only when the tuning was kept", () => {
+  const dropped = flowCurve(manifest)!;
+  expect(flowCaption(dropped)).toBe(
+    "Flow peaks at 3 people; runs cap an aisle at k* = 3, the default, as the tuning was dropped. In simulation, synthetic data.",
+  );
+  const kept = flowCurve({ ...manifest, kept: ["tuned"] } as ModelsManifest)!;
+  expect([kept.kCap, kept.capTuned]).toEqual([2, true]);
+  expect(flowCaption(kept)).toContain("runs cap an aisle at k* = 2, as tuned.");
 });

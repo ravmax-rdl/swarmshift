@@ -12,7 +12,7 @@ import {
 import { SCENES, sceneById, sceneRefusal } from "../src/director/scenes";
 import { buildFloorState } from "../src/replay/floorstate";
 import { buildTimeline } from "../src/replay/timeline";
-import { assign, flag, floorHeader, floorLog, move } from "./fixtures";
+import { assign, flag, floorHeader, floorLog, forecast, move } from "./fixtures";
 
 const POLICIES = new Set(["fifo", "greedy", "hungarian", "swarmshift"]);
 
@@ -30,7 +30,7 @@ test("every scene's runs are seed 0 of a scenario that ships", async () => {
 
 test("scenes are found by number, and unknown numbers aren't", () => {
   expect(sceneById(3)?.id).toBe(3);
-  expect(sceneById(5)?.title).toContain("forecast");
+  expect(sceneById(5)?.title).toContain("models");
   expect(sceneById(99)).toBeNull();
 });
 
@@ -134,4 +134,18 @@ test("scene 5 is shown only when the models keep one that gains", () => {
   expect(sceneRefusal(five, { kept: [] })).toContain("no model");
   expect(sceneRefusal(five, { kept: ["forecaster"] })).toBeNull();
   expect(sceneRefusal(sceneById(3)!, null)).toBeNull();
+});
+
+test("scene 5 names the forecast strip only when its run has forecasts", () => {
+  const five = sceneById(5)!;
+  if (five.kind !== "replay") throw new Error("scene 5 is a replay");
+  const first = (log: ReturnType<typeof floorLog>) => {
+    const timeline = buildTimeline(log);
+    const moment = five.moment(log, timeline, buildFloorState(log, timeline))!;
+    return calloutAt(five.callouts, moment.t, moment.t, moment)!.text(moment);
+  };
+  const flagsOnly = first(floorLog([flag(600_000, "s11.L1")]));
+  expect(flagsOnly).not.toContain("forecast");
+  expect(flagsOnly).toContain("ring");
+  expect(first(floorLog([forecast(600_000, 3, 2)]))).toContain("forecast");
 });

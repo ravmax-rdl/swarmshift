@@ -1,6 +1,6 @@
 import { Icon } from "@/components/ui/icon";
 import type { FlagEvent } from "../log/types";
-import { flagRows } from "./model";
+import { flagDetail, flagRows } from "./model";
 
 interface Props {
   flags: FlagEvent[]; // so far, newest first
@@ -25,13 +25,13 @@ export function AnomalyPanel({ flags, shiftStart }: Props) {
             <span className="type-body-13 text-fg">
               {r.sku} at {r.location}
             </span>
-            <span className="type-mono-12 text-fg-tertiary">
-              {r.by} · {r.hint === "none" ? "no other face for picks" : `picks go to ${r.hint}`} · count {r.count}
-            </span>
+            <span className="type-mono-12 text-fg-tertiary">{flagDetail(r)}</span>
           </span>
         </div>
       ))}
-      {flags.length > SHOWN && <p className="px-4 py-2 type-mono-12 text-fg-tertiary">and {flags.length - SHOWN} earlier</p>}
+      {flags.length > SHOWN && (
+        <p className="px-4 py-2 type-mono-12 text-fg-tertiary">and {flags.length - SHOWN} earlier</p>
+      )}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { Chip } from "@/components/ui/badge";
-import { type ModelsManifest, modelRows, tunedRows } from "./model";
+import { type ModelsManifest, modelRows, tunedCaption, tunedRows } from "./model";
 
 export const MODEL_NAMES: Record<string, string> = {
   forecaster: "Task-arrival forecaster",
@@ -16,7 +16,11 @@ export function ModelsCard({ models }: { models: ModelsManifest }) {
   return (
     <div className="flex flex-col px-4 pb-4" data-testid="models-card">
       {modelRows(models).map((r) => (
-        <div key={r.name} className="flex flex-col gap-1 border-b border-line-subtle py-2.5" data-testid={`model-${r.name}`}>
+        <div
+          key={r.name}
+          className="flex flex-col gap-1 border-b border-line-subtle py-2.5"
+          data-testid={`model-${r.name}`}
+        >
           <div className="flex items-center justify-between gap-2.5">
             <span className="type-label-13 text-fg">{MODEL_NAMES[r.name] ?? r.name}</span>
             <Chip tone={r.kept ? "success" : "neutral"}>{r.kept ? "Kept" : "Dropped"}</Chip>
@@ -30,6 +34,9 @@ export function ModelsCard({ models }: { models: ModelsManifest }) {
       ))}
       {tuned.length > 0 && (
         <table className="mt-3 w-full type-mono-12" data-testid="tuned-table">
+          <caption className="caption-bottom pt-1.5 text-left type-body-13 text-fg-tertiary">
+            {tunedCaption(models)}
+          </caption>
           <thead>
             <tr className="text-left text-fg-tertiary">
               <th className="py-1 font-normal">Parameter</th>

@@ -1,7 +1,7 @@
 // Director mode's scenes (spec §5.10, §5.14), numbered as the architecture doc numbers them.
 // Each names its runs, the moment it starts from, the camera, the speed and the callouts,
-// so every take is the same. Scene 5, the forecast strip and the models card, is shown only
-// when `swarmshift keep` kept a model (spec §5.7: no model without a measured gain).
+// so every take is the same. Scene 5, the kept models' output and the models card, is shown
+// only when `swarmshift keep` kept a model (spec §5.7: no model without a measured gain).
 import type { RunLog } from "../log/types";
 import type { ModelsManifest } from "../panels/model";
 import type { Speed } from "../replay/clock";
@@ -146,10 +146,11 @@ export const SCENES: Scene[] = [
   {
     kind: "replay",
     id: 5,
-    title: "The forecast strip and the models that earned their place",
+    title: "The models that earned their place",
     runs: ["peak-swarmshift-0"],
     anchorRun: 0,
-    moment: () => ({ t: TWO_HOURS }),
+    // What shows depends on what was kept: the forecast strip only with the forecaster.
+    moment: (log) => ({ t: TWO_HOURS, forecasts: log.events.some((e) => e.type === "forecast") }),
     leadMs: 0,
     speed: 60,
     frameAisle: false,
@@ -159,8 +160,10 @@ export const SCENES: Scene[] = [
     callouts: [
       {
         from: 0,
-        text: () =>
-          "Above the floor: each class's forecast arrivals for the next 30 minutes, beside the last hour's average and what then arrived.",
+        text: (m) =>
+          m.forecasts
+            ? "Above the floor: each class's forecast arrivals for the next 30 minutes, beside the last hour's average and what then arrived."
+            : "On the floor, a ring marks each face whose scan the anomaly detector flagged in the last 5 minutes; a count of it is queued.",
       },
       {
         from: 600_000,
