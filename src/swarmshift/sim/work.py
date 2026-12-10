@@ -18,6 +18,7 @@ class PickLine:
     slot: str
     aisle: str
     units: int = 1  # drawn from its own stream when the scenario tracks stock
+    face: str = ""  # the face it is routed to: its record when the WMS printed the list
 
 
 @dataclass(frozen=True)

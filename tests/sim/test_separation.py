@@ -10,13 +10,13 @@ from test_inbound import PEOPLE, of
 from test_scenario import FULL
 
 from swarmshift.sim.engine import RunSpec, run
-from swarmshift.sim.world import World
 
 EVERYONE = PEOPLE + [COUNTER]
 
 
-def full_log(tmp_path, policy, orders=None, **params):
+def full_log(tmp_path, policy, orders=None, scans_missing=0.0, **params):
     raw = {**FULL, "people": EVERYONE, "orders": orders or FULL["orders"]}
+    raw["scans_missing"] = scans_missing
     path = tmp_path / "s.yaml"
     path.write_text(yaml.safe_dump(raw))
     return run(RunSpec(scenario=path, policy=policy, policy_params=params)).log
@@ -70,9 +70,8 @@ def test_baselines_do_share_aisles(tmp_path):
     assert overlaps(full_log(tmp_path, "fifo"))
 
 
-def test_driver_check_catches_an_unseen_picker(tmp_path, monkeypatch):
-    monkeypatch.setattr(World, "_scan", lambda self, aisle, who, delta: None)  # scans lost
-    log = full_log(tmp_path, "swarmshift")
+def test_driver_check_catches_an_unseen_picker(tmp_path):
+    log = full_log(tmp_path, "swarmshift", scans_missing=0.5)
     checks = of(log, "safety_check")
     assert checks and all(c.unseen and c.truck[:2] in ("RT", "FL") for c in checks)
     assert all(u.startswith("W") for c in checks for u in c.unseen)

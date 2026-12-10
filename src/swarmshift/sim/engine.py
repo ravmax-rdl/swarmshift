@@ -34,12 +34,29 @@ from swarmshift.log.track import Track
 from swarmshift.log.writer import LogWriter
 from swarmshift.policies.base import PolicyContext, get_policy, policy_params
 from swarmshift.policies.estimate import Estimator
-from swarmshift.sim.flows import arrivals, departures, exports, inbound, kpi_ticks
+from swarmshift.sim.flows import (
+    arrivals,
+    breakdowns,
+    departures,
+    exports,
+    inbound,
+    kpi_ticks,
+)
 from swarmshift.sim.motion import Mover
 from swarmshift.sim.outbound import Outbound
-from swarmshift.sim.people import worker
-from swarmshift.sim.rng import MAX_ORDERS_PCT, MAX_SEED, MIN_ORDERS_PCT, MIN_SEED, Streams
-from swarmshift.sim.scenario import VehiclesSpec, load_scenario
+from swarmshift.sim.overrides import as_strings, overrides, resolve, run_overrides
+from swarmshift.sim.people import absent_people, break_starts, worker
+from swarmshift.sim.records import Records
+from swarmshift.sim.rng import (
+    MAX_FAULT_PCT,
+    MAX_ORDERS_PCT,
+    MAX_SEED,
+    MIN_ORDERS_PCT,
+    MIN_SEED,
+    Streams,
+)
+from swarmshift.sim.scenario import Override, load_scenario
+from swarmshift.sim.scenario import fleet as fleet_of
 from swarmshift.sim.stock import Stock, Storage
 from swarmshift.sim.vehicles import Vehicle, VehiclePool
 from swarmshift.sim.work import assign_routes, draw_units, generate_pick_tasks, sweep_lists
@@ -54,6 +71,9 @@ class RunSpec(BaseModel):
     seed: int = Field(default=0, ge=MIN_SEED, le=MAX_SEED)
     orders_pct: int = Field(default=100, ge=MIN_ORDERS_PCT, le=MAX_ORDERS_PCT)
     policy_params: dict[str, float] = Field(default_factory=dict)  # overrides of the defaults
+    overrides: tuple[Override, ...] = ()  # supervisor overrides, after the scenario's own
+    absent_pct: int | None = Field(default=None, ge=0, le=MAX_FAULT_PCT)  # else the scenario's
+    scans_missing_pct: int | None = Field(default=None, ge=0, le=MAX_FAULT_PCT)
 
 
 @dataclass(frozen=True)
@@ -85,19 +105,16 @@ def params_hash(spec: RunSpec) -> str:
     }
     if resolved is not None:  # policies without parameters keep their thin-slice hashes
         key["policy_params"] = resolved
+    for name in ("absent_pct", "scans_missing_pct"):  # only when set, as with overrides
+        if getattr(spec, name) is not None:
+            key[name] = getattr(spec, name)
+    scripted = resolve(scenario, spec.overrides)
+    if scripted:  # runs without overrides keep their hashes
+        key["overrides"] = [as_strings(o) for o in scripted]
     digest = hashlib.sha256(json.dumps(key).encode())
     for path in (spec.scenario, scenario.layout, scenario.assumptions):
         digest.update(b"\0" + Path(path).read_bytes())
     return digest.hexdigest()[:16]
-
-
-def _fleet(vehicles: VehiclesSpec | None) -> list[tuple[str, str]]:
-    """(id, kind) of every vehicle, sorted by id: FL1… forklifts and RT1… reach trucks."""
-    if vehicles is None:
-        return []
-    fleet = [(f"RT{i + 1}", "reach_truck") for i in range(vehicles.reach_truck)]
-    fleet += [(f"FL{i + 1}", "forklift") for i in range(vehicles.forklift)]
-    return sorted(fleet)
 
 
 def _vehicle_pool(world: World, fleet: list[tuple[str, str]]) -> VehiclePool:
@@ -128,12 +145,20 @@ def _vehicle_pool(world: World, fleet: list[tuple[str, str]]) -> VehiclePool:
     def changed(vid: str, free: bool) -> None:
         world.kpi.set_vehicle_free(world.env.now, vid, free)
 
-    return VehiclePool(world.env, world.writer, vehicles, layout.parking, on_change=changed)
+    return VehiclePool(
+        world.env,
+        world.writer,
+        vehicles,
+        layout.parking,
+        on_change=changed,
+        report_s=a.breakdown_report_s,
+    )
 
 
 def run(spec: RunSpec) -> RunResult:
     scenario = load_scenario(spec.scenario)
     layout = load_layout(scenario.layout)
+    scripted = run_overrides(scenario, spec.overrides, layout)
     assumptions = load_assumptions(scenario.assumptions)
     streams = Streams(spec.seed)
     estimator = Estimator.from_assumptions(layout, assumptions)
@@ -151,7 +176,10 @@ def run(spec: RunSpec) -> RunResult:
         tasks = assign_routes(tasks, scenario.outbound.docks, trucks, streams.routes)
     shift_s = scenario.shift.length_s
     people = sorted(scenario.people, key=lambda p: p.id)
-    fleet = _fleet(scenario.vehicles)
+    absent_share = scenario.absent if spec.absent_pct is None else spec.absent_pct / 100
+    absent = absent_people(people, absent_share, streams.absences)
+    present = [p for p in people if p.id not in absent]
+    fleet = fleet_of(scenario.vehicles)
 
     writer = LogWriter(
         RunHeader(
@@ -169,6 +197,7 @@ def run(spec: RunSpec) -> RunResult:
                     licences=list(p.licences),
                     group=p.group,
                     start_node=START_NODE,
+                    absent=True if p.id in absent else None,
                 )
                 for p in people
             ]
@@ -176,12 +205,27 @@ def run(spec: RunSpec) -> RunResult:
                 AgentInfo(id=vid, kind=kind, licences=[], group=None, start_node=layout.parking)
                 for vid, kind in fleet
             ],
-            params=RunParams(orders_pct=spec.orders_pct, policy=policy.params),
+            params=RunParams(
+                orders_pct=spec.orders_pct,
+                policy=policy.params,
+                absent_pct=spec.absent_pct,
+                scans_missing_pct=spec.scans_missing_pct,
+                overrides=[as_strings(o) for o in scripted] or None,
+            ),
         )
     )
     env = simpy.Environment()
     kpi = KpiCounters({p.id: frozenset(p.licences) for p in people}, vehicles=dict(fleet))
     world = World(env, layout, assumptions, streams, writer, kpi, policy, tasks)
+    world.scans_missing = (
+        scenario.scans_missing if spec.scans_missing_pct is None else spec.scans_missing_pct / 100
+    )
+    world.absent = absent
+    world.licences = {p.id: frozenset(p.licences) for p in people}
+    if scenario.breaks is not None:
+        world.break_at = break_starts(people, scenario.breaks, scenario.at_s)
+        world.break_s = scenario.breaks.length_min * 60.0
+    world.records = Records(layout, assumptions.wrong_location_share, streams.wrong_locations)
     if fleet:
         world.pool = _vehicle_pool(world, fleet)
     if layout.reserve:
@@ -204,12 +248,14 @@ def run(spec: RunSpec) -> RunResult:
             start_node=START_NODE,
             on_wait=world.on_wait,
         )
-        for p in people
+        for p in present
     }
 
     env.process(arrivals(world, tasks))
     if scenario.inbound is not None:
         env.process(inbound(world, scenario))
+    if scenario.breakdowns:
+        env.process(breakdowns(world, scenario))
     if scenario.counts is not None and scenario.counts.sweep:
         world.sweep = sweep_lists(layout, assumptions.count_list_locations)
         for _ in range(assumptions.count_sweep_window):
@@ -224,15 +270,17 @@ def run(spec: RunSpec) -> RunResult:
         kpi.track_orders()
         env.process(departures(world, scenario))
     env.process(exports(world, tasks, shift_s))
-    for person in people:
+    for person in present:
         env.process(worker(world, person, movers[person.id]))
     env.process(kpi_ticks(world))
+    if scripted:
+        env.process(overrides(world, scripted, scenario.at_s))
     env.run(until=shift_s)
 
     if world.pool is not None:
         for vehicle in world.pool.vehicles:
             vehicle.mover.close(shift_s)
-    for person in people:
+    for person in present:
         mover = movers[person.id]
         if person.id in world.open_assignment:
             mover.track.wait(

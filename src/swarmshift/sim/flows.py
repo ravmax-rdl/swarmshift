@@ -111,3 +111,21 @@ def departures(world: World, scenario: ScenarioSpec) -> SimGen:
                     and task.id not in world.assigned
                 ):
                     world.cancel(task.id, "truck departed", waiting=True)
+
+
+def breakdowns(world: World, scenario: ScenarioSpec) -> SimGen:
+    """Each breakdown strikes its vehicle at `from` and repairs it at `until`. At the same
+    moment repairs come first, so back-to-back breakdowns of one vehicle stay apart."""
+    pool = world.pool
+    assert pool is not None
+    moments = sorted(
+        [(scenario.at_s(b.until), 0, b.vehicle) for b in scenario.breakdowns]
+        + [(scenario.at_s(b.from_), 1, b.vehicle) for b in scenario.breakdowns]
+    )
+    for at, strike, vid in moments:
+        yield world.env.timeout(at - world.env.now)
+        if strike:
+            pool.strike(pool.get(vid))
+        else:
+            pool.repair(pool.get(vid))
+            world.wake()  # work that needs it can be offered again

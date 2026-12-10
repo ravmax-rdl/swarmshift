@@ -23,7 +23,9 @@ from swarmshift.log.index import LOG_SUFFIX, RunInfo, build_index
 from swarmshift.log.models import SCHEMA_VERSION
 from swarmshift.policies.base import policy_names
 from swarmshift.sim.engine import RunSpec, run
-from swarmshift.sim.rng import MAX_ORDERS_PCT, MAX_SEED, MIN_ORDERS_PCT, MIN_SEED
+from swarmshift.sim.overrides import run_overrides
+from swarmshift.sim.rng import MAX_FAULT_PCT, MAX_ORDERS_PCT, MAX_SEED, MIN_ORDERS_PCT, MIN_SEED
+from swarmshift.sim.scenario import MAX_OVERRIDES, Override, load_scenario
 
 RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,100}$")
 SCENARIO_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
@@ -40,6 +42,9 @@ class RunRequest(BaseModel):
     policy: str = "fifo"
     seed: int = Field(default=0, ge=MIN_SEED, le=MAX_SEED)
     orders_pct: int = Field(default=100, ge=MIN_ORDERS_PCT, le=MAX_ORDERS_PCT)
+    absent_pct: int | None = Field(default=None, ge=0, le=MAX_FAULT_PCT)
+    scans_missing_pct: int | None = Field(default=None, ge=0, le=MAX_FAULT_PCT)
+    overrides: list[Override] = Field(default_factory=list, max_length=MAX_OVERRIDES)
 
 
 def create_app(
@@ -98,6 +103,8 @@ def create_app(
             "bounds": {
                 "seed": [MIN_SEED, MAX_SEED],
                 "orders_pct": [MIN_ORDERS_PCT, MAX_ORDERS_PCT],
+                "absent_pct": [0, MAX_FAULT_PCT],
+                "scans_missing_pct": [0, MAX_FAULT_PCT],
             },
         }
 
@@ -112,7 +119,14 @@ def create_app(
             policy=req.policy,
             seed=req.seed,
             orders_pct=req.orders_pct,
+            absent_pct=req.absent_pct,
+            scans_missing_pct=req.scans_missing_pct,
+            overrides=tuple(req.overrides),
         )
+        try:  # the same check a run makes, so a bad override is a 422, not a failed job
+            run_overrides(load_scenario(spec.scenario), spec.overrides)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
         try:
             return jobs.submit(run_id_for(req.scenario, spec), spec)
         except QueueFull:

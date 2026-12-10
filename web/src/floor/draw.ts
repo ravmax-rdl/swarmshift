@@ -17,6 +17,9 @@ export const COLORS = {
     picking: 0x6be0a0,
     handling: 0xc08cff,
     idle: 0x6e6e6e,
+    break: 0xa8b0bc, // grey-blue: resting at the depot
+    searching: 0xff6a1a, // orange: the SKU wasn't where the record said
+    down: 0x8b1e1e, // dark red: a vehicle out of service
   } satisfies Record<AgentState, number>,
   gate: { open: 0x6be0a0, closed: 0xff5a4f, truck: 0xf5a623, backout: 0x8ab4ff } satisfies Record<GateState, number>,
   dock: 0x3a3a3a,

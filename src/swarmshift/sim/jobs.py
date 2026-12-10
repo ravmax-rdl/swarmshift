@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from dataclasses import replace
 
 from swarmshift.floor.layout import Aisle
 from swarmshift.log.models import HandleEvent, PickEvent, SafetyCheckEvent
@@ -112,6 +113,7 @@ def truck_admitted(world: World, mover: Mover, aisle: Aisle) -> SimGen:
                 t=world.now_ms(), aisle=aisle.id, truck=mover.track.agent, unseen=unseen
             )
         )
+        world.kpi.catch()
         while world.inside[aisle.id]:
             mover.start_wait("gate")
             yield world.floor_changed()
@@ -209,9 +211,11 @@ def do_count(world: World, person: PersonSpec, mover: Mover, task: CountTask) ->
         per_slot[layout.faces[sku].slot].append(sku)
 
     def on_stop(slot: str, t0: float, _t1: float) -> None:
-        for k, _ in enumerate(per_slot[slot]):
+        for k, sku in enumerate(per_slot[slot]):
             start = t0 + k * count_s
             _emit_handle(world, mover, task, slot, "count", start, start + count_s)
+            face = layout.faces[sku].id  # the location, as the sweep lists it
+            count_face(world, person.id, task.id, face, aisle.id, to_ms(start + count_s))
 
     yield from mover.traverse(
         aisle,
@@ -223,6 +227,36 @@ def do_count(world: World, person: PersonSpec, mover: Mover, task: CountTask) ->
     yield from mover.walk_open(START_NODE)
 
 
+def count_face(
+    world: World, agent: str, task_id: str, face_id: str, aisle_id: str, at_ms: int
+) -> None:
+    """Count one face: scan the SKU truly there, with its units when faces hold stock. A
+    share of counts is off by 1 to 3 units (a mismatch). If the scan arrives and the face
+    is one of a swapped pair, both records are fixed (spec §5.3)."""
+    found = world.records.sku_at(face_id)
+    truth = ["wrong_location"] if world.records.recorded(found).id != face_id else []
+    rng = world.streams.mismatches  # three draws every time, so the stream stays aligned
+    off = rng.random() < world.assumptions.count_mismatch_share
+    size, up = int(rng.integers(1, 4)), bool(rng.random() < 0.5)
+    qty = world.stock.units(found) if world.stock is not None else None
+    if qty is not None and off:
+        qty += size if up or qty < size else -size
+        truth.append("mismatch")
+    seen = world.scan(
+        agent,
+        "count",
+        face_id,
+        aisle=aisle_id,
+        task=task_id,
+        sku=found,
+        qty=qty,
+        truth=truth or None,
+        at_ms=at_ms,
+    )
+    if seen:
+        world.records.fix_at(face_id)
+
+
 def do_pick_task(world: World, person: PersonSpec, mover: Mover, task: PickTask) -> SimGen:
     """Walk the pick list aisle by aisle, in the order the policy routes it, then take the
     order to its staging lane, or back to the depot when there is no outbound."""
@@ -232,6 +266,11 @@ def do_pick_task(world: World, person: PersonSpec, mover: Mover, task: PickTask)
     def view() -> PersonView:
         return PersonView(id=person.id, licences=licences, role=person.role, node=mover.node)
 
+    temporary = person.group == "temporary"  # slower to pick, and to search (spec §5.3)
+    pick_factor = world.assumptions.temporary_pick_factor if temporary else 1.0
+    search_s = world.assumptions.search_penalty_s * (
+        world.assumptions.temporary_search_factor if temporary else 1.0
+    )
     remaining = list(world.aisle_order[task.id])
     owed = {a: list(world.stops_by_aisle[task.id][a]) for a in remaining}
     while remaining:
@@ -244,17 +283,23 @@ def do_pick_task(world: World, person: PersonSpec, mover: Mover, task: PickTask)
         aisle = layout.aisle(route.aisle)
         yield from enter_aisle(world, person, mover, aisle)
         lines = owed[aisle.id]
-        per_slot: dict[str, list[tuple[PickLine, float]]] = defaultdict(list)
+        per_slot: dict[str, list[tuple[PickLine, float, bool]]] = defaultdict(list)
         for ln in lines:
+            if world.records.true(ln.sku).id != ln.face:  # the SKU isn't where the list says
+                per_slot[ln.slot].append((ln, search_s, True))
+                continue
             dur = world.streams.task_times.lognormal(
                 world.pick_mu, world.assumptions.pick_time_sigma
             )
-            per_slot[ln.slot].append((ln, round(float(dur), 3)))
-        stops = {slot: round(sum(d for _, d in items), 3) for slot, items in per_slot.items()}
+            per_slot[ln.slot].append((ln, round(float(dur) * pick_factor, 3), False))
+        stops = {slot: round(sum(d for _, d, _ in items), 3) for slot, items in per_slot.items()}
+        found: list[PickLine] = []  # lines found elsewhere after a search
 
-        def on_stop(slot: str, t0: float, _t1: float, slot_lines=per_slot) -> None:
+        def on_stop(
+            slot: str, t0: float, _t1: float, slot_lines=per_slot, a=aisle.id, found=found
+        ) -> None:
             cursor = t0
-            for ln, dur in slot_lines[slot]:
+            for ln, dur, wrong in slot_lines[slot]:
                 world.writer.emit(
                     PickEvent(
                         t=to_ms(cursor),
@@ -263,9 +308,26 @@ def do_pick_task(world: World, person: PersonSpec, mover: Mover, task: PickTask)
                         task=task.id,
                         sku=ln.sku,
                         node=slot,
+                        face=ln.face,
+                        wrong_location=wrong,
                     )
                 )
                 cursor += dur
+                if wrong:  # KPI 4; the line is now owed at its true face
+                    world.kpi.wrong_location()
+                    true = world.records.true(ln.sku)
+                    found.append(replace(ln, slot=true.slot, aisle=true.aisle, face=true.id))
+                    continue
+                world.scan(
+                    person.id,
+                    "pick",
+                    ln.face,
+                    aisle=a,
+                    task=task.id,
+                    sku=ln.sku,
+                    at_ms=to_ms(cursor),
+                    truth=["wrong_location"] if world.records.is_wrong(ln.sku) else None,
+                )
                 if world.stock is not None and world.stock.pick(ln.sku, ln.units):
                     world.raise_replenish(ln.sku)
 
@@ -283,6 +345,12 @@ def do_pick_task(world: World, person: PersonSpec, mover: Mover, task: PickTask)
         if left:  # backed out: the lines still owed here go to the end of the list
             owed[aisle.id] = [ln for ln in lines if ln.slot in left]
             remaining.append(aisle.id)
+        for ln in found:  # each joins its true aisle's owed lines, or that aisle joins the list
+            if ln.aisle in remaining:
+                owed[ln.aisle].append(ln)
+            else:
+                owed[ln.aisle] = [ln]
+                remaining.append(ln.aisle)
     if task.dock is None:
         yield from mover.walk_open(START_NODE)
     else:  # the order goes to its dock's staging lane

@@ -22,9 +22,12 @@ STREAM_NAMES = (
     "quantities",
     "routes",
     "inbound",
+    "duplicates",
+    "mismatches",
 )
 MIN_SEED, MAX_SEED = 0, 999
 MIN_ORDERS_PCT, MAX_ORDERS_PCT = 50, 200  # order volume a run may ask for, % of the scenario
+MAX_FAULT_PCT = 50  # the most staff absent or scans missing a run may ask for, %
 
 
 class Streams:
@@ -38,6 +41,8 @@ class Streams:
     quantities: np.random.Generator
     routes: np.random.Generator
     inbound: np.random.Generator
+    duplicates: np.random.Generator
+    mismatches: np.random.Generator
 
     def __init__(self, seed: int) -> None:
         if not MIN_SEED <= seed <= MAX_SEED:

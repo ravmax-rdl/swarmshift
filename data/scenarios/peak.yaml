@@ -56,3 +56,5 @@ outbound:
     - {depart: "10:00", orders_until: "08:30"}
     - {depart: "13:30", orders_until: "12:00"}
 counts: {sweep: true}
+# One 30-minute break each, in three groups by id (spec §5.3).
+breaks: {starts: ["10:15", "10:45", "11:15"], length_min: 30}

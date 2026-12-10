@@ -5,6 +5,7 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
+import yaml
 
 from swarmshift.log.writer import write_log
 from swarmshift.policies.base import policy_names
@@ -60,4 +61,65 @@ def test_peak_finishes_work_every_hour(policy):
 def test_peak_runs_under_twenty_seconds():
     start = time.perf_counter()
     run(RunSpec(scenario=PEAK, policy="hungarian"))  # the slowest policy
+    assert time.perf_counter() - start < 20
+
+
+def faulty_peak(path: Path) -> Path:
+    """Two hours of peak staffing with every fault at its bound (Review Focus 1)."""
+    raw = yaml.safe_load(PEAK.read_text())
+    raw |= {
+        "layout": str((PEAK.parent / raw["layout"]).resolve()),
+        "assumptions": str((PEAK.parent / raw["assumptions"]).resolve()),
+        "shift": {"start": "06:00", "length_s": 7200},
+        "absent": 0.5,
+        "scans_missing": 0.5,
+        "breaks": {"starts": ["06:45", "07:00", "07:15"], "length_min": 30},
+        "breakdowns": [{"vehicle": "RT1", "from": "06:30", "until": "07:30"}],
+        "overrides": [
+            {"t": "06:40", "type": "reassign", "task": "T0050", "worker": "W05"},
+            {"t": "06:50", "type": "send_vehicle", "vehicle": "FL1", "to": "D2"},
+        ],
+    }
+    raw["inbound"] |= {"first": "06:30", "last": "07:30"}
+    raw["outbound"]["departures"] = [{"depart": "07:30", "orders_until": "07:00"}]
+    path.write_text(yaml.safe_dump(raw))
+    return path
+
+
+@pytest.mark.parametrize("policy", policy_names())
+def test_every_fault_at_its_bound_still_finishes(policy, tmp_path):
+    log = run(RunSpec(scenario=faulty_peak(tmp_path / "faulty.yaml"), policy=policy)).log
+    assert sum(1 for a in log.header.agents if a.absent) == 17
+    created = {e.task for e in log.events if e.type == "task_created"}
+    done = Counter(e.task for e in log.events if e.type == "task_done")
+    cancelled = Counter(e.task for e in log.events if e.type == "task_cancelled")
+    assert done and set(done) | set(cancelled) <= created
+    assert max(done.values()) == 1 and not set(done) & set(cancelled)
+    assert log.summary.tasks_unfinished == len(created) - len(done) - len(cancelled)
+    nodes = {n.id for n in log.header.layout.nodes}
+    moves = [e for e in log.events if e.type == "move"]
+    assert all(m.path[-1] in nodes and m.t1 <= log.header.shift_ms for m in moves)
+    kinds = {e.type for e in log.events}
+    assert {"override", "scan"} <= kinds
+    if policy == "swarmshift":  # its trucks hold pickers at the gate
+        assert any(e.type == "gate" and e.state == "truck" for e in log.events)
+    assert any(e.type == "vehicle" and e.state == "reported_down" for e in log.events)
+    assert any(e.type == "wait" and e.reason == "break" for e in log.events)
+    assert any(e.type == "wait" and e.reason == "radio" for e in log.events)
+
+
+@pytest.mark.slow
+def test_peak_with_faults_runs_under_twenty_seconds(tmp_path):
+    raw = yaml.safe_load(PEAK.read_text())
+    raw |= {
+        "layout": str((PEAK.parent / raw["layout"]).resolve()),
+        "assumptions": str((PEAK.parent / raw["assumptions"]).resolve()),
+        "absent": 0.15,
+        "scans_missing": 0.2,
+        "breakdowns": [{"vehicle": "RT3", "from": "09:30", "until": "11:30"}],
+    }
+    path = tmp_path / "peak-faults.yaml"
+    path.write_text(yaml.safe_dump(raw))
+    start = time.perf_counter()
+    run(RunSpec(scenario=path, policy="hungarian"))  # the slowest policy
     assert time.perf_counter() - start < 20

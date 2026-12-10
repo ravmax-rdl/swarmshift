@@ -26,12 +26,44 @@ function syntheticLog(): RunLog {
           { id: "c", x: 10, y: 10, kind: "end" },
         ],
       },
-      agents: [{ id: "P1", kind: "picker", licences: ["pick"], group: "permanent", start_node: "s" }],
+      agents: [
+        {
+          id: "P1",
+          kind: "picker",
+          licences: ["pick"],
+          group: "permanent",
+          start_node: "s",
+          absent: null,
+        },
+      ],
     },
     events: [
-      { type: "move", t: 5_000, t1: 25_000, agent: "P1", path: ["a", "b", "c"] },
-      { type: "wait", t: 30_000, t1: 35_000, agent: "P1", reason: "slot", node: "c" },
-      { type: "pick", t: 36_000, t1: 40_000, agent: "P1", task: "T1", sku: "S1", node: "c" },
+      {
+        type: "move",
+        t: 5_000,
+        t1: 25_000,
+        agent: "P1",
+        path: ["a", "b", "c"],
+      },
+      {
+        type: "wait",
+        t: 30_000,
+        t1: 35_000,
+        agent: "P1",
+        reason: "slot",
+        node: "c",
+      },
+      {
+        type: "pick",
+        t: 36_000,
+        t1: 40_000,
+        agent: "P1",
+        task: "T1",
+        sku: "S1",
+        node: "c",
+        face: null,
+        wrong_location: null,
+      },
     ],
     summary: {
       idle_while_queued_ms: 0,
@@ -44,6 +76,8 @@ function syntheticLog(): RunLog {
       orders_due: null,
       orders_on_time: null,
       orders_late: null,
+      wrong_location_picks: null,
+      unseen_picker_catches: null,
     },
   };
 }
@@ -71,7 +105,9 @@ test("waits and picks hold position and report their state", () => {
 });
 
 test("the golden log gives finite positions for every agent across the shift", async () => {
-  const bytes = new Uint8Array(await Bun.file("../tests/golden/tiny-fifo-0.json.gz").arrayBuffer());
+  const bytes = new Uint8Array(
+    await Bun.file("../tests/golden/tiny-fifo-0.json.gz").arrayBuffer(),
+  );
   const log = await loadLogFromBytes(bytes);
   const tl = buildTimeline(log);
   expect(tl.durationMs).toBe(log.header.shift_ms);
@@ -91,40 +127,73 @@ test("a gate is open until a gate event closes it", () => {
     { type: "gate", t: 20_000, aisle: "A01", state: "open" },
   );
   const tl = buildTimeline(log);
-  expect([5_000, 10_000, 15_000, 20_000].map((t) => tl.gateAt("A01", t))).toEqual(["open", "closed", "closed", "open"]);
+  expect(
+    [5_000, 10_000, 15_000, 20_000].map((t) => tl.gateAt("A01", t)),
+  ).toEqual(["open", "closed", "closed", "open"]);
   expect(tl.gateAt("A02", 15_000)).toBe("open");
 });
 
 test("a 1.1.0 log without gate events shows every gate open", async () => {
   const base = syntheticLog();
   const log = { ...base, header: { ...base.header, schema_version: "1.1.0" } };
-  const loaded = await loadLogFromBytes(new TextEncoder().encode(JSON.stringify(log)));
+  const loaded = await loadLogFromBytes(
+    new TextEncoder().encode(JSON.stringify(log)),
+  );
   expect(buildTimeline(loaded).gateAt("A01", 30_000)).toBe("open");
 });
 
 // P1 takes RT1 at s at 10 s, rides it a→b→c from 12 s to 32 s, lowers at c, parks at 50 s.
 function ridingLog(): RunLog {
   const log = syntheticLog();
-  log.header.agents.push({ id: "RT1", kind: "reach_truck", licences: [], group: null, start_node: "s" });
+  log.header.agents.push({
+    id: "RT1",
+    kind: "reach_truck",
+    licences: [],
+    group: null,
+    start_node: "s",
+    absent: null,
+  });
   log.events = [
     { type: "move", t: 0, t1: 5_000, agent: "P1", path: ["s", "a"] },
-    { type: "vehicle", t: 10_000, vehicle: "RT1", state: "taken", driver: "P1" },
-    { type: "move", t: 12_000, t1: 32_000, agent: "RT1", path: ["a", "b", "c"] },
-    { type: "handle", t: 33_000, t1: 73_000, agent: "RT1", task: "RP0001", node: "c", action: "lower" },
-    { type: "vehicle", t: 80_000, vehicle: "RT1", state: "parked", driver: null },
+    {
+      type: "vehicle",
+      t: 10_000,
+      vehicle: "RT1",
+      state: "taken",
+      driver: "P1",
+    },
+    {
+      type: "move",
+      t: 12_000,
+      t1: 32_000,
+      agent: "RT1",
+      path: ["a", "b", "c"],
+    },
+    {
+      type: "handle",
+      t: 33_000,
+      t1: 73_000,
+      agent: "RT1",
+      task: "RP0001",
+      node: "c",
+      action: "lower",
+    },
+    {
+      type: "vehicle",
+      t: 80_000,
+      vehicle: "RT1",
+      state: "parked",
+      driver: null,
+    },
   ];
   return log;
 }
 
 test("riding person is hidden between taken and parked", () => {
   const tl = buildTimeline(ridingLog());
-  expect([5_000, 10_000, 40_000, 79_999, 80_000].map((t) => tl.ridingAt("P1", t))).toEqual([
-    null,
-    "RT1",
-    "RT1",
-    "RT1",
-    null,
-  ]);
+  expect(
+    [5_000, 10_000, 40_000, 79_999, 80_000].map((t) => tl.ridingAt("P1", t)),
+  ).toEqual([null, "RT1", "RT1", "RT1", null]);
   expect(tl.ridingAt("RT1", 40_000)).toBeNull();
 });
 
@@ -155,11 +224,16 @@ test("gate states include truck and backout", () => {
     { type: "gate", t: 20_000, aisle: "A01", state: "backout" },
   );
   const tl = buildTimeline(log);
-  expect([tl.gateAt("A01", 15_000), tl.gateAt("A01", 25_000)]).toEqual(["truck", "backout"]);
+  expect([tl.gateAt("A01", 15_000), tl.gateAt("A01", 25_000)]).toEqual([
+    "truck",
+    "backout",
+  ]);
 });
 
 test("a 1.2.0 log still replays", async () => {
-  const bytes = new Uint8Array(await Bun.file("../tests/fixtures/log-1.2.0.json.gz").arrayBuffer());
+  const bytes = new Uint8Array(
+    await Bun.file("../tests/fixtures/log-1.2.0.json.gz").arrayBuffer(),
+  );
   const log = await loadLogFromBytes(bytes);
   expect(log.header.schema_version).toBe("1.2.0");
   const tl = buildTimeline(log);
@@ -172,9 +246,16 @@ test("a 1.2.0 log still replays", async () => {
 });
 
 test("the full-floor golden replays every agent, vehicles included", async () => {
-  const bytes = new Uint8Array(await Bun.file("../tests/golden/tiny-full-swarmshift-0.json.gz").arrayBuffer());
+  const bytes = new Uint8Array(
+    await Bun.file(
+      "../tests/golden/tiny-full-swarmshift-0.json.gz",
+    ).arrayBuffer(),
+  );
   const tl = buildTimeline(await loadLogFromBytes(bytes));
-  expect(tl.agents.filter((a) => tl.kindOf(a) !== "picker")).toEqual(["FL1", "RT1"]);
+  expect(tl.agents.filter((a) => tl.kindOf(a) !== "picker")).toEqual([
+    "FL1",
+    "RT1",
+  ]);
   const riders = new Set<string>();
   for (let t = 0; t <= tl.durationMs; t += 30_000) {
     for (const agent of tl.agents) {
@@ -183,4 +264,110 @@ test("the full-floor golden replays every agent, vehicles included", async () =>
     }
   }
   expect([...riders].sort()).toEqual(["W04:RT1", "W05:FL1"]);
+});
+
+test("a break wait reads as break, and a radio-in as idle", () => {
+  const log = syntheticLog();
+  log.events.push(
+    {
+      type: "wait",
+      t: 45_000,
+      t1: 50_000,
+      agent: "P1",
+      reason: "break",
+      node: "c",
+    },
+    {
+      type: "wait",
+      t: 52_000,
+      t1: 55_000,
+      agent: "P1",
+      reason: "radio",
+      node: "c",
+    },
+  );
+  const tl = buildTimeline(log);
+  expect([32_000, 47_000, 53_000].map((t) => tl.stateAt("P1", t))).toEqual([
+    "waiting",
+    "break",
+    "idle",
+  ]);
+});
+
+test("a wrong-location pick reads as searching", () => {
+  const log = syntheticLog();
+  log.events.push({
+    type: "pick",
+    t: 42_000,
+    t1: 44_000,
+    agent: "P1",
+    task: "T1",
+    sku: "S2",
+    node: "c",
+    face: "A01.s03.L1",
+    wrong_location: true,
+  });
+  const tl = buildTimeline(log);
+  expect([38_000, 43_000].map((t) => tl.stateAt("P1", t))).toEqual([
+    "picking",
+    "searching",
+  ]);
+});
+
+test("a vehicle is down between down and up", () => {
+  const log = ridingLog();
+  log.events.push(
+    { type: "vehicle", t: 85_000, vehicle: "RT1", state: "down", driver: null },
+    {
+      type: "vehicle",
+      t: 90_000,
+      vehicle: "RT1",
+      state: "reported_down",
+      driver: null,
+    },
+    { type: "vehicle", t: 100_000, vehicle: "RT1", state: "up", driver: null },
+    {
+      type: "vehicle",
+      t: 110_000,
+      vehicle: "RT1",
+      state: "down",
+      driver: null,
+    },
+  );
+  const tl = buildTimeline(log);
+  expect(
+    [84_000, 87_000, 95_000, 101_000, 120_000].map((t) => tl.stateAt("RT1", t)),
+  ).toEqual(["idle", "down", "down", "idle", "down"]);
+});
+
+test("absent agents are hidden", () => {
+  const log = syntheticLog();
+  log.header.agents.push({
+    id: "P2",
+    kind: "picker",
+    licences: ["pick"],
+    group: "permanent",
+    start_node: "s",
+    absent: true,
+  });
+  const tl = buildTimeline(log);
+  expect([tl.absent("P1"), tl.absent("P2")]).toEqual([false, true]);
+});
+
+test("a 1.3.0 log still replays", async () => {
+  const bytes = new Uint8Array(
+    await Bun.file("../tests/fixtures/log-1.3.0.json.gz").arrayBuffer(),
+  );
+  const log = await loadLogFromBytes(bytes);
+  expect(log.header.schema_version).toBe("1.3.0");
+  const tl = buildTimeline(log);
+  expect(tl.agents.some((a) => tl.absent(a))).toBe(false);
+  const states = new Set<string>();
+  for (let t = 0; t <= tl.durationMs; t += 15_000) {
+    for (const agent of tl.agents) states.add(tl.stateAt(agent, t));
+  }
+  expect(
+    states.has("searching") || states.has("down") || states.has("break"),
+  ).toBe(false);
+  expect(states.has("moving")).toBe(true);
 });

@@ -1,4 +1,5 @@
-"""KPI counters on the true state: 1 (idle-while-queued), 2 (aisle-blocked) and 3 (cut-offs).
+"""KPI counters on the true state: 1 (idle-while-queued), 2 (aisle-blocked), 3 (cut-offs)
+and 4 (pick visits to wrong records).
 
 Idle-while-queued counts a person while they are free and at least one task of a class
 their licences allow waits unassigned, and a vehicle while it is parked and free and a
@@ -36,6 +37,8 @@ class KpiCounters:
         self._on_time = 0
         self._late = 0
         self._orders = False  # whether this run has outbound cut-offs at all
+        self._catches = 0  # driver's checks that found pickers the observed state missed
+        self._wrong = 0  # KPI 4: pick visits to a face where the SKU truly isn't
 
     def _advance(self, now_s: float) -> None:
         now_ms = to_ms(now_s)
@@ -68,6 +71,12 @@ class KpiCounters:
     def task_done(self) -> None:
         self._done += 1
 
+    def wrong_location(self) -> None:
+        self._wrong += 1
+
+    def catch(self) -> None:
+        self._catches += 1
+
     def track_orders(self) -> None:
         """This run has outbound trucks, so KPI 3 is reported (0 until a truck leaves)."""
         self._orders = True
@@ -88,6 +97,7 @@ class KpiCounters:
             idle_vehicles_ms=self._idle_vehicles_ms,
             orders_on_time=self._on_time if self._orders else None,
             orders_late=self._late if self._orders else None,
+            wrong_location_picks=self._wrong,
         )
 
     def summary(
@@ -109,4 +119,6 @@ class KpiCounters:
             orders_due=orders_due,
             orders_on_time=self._on_time if self._orders else None,
             orders_late=self._late if self._orders else None,
+            wrong_location_picks=self._wrong,
+            unseen_picker_catches=self._catches,
         )

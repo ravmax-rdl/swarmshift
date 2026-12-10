@@ -2,20 +2,25 @@
 
 Each class of work beyond picking has its own optional section. Without it that work is
 off, so a pick-only scenario stays pick-only: `vehicles`, `replenish`, `inbound`,
-`outbound` and `counts`. Times in sections are clock times ("HH:MM") on the shift's day.
+`outbound` and `counts`. Faults are off by default too: `absent` and `scans_missing`
+(shares, at most half), `breaks`, `breakdowns` and `overrides`. Times in sections are clock
+times ("HH:MM") on the shift's day.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from swarmshift.floor.layout import Layout, load_layout
+
 Clock = str  # "HH:MM"
 CLOCK = r"^\d{2}:\d{2}$"
 ROLES = ("pick", "count", "reach", "forklift")
+MAX_OVERRIDES = 20  # spec §5.9
 
 
 def _clock_s(hhmm: str) -> int:
@@ -44,6 +49,8 @@ class PersonSpec(_Model):
             raise ValueError(f"{self.id}: role '{self.role}' is not one of {', '.join(ROLES)}")
         if self.role not in self.licences:
             raise ValueError(f"{self.id}: role '{self.role}' needs the '{self.role}' licence")
+        if self.group == "temporary" and set(self.licences) != {"pick"}:
+            raise ValueError(f"{self.id}: temporary staff hold only the pick licence")
         return self
 
 
@@ -116,6 +123,51 @@ class CountsSpec(_Model):
     sweep: bool = True  # the blanket count sweep (spec §5.3)
 
 
+class BreaksSpec(_Model):
+    """One break per person: person k in id order starts at starts[k mod len(starts)]."""
+
+    starts: list[Annotated[str, Field(pattern=CLOCK)]] = Field(min_length=1)
+    length_min: int = Field(gt=0)
+
+
+class BreakdownSpec(_Model):
+    model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
+
+    vehicle: str
+    from_: Clock = Field(alias="from", pattern=CLOCK)
+    until: Clock = Field(pattern=CLOCK)
+
+
+class ReassignOverride(_Model):
+    """Give a waiting task to a named worker as their next task."""
+
+    t: Clock = Field(pattern=CLOCK)
+    type: Literal["reassign"]
+    task: str
+    worker: str
+
+
+class SendVehicleOverride(_Model):
+    """Send a vehicle's driver to a node after their current task."""
+
+    t: Clock = Field(pattern=CLOCK)
+    type: Literal["send_vehicle"]
+    vehicle: str
+    to: str
+
+
+Override = Annotated[ReassignOverride | SendVehicleOverride, Field(discriminator="type")]
+
+
+def fleet(vehicles: VehiclesSpec | None) -> list[tuple[str, str]]:
+    """(id, kind) of every vehicle, sorted by id: FL1… forklifts and RT1… reach trucks."""
+    if vehicles is None:
+        return []
+    out = [(f"RT{i + 1}", "reach_truck") for i in range(vehicles.reach_truck)]
+    out += [(f"FL{i + 1}", "forklift") for i in range(vehicles.forklift)]
+    return sorted(out)
+
+
 class ScenarioSpec(_Model):
     name: str
     layout: Path
@@ -128,6 +180,11 @@ class ScenarioSpec(_Model):
     inbound: InboundSpec | None = None
     outbound: OutboundSpec | None = None
     counts: CountsSpec | None = None
+    absent: float = Field(0.0, ge=0, le=0.5)  # share of people absent all shift
+    scans_missing: float = Field(0.0, ge=0, le=0.5)  # share of scans the system never gets
+    breaks: BreaksSpec | None = None
+    breakdowns: list[BreakdownSpec] = Field(default_factory=list)
+    overrides: list[Override] = Field(default_factory=list)
 
     def at_s(self, hhmm: str) -> int:
         """Seconds from shift start to a clock time on the shift's day."""
@@ -142,9 +199,31 @@ class ScenarioSpec(_Model):
                 raise ValueError("inbound: last must not come before first")
         if self.outbound is not None:
             times += [t for d in self.outbound.departures for t in (d.depart, d.orders_until)]
+        if self.breaks is not None:
+            times += self.breaks.starts
+        times += [t for b in self.breakdowns for t in (b.from_, b.until)]
         for t in times:
-            if not 0 <= self.at_s(t) < self.shift.length_s:
-                raise ValueError(f"time {t} is outside the shift")
+            self.check_time(t)
+        return self
+
+    def check_time(self, t: str) -> None:
+        if not 0 <= self.at_s(t) < self.shift.length_s:
+            raise ValueError(f"time {t} is outside the shift")
+
+    @model_validator(mode="after")
+    def _breakdowns_fit_the_fleet(self) -> ScenarioSpec:
+        ids = {vid for vid, _ in fleet(self.vehicles)}
+        for b in self.breakdowns:
+            if b.vehicle not in ids:
+                raise ValueError(f"breakdowns: {b.vehicle} is not in the fleet")
+            if self.at_s(b.until) <= self.at_s(b.from_):
+                raise ValueError(f"breakdowns: {b.vehicle} must be repaired after {b.from_}")
+        spans = sorted(
+            (b.vehicle, self.at_s(b.from_), self.at_s(b.until), b.from_) for b in self.breakdowns
+        )
+        for (v1, _, until, _), (v2, start, _, clock) in zip(spans, spans[1:], strict=False):
+            if v1 == v2 and start < until:  # back to back is fine
+                raise ValueError(f"breakdowns: {v2} is already down at {clock}")
         return self
 
     @model_validator(mode="after")
@@ -177,6 +256,8 @@ def _check_floor(spec: ScenarioSpec) -> None:
             f"inbound: reserve_free {spec.inbound.reserve_free} is more than the {reserve} "
             f"reserve positions on layout '{name}'"
         )
+    if spec.overrides:
+        check_overrides(spec.overrides, spec, load_layout(spec.layout))
     for section in (spec.inbound, spec.outbound):
         if section is None:
             continue
@@ -185,6 +266,29 @@ def _check_floor(spec: ScenarioSpec) -> None:
                 raise ValueError(
                     f"{type(section).__name__[:-4].lower()}: dock {dock} is not on the layout "
                     f"'{raw.get('name', spec.layout.stem)}' ({spec.layout.name})"
+                )
+
+
+def check_overrides(overrides: list, spec: ScenarioSpec, layout: Layout) -> None:
+    """Overrides must fit the scenario: at most 20, inside the shift, and naming its people,
+    its vehicles and open-floor nodes of its layout. Whether one can apply is decided when
+    it is due."""
+    if len(overrides) > MAX_OVERRIDES:
+        raise ValueError(f"overrides: at most {MAX_OVERRIDES} overrides, got {len(overrides)}")
+    people = {p.id for p in spec.people}
+    vehicles = {vid for vid, _ in fleet(spec.vehicles)}
+    for o in overrides:
+        spec.check_time(o.t)
+        if isinstance(o, ReassignOverride) and o.worker not in people:
+            raise ValueError(f"overrides: worker {o.worker} is not one of the people")
+        if isinstance(o, SendVehicleOverride):
+            if o.vehicle not in vehicles:
+                raise ValueError(f"overrides: vehicle {o.vehicle} is not in the fleet")
+            if o.to not in layout.nodes:
+                raise ValueError(f"overrides: node {o.to} is not on layout '{layout.name}'")
+            if o.to not in layout.open_nodes:
+                raise ValueError(
+                    f"overrides: node {o.to} is inside an aisle; send vehicles to the open floor"
                 )
 
 

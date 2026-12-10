@@ -70,6 +70,11 @@ class Face:
     side: Literal["L", "R"]
     level: int
 
+    @property
+    def id(self) -> str:
+        """The face's location as scans name it: slot, side and level, e.g. A03.s07.L2."""
+        return f"{self.slot}.{self.side}{self.level}"
+
 
 @dataclass
 class Layout:
@@ -98,6 +103,11 @@ class Layout:
 
     def path_length_m(self, path: list[str]) -> float:
         return sum(self.distance_m(a, b) for a, b in zip(path, path[1:], strict=False))
+
+    @property
+    def open_nodes(self) -> frozenset[str]:
+        """Nodes on the open floor, outside the aisles."""
+        return frozenset(self._adjacent)
 
     def shortest_open_path(self, a: str, b: str) -> list[str]:
         """Dijkstra over the open graph; ties are broken by node id for determinism."""

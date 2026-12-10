@@ -119,3 +119,120 @@ def test_free_reserve_must_fit_the_floor(tmp_path):
     inbound = {**FULL["inbound"], "reserve_free": 5}  # tiny-docks: 2 locations x 2 positions
     with pytest.raises(ValueError, match="reserve_free 5 is more than the 4 reserve positions"):
         load_scenario(write(tmp_path, inbound=inbound))
+
+
+FAULTS = {
+    "absent": 0.15,
+    "scans_missing": 0.2,
+    "breaks": {"starts": ["06:20", "06:40"], "length_min": 10},
+    "breakdowns": [{"vehicle": "RT1", "from": "06:15", "until": "06:35"}],
+    "overrides": [
+        {"t": "06:30", "type": "reassign", "task": "T0003", "worker": "W01"},
+        {"t": "06:31", "type": "send_vehicle", "vehicle": "FL1", "to": "D2"},
+    ],
+}
+
+
+def test_data_quality_sections_load(tmp_path):
+    s = load_scenario(write(tmp_path, **FAULTS))
+    assert (s.absent, s.scans_missing) == (0.15, 0.2)
+    assert [s.at_s(t) for t in s.breaks.starts] == [1200, 2400] and s.breaks.length_min == 10
+    down = s.breakdowns[0]
+    assert (down.vehicle, s.at_s(down.from_), s.at_s(down.until)) == ("RT1", 900, 2100)
+    assert [o.type for o in s.overrides] == ["reassign", "send_vehicle"]
+    assert (s.overrides[0].task, s.overrides[0].worker) == ("T0003", "W01")
+    assert (s.overrides[1].vehicle, s.overrides[1].to) == ("FL1", "D2")
+
+
+def test_no_faults_by_default(tmp_path):
+    s = load_scenario(write(tmp_path))
+    assert (s.absent, s.scans_missing, s.breaks, s.breakdowns, s.overrides) == (0, 0, None, [], [])
+
+
+def test_temporary_staff_hold_only_the_pick_licence(tmp_path):
+    people = [{"id": "W01", "licences": ["pick", "count"], "role": "pick", "group": "temporary"}]
+    with pytest.raises(ValueError, match="W01: temporary staff hold only the pick licence"):
+        load_scenario(write(tmp_path, people=people))
+
+
+def test_a_breakdown_names_a_vehicle_in_the_fleet(tmp_path):
+    down = [{"vehicle": "RT2", "from": "06:15", "until": "06:35"}]
+    with pytest.raises(ValueError, match="breakdowns: RT2 is not in the fleet"):
+        load_scenario(write(tmp_path, breakdowns=down))
+
+
+def test_a_breakdown_ends_after_it_starts(tmp_path):
+    down = [{"vehicle": "RT1", "from": "06:35", "until": "06:15"}]
+    with pytest.raises(ValueError, match="breakdowns: RT1 must be repaired after 06:35"):
+        load_scenario(write(tmp_path, breakdowns=down))
+
+
+@pytest.mark.parametrize(
+    ("override", "message"),
+    [
+        (
+            {"t": "06:30", "type": "reassign", "task": "T0001", "worker": "W09"},
+            "overrides: worker W09 is not one of the people",
+        ),
+        (
+            {"t": "06:30", "type": "send_vehicle", "vehicle": "RT4", "to": "D2"},
+            "overrides: vehicle RT4 is not in the fleet",
+        ),
+        (
+            {"t": "06:30", "type": "send_vehicle", "vehicle": "RT1", "to": "D7"},
+            "overrides: node D7 is not on layout 'tiny-docks'",
+        ),
+        (
+            {"t": "06:30", "type": "send_vehicle", "vehicle": "RT1", "to": "A01.s01"},
+            "overrides: node A01.s01 is inside an aisle; send vehicles to the open floor",
+        ),
+    ],
+    ids=["worker", "vehicle", "node", "slot"],
+)
+def test_an_override_names_a_known_worker_vehicle_and_node(tmp_path, override, message):
+    with pytest.raises(ValueError, match=message):
+        load_scenario(write(tmp_path, overrides=[override]))
+
+
+@pytest.mark.parametrize(
+    "section",
+    [
+        {"breaks": {"starts": ["07:15"], "length_min": 30}},
+        {"breakdowns": [{"vehicle": "RT1", "from": "06:15", "until": "07:15"}]},
+        {"overrides": [{"t": "07:15", "type": "reassign", "task": "T0001", "worker": "W01"}]},
+    ],
+    ids=["break", "breakdown", "override"],
+)
+def test_times_outside_the_shift_are_refused(tmp_path, section):
+    with pytest.raises(ValueError, match="time 07:15 is outside the shift"):
+        load_scenario(write(tmp_path, **section))
+
+
+def test_at_most_twenty_overrides(tmp_path):
+    many = [{"t": "06:30", "type": "reassign", "task": "T0001", "worker": "W01"}] * 21
+    with pytest.raises(ValueError, match="at most 20 overrides"):
+        load_scenario(write(tmp_path, overrides=many))
+
+
+@pytest.mark.parametrize("field", ["absent", "scans_missing"])
+def test_shares_above_half_are_refused(tmp_path, field):
+    with pytest.raises(ValueError, match=field):
+        load_scenario(write(tmp_path, **{field: 0.6}))
+
+
+def test_new_streams_come_last_so_old_ones_stay_put():
+    from swarmshift.sim.rng import STREAM_NAMES
+
+    assert STREAM_NAMES[-2:] == ("duplicates", "mismatches")
+    assert Streams(3).arrivals.random() == Streams(3).arrivals.random()
+
+
+def test_breakdowns_of_one_vehicle_may_not_overlap(tmp_path):
+    down = [
+        {"vehicle": "RT1", "from": "06:10", "until": "06:40"},
+        {"vehicle": "RT1", "from": "06:20", "until": "06:30"},
+    ]
+    with pytest.raises(ValueError, match="breakdowns: RT1 is already down at 06:20"):
+        load_scenario(write(tmp_path, breakdowns=down))
+    back_to_back = [down[0], {"vehicle": "RT1", "from": "06:40", "until": "06:50"}]
+    assert len(load_scenario(write(tmp_path, breakdowns=back_to_back)).breakdowns) == 2

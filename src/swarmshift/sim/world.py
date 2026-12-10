@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterator
+from dataclasses import replace
 
 import simpy
 
@@ -18,6 +19,7 @@ from swarmshift.kpi.counters import KpiCounters
 from swarmshift.log.models import (
     GateEvent,
     GateState,
+    ScanEvent,
     TaskCancelledEvent,
     TaskCreatedEvent,
     TaskVisibleEvent,
@@ -28,6 +30,7 @@ from swarmshift.observe.state import TASK_VEHICLE, ObservedState, PersonView, Ta
 from swarmshift.policies.base import Policy
 from swarmshift.sim.motion import Lanes
 from swarmshift.sim.outbound import Outbound
+from swarmshift.sim.records import Records
 from swarmshift.sim.rng import Streams
 from swarmshift.sim.stock import Stock, Storage
 from swarmshift.sim.vehicles import VehiclePool
@@ -46,6 +49,9 @@ from swarmshift.sim.work import (
 
 START_NODE = "depot"
 BLOCKED_REASONS: frozenset[WaitReason] = frozenset({"slot", "entry", "truck", "gate"})
+SEEN_INSIDE = frozenset({"check_in", "pick", "count"})  # scans that place a person in an aisle
+SKU_SCANS = frozenset({"pick", "count"})  # the scans that can arrive twice
+DUPLICATE_DELAY_MS = 1000
 
 
 class World:
@@ -77,14 +83,24 @@ class World:
         self.cancelled: set[str] = set()  # tasks that could not be done, each logged
         self.outbound: Outbound | None = None  # set when the scenario has outbound trucks
         self.sweep: Iterator[tuple[str, tuple[str, ...]]] | None = None  # the count sweep
-        self.stops_by_aisle: dict[str, dict[str, list[PickLine]]] = {
-            t.id: dict(group_by_aisle(s_shape_order(t.lines, layout))) for t in tasks
-        }
-        self.aisle_order = {tid: tuple(groups) for tid, groups in self.stops_by_aisle.items()}
+        self.records = Records(layout)  # the engine draws the wrong ones
+        # A pick list's route, by the records in force when it becomes visible.
+        self.stops_by_aisle: dict[str, dict[str, list[PickLine]]] = {}
+        self.aisle_order: dict[str, tuple[str, ...]] = {}
 
-        self.occupancy = {a.id: 0 for a in layout.aisles}  # observed: checked-in people
+        self.occupancy = {a.id: 0 for a in layout.aisles}  # observed: people seen inside
         self.inside: dict[str, set[str]] = {a.id: set() for a in layout.aisles}  # true
         self.seen: dict[str, set[str]] = {a.id: set() for a in layout.aisles}  # by scans
+        self.seen_at: dict[str, str | None] = {}  # the aisle each person's last seen scan put them
+        self.scans_missing = 0.0  # share of scans the system never receives
+        self.absent: frozenset[str] = frozenset()  # people absent all shift
+        self.break_at: dict[str, float] = {}  # when each person's break is due
+        self.break_s = 0.0
+        self.licences: dict[str, frozenset[str]] = {}  # each person's licences
+        self.done: set[str] = set()  # tasks finished
+        self.assignee: dict[str, str] = {}  # task -> the person it went to
+        self.held: dict[str, list[str]] = {}  # person -> tasks a supervisor gave them, in order
+        self.sent: dict[str, str] = {}  # driver -> where a supervisor sent them
         self.trucks = {a.id: 0 for a in layout.aisles}  # trucks at the entry or inside
         self.backout = {a.id: 0 for a in layout.aisles}  # people backing out
         self.gate_state: dict[str, GateState] = {}
@@ -114,10 +130,22 @@ class World:
     # --- what the system can see ---------------------------------------------------------
 
     def show(self, task: Task, tick_s: float) -> None:
-        """An export tick makes a task visible."""
+        """An export tick makes a task visible. A pick list is routed now, by the records
+        the WMS prints it with."""
+        if isinstance(task, PickTask):
+            self.route(task)
         self.views[task.id] = self.view_of(task, tick_s)
         self._waiting = None
         self.writer.emit(TaskVisibleEvent(t=to_ms(tick_s), task=task.id))
+
+    def route(self, task: PickTask) -> None:
+        lines = []
+        for ln in task.lines:
+            face = self.records.recorded(ln.sku)
+            lines.append(replace(ln, slot=face.slot, aisle=face.aisle, face=face.id))
+        groups = group_by_aisle(s_shape_order(lines, self.layout))
+        self.stops_by_aisle[task.id] = dict(groups)
+        self.aisle_order[task.id] = tuple(a for a, _ in groups)
 
     def view_of(self, task: Task, tick_s: float) -> TaskView:
         """What the WMS shows of a task."""
@@ -225,7 +253,7 @@ class World:
 
     def raise_replenish(self, sku: str) -> None:
         assert self.storage is not None
-        face = self.layout.faces[sku]
+        face = self.records.true(sku)  # the driver reads the face label
         source = self.storage.source_for(sku, self.layout.aisle(face.aisle).entry)
         task = ReplenishTask(
             id=self.next_id("RP"),
@@ -242,6 +270,17 @@ class World:
         self._waiting = None
         if isinstance(self.tasks[task_id], CountTask):
             self.release_count()  # the sweep keeps its window of lists waiting
+
+    def hold(self, task_id: str, worker: str) -> None:
+        """A supervisor gives a waiting task to a worker: it leaves the queue now, and the
+        worker takes it as soon as they are free."""
+        self.mark_assigned(task_id)
+        self.kpi.task_waiting(self.env.now, self.tasks[task_id].cls, -1)
+        self.assignee[task_id] = worker
+        self.held.setdefault(worker, []).append(task_id)
+        waiting = self.waiters.pop(worker, None)
+        if waiting is not None:
+            waiting.succeed()
 
     def release_count(self) -> None:
         """Release the sweep's next count list."""
@@ -291,21 +330,86 @@ class World:
 
     def check(self, aisle_id: str, delta: int, who: str) -> None:
         """A person checks in (+1) to an aisle or out (-1). They are truly inside from
-        check-in to check-out; the system sees them by the scans that arrive, which in this
-        model is every one, so the observed occupants are the true ones."""
+        check-in to check-out, and the system sees them by the scans that arrive. The gate
+        is refreshed either way, because the driver's check waits on the true state."""
         if delta > 0:
             self.inside[aisle_id].add(who)
         else:
             self.inside[aisle_id].discard(who)
-        self._scan(aisle_id, who, delta)
-        self.occupancy[aisle_id] = len(self.seen[aisle_id])
-        self.refresh_gate(aisle_id)
+        kind = "check_in" if delta > 0 else "check_out"
+        changed = self._place(who, kind, aisle_id) if self._log_scan(who, kind, aisle_id) else []
+        for aisle in sorted({*changed, aisle_id}):
+            self.refresh_gate(aisle)
 
-    def _scan(self, aisle_id: str, who: str, delta: int) -> None:
-        if delta > 0:
-            self.seen[aisle_id].add(who)
-        else:
-            self.seen[aisle_id].discard(who)
+    # --- scans ---------------------------------------------------------------------------
+
+    def scan(
+        self,
+        agent: str,
+        kind: str,
+        location: str,
+        *,
+        aisle: str | None = None,
+        task: str | None = None,
+        sku: str | None = None,
+        qty: int | None = None,
+        truth: list[str] | None = None,
+        at_ms: int | None = None,
+    ) -> bool:
+        """A scan, logged whether or not it arrives; True if the system received it.
+        A scan that arrives moves the person's seen aisle: a check-in, pick or count scan
+        puts them in `aisle`, and any other scan takes them out (spec §5.4)."""
+        arrived = self._log_scan(agent, kind, location, task, sku, qty, truth, at_ms)
+        if arrived:
+            for changed in self._place(agent, kind, aisle):
+                self.refresh_gate(changed)
+        return arrived
+
+    def _log_scan(
+        self,
+        agent: str,
+        kind: str,
+        location: str,
+        task: str | None = None,
+        sku: str | None = None,
+        qty: int | None = None,
+        truth: list[str] | None = None,
+        at_ms: int | None = None,
+    ) -> bool:
+        # Both draws are made every time, so one rate never shifts the other stream.
+        lost = bool(self.streams.scans.random() < self.scans_missing)
+        twice = kind in SKU_SCANS and bool(
+            self.streams.duplicates.random() < self.assumptions.duplicate_scan_share
+        )
+        t = self.now_ms() if at_ms is None else at_ms
+        fields = {"agent": agent, "kind": kind, "location": location, "task": task, "sku": sku}
+        self.writer.emit(
+            ScanEvent(t=t, missing=lost, qty=qty, truth=list(truth) if truth else None, **fields)
+        )
+        if twice and not lost:
+            copy = [*(truth or []), "duplicate"]
+            self.writer.emit(
+                ScanEvent(t=t + DUPLICATE_DELAY_MS, missing=False, qty=qty, truth=copy, **fields)
+            )
+        return not lost
+
+    def _place(self, who: str, kind: str, aisle: str | None) -> list[str]:
+        """Move a person's seen aisle after a scan that arrived; the aisles that changed."""
+        now = aisle if kind in SEEN_INSIDE else None
+        before = self.seen_at.get(who)
+        if now == before:
+            return []
+        self.seen_at[who] = now
+        changed = []
+        if before is not None:
+            self.seen[before].discard(who)
+            self.occupancy[before] = len(self.seen[before])
+            changed.append(before)
+        if now is not None:
+            self.seen[now].add(who)
+            self.occupancy[now] = len(self.seen[now])
+            changed.append(now)
+        return changed
 
     def truck_at(self, aisle_id: str, delta: int) -> None:
         """A truck arrives at an aisle's entry (+1), or leaves the aisle (-1)."""
