@@ -33,7 +33,7 @@ from swarmshift.sim.engine import RunSpec, run
 from swarmshift.sim.scenario import SCENARIOS
 
 TRIALS = 200
-TUNE_SEEDS = "100,101"
+TUNE_SEEDS = "120-127"  # 8 seeds: on 2, the search fitted their noise (spec §5.7)
 CHECK_SEEDS = "102-111"
 ON_TIME_POINTS = 0.05  # 5 percentage points of on-time share weigh as much as FIFO's idle
 MIN_FIFO_MIN = 1.0  # a FIFO figure below 1 minute divides as 1 minute
