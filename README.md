@@ -238,11 +238,11 @@ Swarmshift with every model against Swarmshift with one switched off, each KPI p
 
 | Model | Idle while work waits (KPI 1) | Blocked in aisles (KPI 2) | Orders on their truck (KPI 3) | Wrong-location picks (KPI 4) | Verdict |
 | --- | --- | --- | --- | --- | --- |
-| Task-arrival forecaster | -0.7% (6 of 10 seeds better, 4 worse) | +0.4% (5 of 10 seeds better, 5 worse) | -0.1 pts (4 of 10 seeds better, 6 worse) | +0.0% (4 of 10 seeds better, 6 worse) | dropped: no headline KPI better on 8 of 10 seeds |
-| Task-time model | +0.1% (3 of 10 seeds better, 7 worse) | -0.0% (7 of 10 seeds better, 3 worse) | +0.0 pts (1 of 10 seeds better, 1 worse) | +0.0% (4 of 10 seeds better, 5 worse) | dropped: no headline KPI better on 8 of 10 seeds |
-| Scan anomaly detector | +0.7% (5 of 10 seeds better, 5 worse) | -18.4% (10 of 10 seeds better, 0 worse) | +0.1 pts (5 of 10 seeds better, 5 worse) | -40.8% (10 of 10 seeds better, 0 worse) | kept: less blocked time on 10 of 10 seeds, fewer wrong-location picks on 10 of 10 seeds |
-| Tuned parameters | -0.2% (3 of 10 seeds better, 7 worse) | +7.0% (0 of 10 seeds better, 10 worse) | +0.3 pts (10 of 10 seeds better, 0 worse) | +0.9% (2 of 10 seeds better, 8 worse) | dropped: it failed its offline test |
-| Every model, against rules only | +0.3% (4 of 10 seeds better, 6 worse) | -11.6% (10 of 10 seeds better, 0 worse) | +1.4 pts (8 of 10 seeds better, 2 worse) | -39.5% (10 of 10 seeds better, 0 worse) |  |
+| Task-arrival forecaster | +1.4% (1 of 10 seeds better, 9 worse) | -3.4% (8 of 10 seeds better, 2 worse) | +2.7 pts (10 of 10 seeds better, 0 worse) | +5.2% (0 of 10 seeds better, 10 worse) | dropped: more idle time on 9 of 10 seeds |
+| Task-time model | +0.1% (4 of 10 seeds better, 6 worse) | -0.3% (6 of 10 seeds better, 4 worse) | +0.0 pts (3 of 10 seeds better, 1 worse) | -0.1% (6 of 10 seeds better, 3 worse) | dropped: no headline KPI better on 8 of 10 seeds |
+| Scan anomaly detector | +0.3% (6 of 10 seeds better, 4 worse) | -19.8% (10 of 10 seeds better, 0 worse) | +3.2 pts (10 of 10 seeds better, 0 worse) | -37.7% (10 of 10 seeds better, 0 worse) | kept: less blocked time on 10 of 10 seeds, more orders on time on 10 of 10 seeds, fewer wrong-location picks on 10 of 10 seeds |
+| Tuned parameters | +0.4% (3 of 10 seeds better, 7 worse) | -1.1% (6 of 10 seeds better, 4 worse) | +4.1 pts (10 of 10 seeds better, 0 worse) | +7.4% (0 of 10 seeds better, 10 worse) | dropped: more wrong-location picks on 10 of 10 seeds |
+| Every model, against rules only | +0.8% (2 of 10 seeds better, 8 worse) | -18.3% (10 of 10 seeds better, 0 worse) | +5.2 pts (10 of 10 seeds better, 0 worse) | -35.5% (10 of 10 seeds better, 0 worse) |  |
 
 Reproduce: `swarmshift grid --suite ablation --seeds 0-9`
 <!-- results:end -->
