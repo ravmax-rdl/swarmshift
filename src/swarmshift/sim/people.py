@@ -63,6 +63,7 @@ def worker(world: World, person: PersonSpec, foot: Mover) -> SimGen:
             role=person.role,
             node=node,
             riding=riding.kind if riding else None,
+            heavy_in_row=world.heavy_run.get(person.id, 0),
         )
         world.free_people[person.id] = view
         if just_freed:
@@ -105,6 +106,8 @@ def worker(world: World, person: PersonSpec, foot: Mover) -> SimGen:
             world.mark_assigned(task.id)
             kpi.task_waiting(env.now, task.cls, -1)
         world.assignee[task.id] = person.id
+        heavy = world.is_heavy(task)
+        world.took(person.id, heavy)
         del world.free_people[person.id]
         kpi.set_free(env.now, person.id, False)
         now_ms = to_ms(env.now)
@@ -129,7 +132,7 @@ def worker(world: World, person: PersonSpec, foot: Mover) -> SimGen:
         if gave_up is None:
             writer.emit(TaskDoneEvent(t=to_ms(env.now), task=task.id, agent=person.id))
             world.done.add(task.id)
-            kpi.task_done()
+            kpi.task_done(person.id, heavy)
         else:
             world.cancel(task.id, gave_up, waiting=False)
         kpi.set_free(env.now, person.id, True)
@@ -152,6 +155,7 @@ def take_break(world: World, person: PersonSpec, foot: Mover, riding: Vehicle | 
     foot.start_wait("break")
     yield env.timeout(max(0.0, ends - env.now))
     foot.end_wait()
+    world.rested(person.id)
     world.kpi.set_free(env.now, person.id, True)
 
 

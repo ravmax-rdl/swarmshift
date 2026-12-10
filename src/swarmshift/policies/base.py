@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import ClassVar, Protocol
+from typing import ClassVar, Literal, Protocol
 
 import numpy as np
 from pydantic import BaseModel
@@ -52,10 +52,32 @@ class Route:
 
 
 @dataclass(frozen=True)
+class Placement:
+    """Where a pallet goes in overflow: one slot, or two in different aisles when split."""
+
+    slots: tuple[str, ...]
+    rule: Literal["nearest", "larder", "scatter"]
+    reason: str
+
+
+def nearest_overflow(estimator: Estimator, free: tuple[str, ...], origin: str) -> str:
+    """The free overflow slot nearest a node, by travel to the slot's aisle entry. Ties go
+    to the lower slot id."""
+    return min(
+        free, key=lambda slot: (estimator.travel_s(origin, estimator.entry(aisle_of(slot))), slot)
+    )
+
+
+def aisle_of(slot: str) -> str:
+    return slot.split(".")[0]
+
+
+@dataclass(frozen=True)
 class PolicyContext:
     layout: Layout
     estimator: Estimator
     ties: np.random.Generator  # the run's tie-break stream; the only randomness a policy may use
+    roster: tuple[PersonView, ...] = ()  # the people present at shift start, as the WMS lists them
 
 
 class Policy(Protocol):
@@ -76,8 +98,8 @@ class Policy(Protocol):
         """The aisle's gate as this policy sees it, or None if the policy has no gates."""
         ...
 
-    def place_overflow(self, state: ObservedState, sku: str, origin: str) -> str | None:
-        """An overflow slot for a pallet when bulk reserve is full, or None."""
+    def place_overflow(self, state: ObservedState, sku: str, origin: str) -> Placement | None:
+        """Where a pallet goes when bulk reserve is full, or None when overflow is full too."""
         ...
 
     # Trucks and pickers kept apart, and back-out (spec §5.5).
@@ -121,17 +143,13 @@ class PolicyBase:
     def gate(self, state: ObservedState, aisle: str) -> GateState | None:
         return None
 
-    def place_overflow(self, state: ObservedState, sku: str, origin: str) -> str | None:
+    def place_overflow(self, state: ObservedState, sku: str, origin: str) -> Placement | None:
         """Where a pallet goes when bulk reserve is full: the nearest free overflow slot to
-        its staging lane, by travel to the slot's aisle entry. Ties go to the lower slot id;
-        None when overflow is full too."""
-        est = self.ctx.estimator
+        its staging lane. None when overflow is full too."""
         if not state.free_overflow:
             return None
-        return min(
-            state.free_overflow,
-            key=lambda slot: (est.travel_s(origin, est.entry(slot.split(".")[0])), slot),
-        )
+        slot = nearest_overflow(self.ctx.estimator, state.free_overflow, origin)
+        return Placement((slot,), "nearest", f"nearest free overflow slot to {origin}")
 
 
 def _registry() -> dict[str, type[PolicyBase]]:

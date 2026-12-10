@@ -66,10 +66,9 @@ def test_peak_runs_under_twenty_seconds():
 
 def faulty_peak(path: Path) -> Path:
     """Two hours of peak staffing with every fault at its bound (Review Focus 1)."""
-    raw = yaml.safe_load(PEAK.read_text())
-    raw |= {
-        "layout": str((PEAK.parent / raw["layout"]).resolve()),
-        "assumptions": str((PEAK.parent / raw["assumptions"]).resolve()),
+    raw = {
+        "name": "peak-at-bounds",
+        "extends": str(PEAK.resolve()),
         "shift": {"start": "06:00", "length_s": 7200},
         "absent": 0.5,
         "scans_missing": 0.5,
@@ -80,8 +79,8 @@ def faulty_peak(path: Path) -> Path:
             {"t": "06:50", "type": "send_vehicle", "vehicle": "FL1", "to": "D2"},
         ],
     }
-    raw["inbound"] |= {"first": "06:30", "last": "07:30"}
-    raw["outbound"]["departures"] = [{"depart": "07:30", "orders_until": "07:00"}]
+    raw["inbound"] = {"first": "06:30", "last": "07:30"}
+    raw["outbound"] = {"departures": [{"depart": "07:30", "orders_until": "07:00"}]}
     path.write_text(yaml.safe_dump(raw))
     return path
 
@@ -110,10 +109,9 @@ def test_every_fault_at_its_bound_still_finishes(policy, tmp_path):
 
 @pytest.mark.slow
 def test_peak_with_faults_runs_under_twenty_seconds(tmp_path):
-    raw = yaml.safe_load(PEAK.read_text())
-    raw |= {
-        "layout": str((PEAK.parent / raw["layout"]).resolve()),
-        "assumptions": str((PEAK.parent / raw["assumptions"]).resolve()),
+    raw = {
+        "name": "peak-faults",
+        "extends": str(PEAK.resolve()),
         "absent": 0.15,
         "scans_missing": 0.2,
         "breakdowns": [{"vehicle": "RT3", "from": "09:30", "until": "11:30"}],
@@ -123,3 +121,36 @@ def test_peak_with_faults_runs_under_twenty_seconds(tmp_path):
     start = time.perf_counter()
     run(RunSpec(scenario=path, policy="hungarian"))  # the slowest policy
     assert time.perf_counter() - start < 20
+
+
+def test_large_runs_an_hour(tmp_path):
+    raw = {"name": "large-hour", "extends": str(Path("data/scenarios/large.yaml").resolve())}
+    raw["shift"] = {"start": "06:00", "length_s": 3600}
+    raw["breaks"] = None  # every break falls after the hour
+    raw["inbound"] = {"first": "06:30", "last": "06:30"}
+    raw["outbound"] = {"departures": [{"depart": "06:50", "orders_until": "06:40"}]}
+    p = tmp_path / "large-hour.yaml"
+    p.write_text(yaml.safe_dump(raw))
+    log = run(RunSpec(scenario=p, policy="swarmshift")).log
+    nodes = {n.id for n in log.header.layout.nodes}
+    assert len(log.header.layout.aisles) == 40
+    assert sum(1 for e in log.events if e.type == "task_done") > 50
+    assert all(e.path[-1] in nodes for e in log.events if e.type == "move")
+
+
+def test_lost_check_outs_never_stall_the_floor(tmp_path):
+    """scans20 under Swarmshift: a lost check-out left a picker seen in A01, a truck waited
+    at A01 for the record to clear, and every picker queued behind the truck for the rest
+    of the shift. The driver now reports the aisle empty and the truck goes in."""
+    raw = {"name": "scans20-4h", "extends": str(Path("data/scenarios/scans20.yaml").resolve())}
+    raw["shift"] = {"start": "06:00", "length_s": 4 * 3600}
+    raw["inbound"] = {"last": "09:30"}
+    raw["outbound"] = {"departures": [{"depart": "09:45", "orders_until": "08:30"}]}
+    raw["breaks"] = {"starts": ["08:15", "08:45", "09:15"], "length_min": 30}
+    path = tmp_path / "scans20-4h.yaml"
+    path.write_text(yaml.safe_dump(raw))
+    log = run(RunSpec(scenario=path, policy="swarmshift")).log
+    holds = [e.t1 - e.t for e in log.events if e.type == "wait" and e.reason == "gate"]
+    assert max(holds) < 15 * 60_000
+    stale = [e for e in log.events if e.type == "safety_check" and e.stale]
+    assert stale and all(not e.unseen for e in stale)

@@ -88,6 +88,10 @@ def test_idle_scenario_runs_clean():  # Review Focus 3
         "idle_vehicles_ms": 0,
         "wrong_location_picks": 0,
         "unseen_picker_catches": 0,
+        "groups": {
+            "permanent": {"tasks_done": 0, "heavy_done": 0},
+            "temporary": {"tasks_done": 0, "heavy_done": 0},
+        },
     }
 
 
@@ -147,3 +151,30 @@ def test_run_spec_rejects_order_volume_out_of_bounds(pct):
 def test_fifo_rejects_policy_params():
     with pytest.raises(ValueError, match="fifo takes no parameters"):
         run(RunSpec(scenario=TINY, policy_params={"k_star": 2}))
+
+
+def test_a_base_change_changes_the_hash(tmp_path):
+    import yaml
+
+    from swarmshift.sim.engine import RunSpec, params_hash
+
+    base = Path("data/scenarios/tiny.yaml").resolve()
+    raw = yaml.safe_load(base.read_text())
+    raw["layout"] = str((base.parent / raw["layout"]).resolve())
+    raw["assumptions"] = str((base.parent / raw["assumptions"]).resolve())
+    (tmp_path / "base.yaml").write_text(yaml.safe_dump(raw))
+    (tmp_path / "c.yaml").write_text(yaml.safe_dump({"name": "c", "extends": "base.yaml"}))
+    before = params_hash(RunSpec(scenario=tmp_path / "c.yaml"))
+    raw["shift"]["length_s"] = 1800
+    (tmp_path / "base.yaml").write_text(yaml.safe_dump(raw))
+    assert params_hash(RunSpec(scenario=tmp_path / "c.yaml")) != before
+
+
+def test_tiny_keeps_its_hash():
+    from swarmshift.log.writer import read_log
+    from swarmshift.sim.engine import RunSpec, params_hash
+
+    golden = read_log(Path("tests/golden/tiny-fifo-0.json.gz"))
+    assert (
+        params_hash(RunSpec(scenario=Path("data/scenarios/tiny.yaml"))) == golden.header.params_hash
+    )

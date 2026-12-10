@@ -160,6 +160,7 @@ The floor is the representative warehouse: about 8,000 m², 4,000 SKUs. All dime
   - 20 aisles, A01 to A20, with 25 bays on each side.
   - Each bay position has pick faces on both sides and 4 levels. That gives one forward pick face for each of the 4,000 SKUs.
   - SKU-to-face slotting is fixed for the run and class-based: fast movers sit nearest the front cross-aisle **(my call)**.
+  - **How (my call, 5 Dec).** Faces are ordered by slot position from the front, then aisle, side and level. With a demand profile (§5.3), the k-th face's SKU takes the k-th most frequent UCI code's weight. With more SKUs than codes, as on the 40-aisle floor, the face at position p of N takes the weight of rank floor(p·M/N), where M is the number of codes.
 - **Other areas**
   - A bulk reserve zone of pallet racking sits near the docks. Only reach trucks work there.
   - 6 dock doors, with staging lanes next to them.
@@ -193,7 +194,7 @@ The floor is the representative warehouse: about 8,000 m², 4,000 SKUs. All dime
   - radio-in after a lost `done` scan: 180 s **(my call, 5 Dec)**
   - a breakdown reaches the system 120 s after it happens **(my call, 5 Dec)**
   - bay width: 2.7 m
-- **A second, larger layout,** `data/layouts/large-40-aisle.yaml` (40 aisles, 8,000 SKUs), must load, run and render. It appears in scene 8 to show scalability, and no KPI claims rest on it **(my call)**.
+- **A second, larger layout,** `data/layouts/large-40-aisle.yaml` (40 aisles, 8,000 SKUs), must load, run and render. It appears in scene 8 to show scalability, and no KPI claims rest on it **(my call)**. **(5 Dec)** It has 25 bays a side and 4 levels, 6 docks, 80 reserve locations of 4 positions, and 4 overflow slots an aisle. The `large` scenario runs the peak day on it. At seed 0 a shift runs in 2.2 s (FIFO) to 4.5 s (Hungarian), its log is 614 to 718 KB gzipped, and the viewer draws all 40 aisles.
 
 ### 5.3 People, vehicles, work and scenarios
 
@@ -208,9 +209,9 @@ The floor is the representative warehouse: about 8,000 m², 4,000 SKUs. All dime
 - 4 forklift drivers, 1 of whom also holds a reach licence.
 - 2 permanent pickers also hold the count licence.
 
-A normal day has 18 pickers and the same drivers.
+A normal day has 18 pickers and the same drivers. In `data/scenarios/normal.yaml` **(5 Dec)** they are W01 to W18, with W17 and W18 counting, and peak's drivers W25 to W34.
 
-In `data/scenarios/peak.yaml` **(my call, 5 Dec)**, W17 and W18 are the two counters, W19 to W24 are temporary, W25 to W30 drive reach trucks (W25 and W26 also pick), and W31 to W34 drive forklifts (W31 also holds a reach licence). Its 900 lines an hour is a placeholder until volume calibration.
+In `data/scenarios/peak.yaml` **(my call, 5 Dec)**, W17 and W18 are the two counters, W19 to W24 are temporary, W25 to W30 drive reach trucks (W25 and W26 also pick), and W31 to W34 drive forklifts (W31 also holds a reach licence). Its volume comes from calibration (Orders, below).
 
 **Vehicles**
 - A pool of 6 reach trucks and 4 forklifts, parked near the docks.
@@ -238,8 +239,29 @@ In `data/scenarios/peak.yaml` **(my call, 5 Dec)**, W17 and W18 are the two coun
 - Built from UCI Online Retail II: invoices become orders.
 - The 4,000 most frequent StockCodes are mapped to the 4,000 SKUs by popularity rank.
 - Order arrivals follow the intraday profile of invoice timestamps.
+- **How (my call, 5 Dec).**
+  - `swarmshift data fetch` downloads the UCI zip to `data/raw/uci/` and checks its pinned SHA-256. `swarmshift data build` turns it into one committed demand profile, `data/demand/uci-online-retail-ii.json`, which names its source, licence (CC BY 4.0) and row counts.
+  - Rows kept: invoices that are not cancellations (no `C` prefix), with quantity and price above 0, and stock codes that start with five digits, which leaves out postage, bank charges and manual entries. That keeps 1,036,877 of 1,067,371 rows, in 39,516 invoices.
+  - The profile holds the 4,000 most frequent codes by invoice lines, how many invoices have each count of distinct products, and the share of invoices in each 30-minute bin of the trading day. The day runs from the first to the last bin holding at least 0.5% of invoices: 08:00 to 19:00.
+  - A scenario opts in with `orders: {lines_per_hour: …, demand: <profile>}`. Without `demand` the old generator runs, so the tiny test floors keep their golden logs.
+  - **Lines per order** follow the invoice histogram, limited to invoices of at most 20 lines, the trolley's capacity. 37.4% of invoices have more, so orders average 9 lines where invoices average 25. Volume is calibrated in lines, so this changes how work is grouped into lists, not how much there is. Splitting long invoices across several lists is the alternative (§8).
+  - **Arrival times** follow a Poisson process whose rate follows the intraday shape, stretched so the trading day's 11 hours cover the 8-hour shift. Expected lines over the shift equal `lines_per_hour` × shift hours. A scenario's `surges: [{from: "10:30", minutes: 60, factor: 1.6}]` multiply the rate inside their window, and the order-volume parameter scales all of it. Times come from inverting the cumulative rate at sums of Exp(1) draws on the `arrivals` stream, rounded to whole milliseconds, so no stream is added.
+  - **An order's lines** are distinct SKUs drawn by weight, without replacement, on the same stream.
 - **Volume calibration (my call):** set normal-day volume so that FIFO pickers are about 75% busy. Peak volume is normal volume times the ratio of the peak month to the mean month in CBSL port volumes. If that leaves FIFO pickers less than 90% busy on the peak day, tell the team instead of quietly raising the volume.
+- **Calibration result (5 Dec).** `scripts/calibrate.py` bisects each day's lines an hour over training seeds 100 to 109, never the test seeds, and writes `data/demand/calibration.json`. A FIFO picker's busy share is the time from assignment to the task's end, over the time present less the break, for the people in the pick role.
+  - `normal`: 334 lines an hour leaves FIFO pickers 75.7% busy.
+  - The CBSL peak factor is 1.090: December 2025's 754,000 TEUs at the Port of Colombo over the mean month's 691,700. Normal × 1.090 is 364 lines an hour, which left FIFO pickers on `peak` 61.8% busy, because peak has 22 people in the pick role to normal's 16.
+  - **The team decided on 5 Dec** to set peak's volume by the 90% floor instead: 912 lines an hour, 2.73 times normal, leaves FIFO pickers 89.9% busy. The CBSL factor still scales peak's inbound pallets, from 18 to 20 a truck, the part of the day the port's season reaches.
+  - Peak's order volume is therefore a stress setting, not a measured seasonal ratio. The README and the report say so, and report the CBSL factor separately as the seasonality seen at the port.
+  - **The CBSL figures.** Table 13 of the September 2026 Monthly Economic Indicators prints only September and January to September, so the 12 months of 2025 in `data/demand/cbsl-port.yaml` are read from the table's chart. Each month is the 2025 curve's anchor point in the PDF's vector paths, scaled by the 580 and 820 thousand TEU gridlines and rounded to 100 TEU. They match the table's September and January-to-September figures within 0.02%. CBSL's site refuses scripted downloads, so the PDF goes in `data/raw/cbsl/` by hand.
 - **CSV import (scene 8).** `swarmshift run --orders export.csv` replaces the generated orders with a CSV of order lines (`order_id, sku, qty, created_at`). An optional `--locations` file supplies a location master (`sku, aisle, bay, side, level`). This is the shape of an adapter for a real WMS export, and a sample file ships with the repo **(my call)**.
+- **How the import works (my call, 5 Dec).**
+  - `created_at` is `HH:MM`, `HH:MM:SS` or an ISO date-time, read as a clock time on the shift's day. An order takes its first line's time. Orders from before the shift wait at its start, as the overnight backlog. Orders after it ends are left out, and the CLI says how many.
+  - Without `--locations`, `sku` is one of the layout's SKUs (`S0001`…). With it, `sku` is the export's own code, and the location master says which face holds it. Bays and levels count from 1, and a bare aisle number such as `3` means A03. A SKU listed twice in one order becomes one line with the quantities added, and `qty` becomes the line's units.
+  - A missing column, an empty file, an order over 20 lines, an unknown face, a code with no location, two codes on one face, or one code listed twice in the master exits 2 and names the file, row and column.
+  - Imported orders get docks and due times as generated ones do. An import can't be scaled, so a run refuses one with an order volume other than 100%.
+  - The params hash covers the files' bytes, and `header.params.orders_file` names the orders file with 8 hex digits of its SHA-256. The viewer's run label says where the orders came from.
+  - The samples in `data/samples/` are 300 orders (2,763 lines) drawn from the UCI profile and written with the real stock codes, plus a location master for the 1,490 codes they use (`scripts/make_sample_orders.py`, seed 500). On `peak` every policy finishes 299 of the 300.
 
 **Cut-offs (assumption)**
 - Trucks depart at 10:00 and 13:30.
@@ -249,7 +271,7 @@ In `data/scenarios/peak.yaml` **(my call, 5 Dec)**, W17 and W18 are the two coun
 **Inbound**
 - Inbound trucks arrive on a fixed schedule (assumption).
 - Their pallets are unloaded, staged and then put away.
-- **On `peak` (my call, 5 Dec).** A truck arrives every 60 minutes from 06:30 to 12:30, at D4, D5 and D6 in turn, with 18 pallets. Each pallet is one unload task for a forklift (60 s at the dock), then a putaway task from its staging lane. Every policy fills bulk reserve first, with 60 free positions at shift start. When reserve is full the policy places the pallet in overflow. With no space left, the putaway is cancelled with its reason.
+- **On `peak` (my call, 5 Dec).** A truck arrives every 60 minutes from 06:30 to 12:30, at D4, D5 and D6 in turn, with 20 pallets (18 on `normal`; peak's is normal's times the CBSL factor, see Orders). Each pallet is one unload task for a forklift (60 s at the dock), then a putaway task from its staging lane. Every policy fills bulk reserve first, with 60 free positions at shift start. When reserve is full the policy places the pallet in overflow. With no space left, the putaway is cancelled with its reason.
 
 **Stock and replenishment (my call, 5 Dec)**
 - Each forward face holds up to 40 units and starts with between 6 and 40. A pick line takes 1 to 3 units.
@@ -300,6 +322,12 @@ In `data/scenarios/peak.yaml` **(my call, 5 Dec)**, W17 and W18 are the two coun
 
 A seventh scenario, `faults`, is for the demo only: the peak day with the breakdown and 20% missing scans together. It is used only for the scene 4 replay. It is not part of the 240-run grid, and no KPI claims rest on it **(my call)**.
 
+**How scenarios are written (my call, 5 Dec).**
+- A scenario may say `extends: peak.yaml`. Its mappings merge into the base's key by key, all the way down, and lists and plain values replace the base's. Every file names itself, and its paths resolve against its own folder. A cycle or a missing base fails at load with the file names.
+- The params hash reads the scenario, layout and assumptions files, then every base and the demand profile. A scenario with neither keeps its old hash.
+- `normal` extends `peak` with 18 pickers, 334 lines an hour and 18 inbound pallets a truck. `absent15`, `scans20`, `spike`, `breakdown` and `faults` each extend `peak` in a few lines; `spike` adds `surges: [{from: "10:30", minutes: 60, factor: 1.6}]`.
+- `large` is demo only, like `faults`: the peak day on the 40-aisle layout (§5.2). No KPI claims rest on it.
+
 **The brief's two test scenarios.** The report and the video lead with two scenarios against FIFO, and the full grid follows in a short extra table (decided 2 Dec):
 - **Normal conditions:** `normal`.
 - **Stress or exception:** one of `spike`, `scans20` or `breakdown`, chosen once the grid has run. The choice is made before anyone looks at which one flatters Swarmshift, and the other two stay in the extra table.
@@ -336,7 +364,7 @@ Observed-state rules (all rates and delays are assumptions):
 - **New tasks.** They become visible only at the next WMS export tick, every 5 minutes.
 - **A person becoming free.** Each finishing task sends a `done` scan. If that scan is missing (scans20), the person radios in 3 minutes later, and the system learns they are free then **(5 Dec: there is no other scan to learn it from, because a person waiting for work scans nothing)**. The radio wait is not blocked time, and KPI 1 counts it while work waits.
 - **Positions.** The system knows the location of each person's last scan.
-- **Aisle occupancy (5 Dec).** Each person is placed by their last scan that arrived: a `check_in`, `pick` or `count` scan puts them in that aisle, and a `check_out` or `done` scan takes them out. A lost check-out leaves a person seen inside until their next scan, and a lost check-in hides them until a pick scan shows them.
+- **Aisle occupancy (5 Dec).** Each person is placed by their last scan that arrived: a `check_in`, `pick` or `count` scan puts them in that aisle, and a `check_out` or `done` scan takes them out. A lost check-out leaves a person seen inside until their next scan, or until a Swarmshift driver finds the aisle empty (§5.5), and a lost check-in hides them until a pick scan shows them.
 - **Trucks at gates and back-outs stay exact (5 Dec).** Each is a request the handheld retries until the system answers, not a one-shot scan.
 - **Task completion.** Taken from confirm scans. If the confirm scan is missing, the task looks in progress until the next export reconciles it. No policy reads tasks in progress, so this changes only the log **(5 Dec)**.
 - **Breakdowns.** The system learns about them when the driver reports, 2 minutes later.
@@ -381,7 +409,15 @@ On the normal day the two states are almost identical.
   - Within that class it picks the oldest task. A travel weight λ is available, defaulting to 0 and tuned by Optuna.
   - For pick work, it skips pick lists whose first aisle is at its cap. A free picker then takes another list instead of joining the queue, which is what scene 3 shows **(my call)**. If every waiting list starts at a capped aisle, it offers the oldest anyway, and the gate re-sequences or holds the picker; idling while work waits would raise KPI 1 **(my call, 3 Dec)**.
   - **Reserve pool:** R multi-licensed people do cycle counts while total stimulus is below a peak level Ŝ. They are released to urgent work above Ŝ and go back below 0.8·Ŝ.
+    - **How (my call, 5 Dec).** The pool is the first R present people (`reserve_size`, default 2) who hold the count licence and at least one other, by most licences, then id. Total stimulus is the sum of every class's stimulus over the observed waiting work. The pool starts out counting, is released when the total rises above Ŝ (`reserve_release`, default 40, untuned) and goes back when it falls below 0.8·Ŝ.
+    - While counting, a pool member is offered only count tasks, if one waits. The reason line reads `Cycle count · reserve pool · total stimulus 12 below 40`. Flags from the anomaly detector will put their locations first (the ML plan).
+    - A pool that can't fill (R above the qualifying people, a member absent, no count work) leaves the dispatcher working as before, so it never waits for count work that won't come.
+    - On `peak` at seed 0 the pool took 37 counts this way.
   - **Fairness:** at most 3 heavy tasks in a row, with breaks respected. "Heavy" means pallet tasks, plus pick lists over a weight threshold, where weight classes are assigned synthetically to SKUs.
+    - **How (my call, 5 Dec).** Heavy tasks are replenish, putaway, unload and load, plus pick lists over `heavy_list_kg` (25 kg). Each SKU's unit weight is 0.5, 2 or 8 kg, with shares of 60%, 30% and 10%, drawn once from a fixed seed, so the warehouse is the same in every run. At these weights about half of all pick lists are heavy.
+    - The system counts each person's heavy tasks in a row, and a light task or a break resets the count. After `heavy_cap` (3), Swarmshift offers a light task the person can take if one waits, and heavy work otherwise, because idling while work waits would raise KPI 1. The reason line adds `fairness: 3 heavy in a row`.
+    - A heavy task that would end after the shift is not offered while other work waits (`fairness: shift ends soon`).
+    - The baselines have no cap. The summary counts tasks and heavy tasks done by worker group under every policy (§5.6).
   - **Reason line,** logged with the full score vector. Example: `Replenishment · 12 waiting · oldest 18 min · P 0.81 (next: Pick 0.64)`.
 - **Aisle controller**
   - A soft cap k\* on the observed occupancy of each aisle: the gate is closed while the aisle holds k\* or more checked-in pickers, and open below that. An earlier draft said "closes at k\*, reopens at k\*−1"; with whole-number counts that is the same single level, so there is no hysteresis band **(3 Dec)**.
@@ -390,12 +426,20 @@ On the normal day the two states are almost identical.
   - **Time separation:** a truck enters an aisle only when it has no observed pickers. The gate holds new pickers while a truck waits or works there.
   - **Gate priority (my call, 5 Dec):** `backout`, then `truck`, then `closed`, then `open`. A truck counts from its arrival at the entry until it leaves the aisle. Truck and back-out gates hold pickers with no T_hold limit, and are re-checked on every change on the floor.
   - **Driver's check:** at the entry, the driver looks down the aisle before going in, as drivers do today. This check uses the true state. If the observed state said the aisle was empty but a picker is inside, the truck waits and a `safety_check` event records an unseen picker. Trucks and pickers therefore never share an aisle under Swarmshift, and the log counts how often the data alone would have got it wrong.
+  - **Stale records (my call, 5 Dec).** The driver's check also covers the mirror case. If the data places pickers in an aisle that the driver sees empty, as after a lost check-out, the driver reports it, the system drops those records, and the truck goes in. The `safety_check` event lists them as `stale`, and they are not unseen-picker catches. Without this, a truck waited for good on a stale record, pickers queued behind the truck's gate, and on `scans20` Swarmshift finished 50 of 785 pick lists. With it, it finishes 495 at seed 0, after 54 such reports.
   - Back-out after T (§5.2).
 - **Overflow placer**
   - Applies when an inbound pallet has no bulk slot.
   - It chooses between larder (one slot near the SKU's forward zone) and scatter (split across zones). The score is the travel saved, minus a congestion cost, minus stock-out risk.
   - Candidate slots are scored by forecast zone demand and crowding.
   - The baselines put overflow in the nearest free slot to the dock, measured from its staging lane to the slot's aisle entry.
+  - **How (my call, 5 Dec).** An aisle's load is the pickers seen inside, the trucks there and the waiting pick lists that visit it. The larder slot is the free overflow slot nearest the SKU's recorded face, by reach-truck travel from the slot's aisle to the face's, then lower load. The travel saved is the travel to the face from the baselines' slot, less the travel from the larder slot.
+  - Congestion and stock-out risk are one term, `overflow_congestion_s` (30 s, untuned) × the larder aisle's load: a busy aisle makes the truck wait for pickers to clear, and the face can run out meanwhile. Zone demand is the waiting pick lists for now; the forecaster's 30-minute demand joins it in the ML plan.
+  - If the saved travel is at least the risk, the pallet goes to the larder slot. If not, it is split between the two free slots, in different aisles, with the lowest load, then travel. With one free slot, or every free slot in one aisle, it takes the larder slot. The putaway lifts once and lowers at each slot, and each part feeds one replenishment.
+  - A `place` event records the slots, the rule (`nearest`, `larder` or `scatter`) and the reason, such as `larder by A02: saves 2 s a replenishment, risk 0 s`.
+  - The larder aims at the faces recorded at shift start, because the observed state carries no records. After a count fixes a swapped pair, it still aims at the old face for those SKUs.
+  - A replenishment whose overflow pallet sits before its face in the same lane is one pass down the lane, under every policy.
+  - **Measured (seed 0).** With the untuned 30 s, Swarmshift scattered all 40 overflow pallets on `peak` and 37 of 43 on `normal`. Waiting lists give every aisle a load, and the risk outweighs the few seconds a larder slot saves. Optuna tunes this cost too (§5.7).
 - **Location hint.** For SKUs the anomaly detector has flagged, the pick goes to the last-scanned location instead of the recorded face. The baselines always use the recorded face.
 
 ### 5.6 KPIs
@@ -420,7 +464,7 @@ All four KPIs are measured on the true state.
 **Also reported:**
 - lines per hour
 - travel distance
-- task counts and heavy-task share by worker group (the fairness check in 03 Build)
+- task counts and heavy-task share by worker group (the fairness check in 03 Build). The summary carries them as `groups`: tasks done and heavy tasks done for the permanent and temporary groups **(5 Dec)**.
 - unseen-picker catches: how often Swarmshift's driver check stopped a truck that the observed state would have let in. Shown in scene 7 as a limit of the data. The summary carries them as `unseen_picker_catches` **(5 Dec)**.
 - the forecaster's error (MAE) against a moving average
 - the anomaly detector's precision and recall against the injected ground truth, and against a fixed-rule filter
@@ -463,7 +507,7 @@ That is 120 more runs, reported beside the main grid.
   - A fixed rule (SKU scanned outside its zone) and the model both see every scan. A scan is flagged if either one fires. Precision and recall are reported for the rule alone, the model alone and both together, which shows what the model adds **(my call)**.
   - A flag triggers the location hint and a cycle-count task.
   - Scores scans, never people.
-- **Optuna tuner.** Tunes θ base, ξ, φ, a, b, c, d, λ, k\*, T, T_hold, R and Ŝ.
+- **Optuna tuner.** Tunes θ base, ξ, φ, a, b, c, d, λ, k\*, T, T_hold, R and Ŝ, and since 5 Dec the overflow congestion cost (§5.5).
 
 **Data split**
 - Training and tuning use seeds 100 to 149. Test seeds 0 to 9 are never used for either.
@@ -495,7 +539,7 @@ That is 120 more runs, reported beside the main grid.
 - It is self-contained, so the viewer never needs another file.
 
 **Header**
-- schema version, run spec (scenario, policy, seed) and `params_hash` (policy, seed and the exact scenario, layout and assumptions file contents)
+- schema version, run spec (scenario, policy, seed) and `params_hash` (policy, seed and the exact scenario, layout and assumptions file contents, plus since 5 Dec every base scenario, the demand profile and any imported CSV)
 - **No git SHA in the log:** it would change the golden log on every commit and break byte-identical reruns. The SHA belongs in the run index or release notes instead.
 - **Parameters and overrides** join the header when overrides exist (a 1.x addition, below).
 - the full layout
@@ -515,13 +559,14 @@ That is 120 more runs, reported beside the main grid.
 | `scan` | agent, kind, location, missing (true scans are logged even when the system never sees them) |
 | `flag` | scan, score, rule or model |
 | `gate` | aisle, state: `open` / `closed` / `truck` / `backout` |
-| `safety_check` | aisle, truck, pickers the observed state missed (Swarmshift's driver check) |
+| `safety_check` | aisle, truck, pickers the observed state missed (Swarmshift's driver check), and stale records it cleared |
 | `override` | spec, applied or rejected |
 | `vehicle` | id, state: `taken` / `parked` / `up` / `down` / `reported_down`, driver |
 | `handle` | agent, task, node, t0, t1, action: `lift` / `lower` / `count` / `load` / `unload` |
 | `truck_arrive` | dock, pallets |
 | `truck_depart` | dock, cut-off, orders on time, orders late |
 | `task_cancelled` | task, reason (a truck left, or no free space) |
+| `place` | task, SKU, slots, rule: `nearest` / `larder` / `scatter`, reason |
 | `forecast` | every 5 minutes: predicted and actual arrivals per class |
 | `kpi` | every 60 s: running totals of all KPIs |
 
@@ -537,12 +582,14 @@ That is 120 more runs, reported beside the main grid.
 - **1.1.0 (2 Dec):** `header.params` with the order volume. **1.2.0 (3 Dec):** `gate` events with the states `open` and `closed` (`truck` and `backout` come with trucks), and `header.params.policy`, the policy's resolved parameters.
 - **1.4.0 (5 Dec):** data quality. New `scan` events (kind, location, `missing`, and ground-truth `truth` labels `wrong_location`, `mismatch` and `duplicate`) and `override` events (applied or rejected, with a reason). `pick` gains `face` and `wrong_location`, wait reasons gain `break` and `radio`, agents gain `absent`, and `header.params` gains `absent_pct`, `scans_missing_pct` and `overrides`. KPI events and the summary carry `wrong_location_picks`, and the summary `unseen_picker_catches`.
 - **1.3.0 (5 Dec):** every task class. New events `handle`, `vehicle`, `safety_check`, `truck_arrive`, `truck_depart` and `task_cancelled`, and the gate states `truck` and `backout`. `task_created` gains node, SKU, due time and dock. The layout gains dock, staging, parking and reserve nodes and its overflow slots. Vehicles are agents with a null group. KPI events and the summary split idle time into people and vehicles, and carry orders on time and late.
+- **1.5.0 (5 Dec):** demand and scenarios. New `place` events, `header.params.orders_file`, `summary.groups` (tasks and heavy tasks done by worker group) and `safety_check.stale`.
 
 **Size budget**
 - About 5 MB gzipped per full-shift replay log.
 - **Measured 30 Nov 2026** (`data/scenarios/size-probe.yaml`: the 20-aisle floor, 24 pickers, 8-hour pick-only shift, FIFO): **336 KB gzipped** (3.4 MB raw, 22,857 events), and **6.5 s** wall time on a laptop including uv start-up. Both are well inside budget, so replay logs cover the whole shift, with no time window.
 - **Measured 5 Dec 2026** (`data/scenarios/peak.yaml`, every class of work): 435 to 554 KB gzipped, and 3.3 s (FIFO) to 10.9 s (Hungarian) wall time.
 - **Measured again 5 Dec 2026, with scans, wrong records and breaks** (seed 0): 610 to 741 KB gzipped, and 2.5 s (FIFO) to 10.9 s (Hungarian). With 15% absent, 20% of scans missing and RT3 down from 09:30 to 11:30: 511 to 617 KB, and 2.3 to 9.1 s.
+- **Measured 5 Dec 2026, on UCI demand at the calibrated volumes** (seed 0, one run at a time): `peak` 624 to 727 KB gzipped, and 2.1 s (FIFO) to 3.7 s (Hungarian). Across all eight scenarios and four policies: 393 to 728 KB, and 1.3 to 4.5 s (Hungarian on `large`).
 
 **Determinism**
 - Each source of randomness gets its own stream from `numpy.random.SeedSequence.spawn`: arrivals, task times, scan drops, absences, tie-breaks and wrong-location sampling, and since 5 Dec duplicate scans and count mismatches. New streams are only ever appended, so existing ones keep their draws.
@@ -561,10 +608,12 @@ That is 120 more runs, reported beside the main grid.
 **CLI**
 - `swarmshift run --scenario peak --policy swarmshift --seed 3 [--set staff_absent=0.2 ...] [--overrides file.yaml] -o out.json.gz`
   - **(my call, 5 Dec)** `--set` takes `staff_absent` and `scans_missing` (0 to 0.5) and `orders` (0.5 to 2), each a share that replaces the scenario's, in whole percentages. `--overrides` is a YAML list of overrides. An unknown key, a value out of range, or an override that doesn't fit the scenario exits 2 and names it.
+  - **(5 Dec)** `--scenario` takes a name in `data/scenarios` or a file. A scenario it can't find exits 2 and lists the names it has.
+  - **(my call, 5 Dec)** `--orders export.csv [--locations locations.csv]` replaces the generated orders (§5.3). A file that doesn't fit exits 2 and names the row and column, and so does `--orders` with an order volume other than 100%.
 - `swarmshift grid`
   - Runs all 6 × 4 × 10 = 240 runs in parallel processes and writes `summary.json`.
   - Writes full replay logs only for seed 0 of each scenario and policy pair (24 logs).
-- `swarmshift data fetch`, `swarmshift train`, `swarmshift tune`, `swarmshift log schema`
+- `swarmshift data fetch` and `swarmshift data build` (the demand profile, §5.3), `swarmshift train`, `swarmshift tune`, `swarmshift log schema`
 - `swarmshift serve` starts FastAPI, serving the built viewer and the API.
 - `swarmshift demo` is the reviewer path:
   1. If there are no precomputed runs, it runs a small subset: peak and scans20, all four policies, seed 0.
@@ -804,6 +853,8 @@ Added on 5 Dec, in the full-floor plan: where the docks, staging, parking, reser
 
 Added on 5 Dec, in the data-quality plan: the five scan kinds and what the observed state learns from each (§5.4); wrong records as swapped pairs, routed when a list becomes visible; a count fixing both records of a pair; duplicating only SKU scans; how a breakdown goes down and is reported; break groups by id; absences drawn per seed; overrides firing first at their moment, open-floor send targets and the rejection reasons; and the `--set` keys and run ids (§5.9).
 
+Added on 5 Dec, in the demand and scenarios plan: scenario inheritance and what the params hash reads; the demand profile's filters and bins, lines per order limited to a trolley, and arrivals stretched over the shift (§5.3); slotting weights by velocity rank (§5.2); the CSV import's rules and samples; how calibration measures busy time; reading the CBSL months from the chart; the reserve pool's members and total stimulus; heavy work, SKU weights and the fairness cap; the overflow placer's load, larder slot and single risk term, and tuning that term; one-pass same-lane replenishment and split pallets feeding one replenishment each; and the driver clearing stale records (§5.5). The team decided peak's order volume (§5.3).
+
 Also left to the builder: the exact pydantic field names, the internal structure of the SimPy processes, the viewer's component structure, and the visual details within the Figure 3 palette.
 
 ## 8. Open items outside the build
@@ -819,7 +870,8 @@ Also left to the builder: the exact pydantic field names, the internal structure
 - **No blocked-aisle exception yet.** The brief's examples include "a blocked aisle", and the aisle controller is the mechanism that would handle it. One option: an override that closes an aisle for a time window, which every policy must route around. It is not built, and adding it is the team's call.
 - **The interview isn't logged.** The proposal cites "confirmed by interview, 24 Nov", but the 07 Tracker Interviews tab has no I-01 row. Scene 1 and report section 1 need the quote.
 - **The LKR wage figure** for the overtime impact number. It comes from 04 Pitch or the team, and is labelled as an assumption either way.
-- **Volume calibration needed before KPI runs:** at the size probe's 1,600 lines/hour, FIFO finished only 1,406 of 4,308 tasks in 8 hours, so the floor is badly overloaded. The full-simulation plan must calibrate order volume as §5.3 describes (normal day about 75% busy) before any KPI numbers mean anything.
+- **Volume calibration (done 5 Dec):** at the size probe's 1,600 lines/hour, FIFO finished only 1,406 of 4,308 tasks in 8 hours. Calibration (§5.3) now sets `normal` at 334 and `peak` at 912 lines an hour. The team chose peak's 90% floor over the CBSL ratio, so the report calls peak a stress setting.
+- **Long invoices:** 37.4% of UCI invoices have more than 20 products and are left out of the order shape (§5.3). Splitting them across several pick lists would keep them. The team decides whether that is worth doing.
 - **A team ownership agreement:** a short written note that the four authors own Swarmshift jointly and must all agree before it is relicensed or entered in another competition. Future competitions' own rules (such as "created specifically for" clauses) decide eligibility, not the licence.
 - **Hugging Face free-tier rules** for sleeping and CPU need checking before the API is hosted there.
 
@@ -828,7 +880,7 @@ Also left to the builder: the exact pydantic field names, the internal structure
 - NEXUS 2026 organisers (Rotaract Club of the University of Moratuwa), *Round 2 Brief: DEVELOP: Build & Validate Your Solution*, received 2 Dec 2026 (PDF in the team Drive folder)
 - Gue, Meller & Skufca (2006), narrow-aisle picker blocking: https://lin-web.clarkson.edu/~jskufca/aislesk.pdf
 - Poissonnier et al. (2019), ant traffic under crowding: https://elifesciences.org/articles/48945
-- UCI Online Retail II: https://archive.ics.uci.edu/dataset/502/online+retail+ii
-- CBSL Monthly Economic Indicators: https://www.cbsl.gov.lk/sites/default/files/cbslweb_documents/statistics/mei/MEI_202609_e.pdf
+- Chen, D. (2012), *Online Retail II*, UCI Machine Learning Repository, CC BY 4.0: https://archive.ics.uci.edu/dataset/502/online+retail+ii
+- Central Bank of Sri Lanka, *Monthly Economic Indicators*, September 2026, table 13 (Port Services; data from the Sri Lanka Ports Authority): https://www.cbsl.gov.lk/sites/default/files/cbslweb_documents/statistics/mei/MEI_202609_e.pdf
 - Aisle-sharing practice and guidance: Britsafe, https://www.britsafe.org/safety-management/2025/keeping-people-safe-around-material-handling-equipment-at-peak-times; Cisco-Eagle, https://www.cisco-eagle.com/blog/2012/06/22/protecting-order-pickers-in-rack-aisles/; Safe Work Australia, https://www.safeworkaustralia.gov.au/sites/default/files/2021-04/Traffic%20management%20guide%20for%20warehousing.PDF
 - SciPy `linear_sum_assignment`: https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.linear_sum_assignment.html

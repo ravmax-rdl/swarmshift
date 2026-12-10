@@ -8,6 +8,7 @@ const plain: RunParams = {
   absent_pct: null,
   scans_missing_pct: null,
   overrides: null,
+  orders_file: null,
 };
 
 test("a run with the scenario's own settings adds nothing to its label", () => {
@@ -41,4 +42,10 @@ test("the agent count leaves out the absent and says how many", () => {
   const tl = { agents, absent: (a: string) => a === "W02" };
   expect(agentCount(tl)).toBe("3 agents · 1 absent");
   expect(agentCount({ agents, absent: () => false })).toBe("4 agents");
+});
+
+test("an imported orders file is named in the label", () => {
+  expect(runNotes({ ...plain, orders_file: "orders.csv#1a2b3c4d" })).toBe(
+    " · orders from orders.csv",
+  );
 });

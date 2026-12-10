@@ -27,6 +27,9 @@ temporary_search_factor: {value: 1.5, source: assumption}  # temporary staff sea
 temporary_pick_factor: {value: 1.15, source: assumption}  # and pick 15% slower
 radio_in_s: {value: 180, source: assumption}  # a free person whose done scan was lost
 breakdown_report_s: {value: 120, source: assumption}  # until the system hears of a breakdown
+trolley_lines: {value: 20, source: assumption}
+sku_unit_kg: {values: [0.5, 2.0, 8.0], shares: [0.6, 0.3, 0.1], source: assumption}
+heavy_list_kg: {value: 25, source: assumption}
 """
 
 
@@ -87,3 +90,18 @@ def test_data_quality_assumptions():
         1.15,
     )
     assert (a.radio_in_s, a.breakdown_report_s) == (180, 120)
+
+
+def test_demand_and_fairness_values(tmp_path):
+    p = tmp_path / "a.yaml"
+    p.write_text(YAML)
+    a = load_assumptions(p)
+    assert (a.trolley_lines, a.heavy_list_kg) == (20, 25)
+    assert (a.sku_unit_kg, a.sku_unit_kg_shares) == ((0.5, 2.0, 8.0), (0.6, 0.3, 0.1))
+
+
+def test_weights_need_one_share_each(tmp_path):
+    p = tmp_path / "a.yaml"
+    p.write_text(YAML.replace("shares: [0.6, 0.3, 0.1]", "shares: [0.6, 0.4]"))
+    with pytest.raises(ValueError, match="one share, at least 0, per weight"):
+        load_assumptions(p)

@@ -36,8 +36,17 @@ def ctx(seed: int = 0) -> PolicyContext:
     )
 
 
-def person(pid="W01", node="depot", role="pick", licences=("pick",), riding=None) -> PersonView:
-    return PersonView(id=pid, licences=frozenset(licences), role=role, node=node, riding=riding)
+def person(
+    pid="W01", node="depot", role="pick", licences=("pick",), riding=None, heavy_in_row=0
+) -> PersonView:
+    return PersonView(
+        id=pid,
+        licences=frozenset(licences),
+        role=role,
+        node=node,
+        riding=riding,
+        heavy_in_row=heavy_in_row,
+    )
 
 
 def task(
@@ -50,6 +59,7 @@ def task(
     end="",
     vehicle=None,
     due_ms=None,
+    heavy=False,
 ) -> TaskView:
     return TaskView(
         id=tid,
@@ -63,11 +73,19 @@ def task(
         end=end,
         due_ms=due_ms,
         vehicle=vehicle,
+        heavy=heavy,
     )
 
 
 def state(
-    *tasks, now_ms=0, free=(), occupancy=None, vehicles_free=None, trucks=None, backout=()
+    *tasks,
+    now_ms=0,
+    free=(),
+    occupancy=None,
+    vehicles_free=None,
+    trucks=None,
+    backout=(),
+    shift_end_ms=None,
 ) -> ObservedState:
     return ObservedState(
         now_ms=now_ms,
@@ -77,6 +95,7 @@ def state(
         vehicles_free=dict(vehicles_free or {}),
         trucks=dict(trucks or {}),
         backout=frozenset(backout),
+        shift_end_ms=shift_end_ms,
     )
 
 

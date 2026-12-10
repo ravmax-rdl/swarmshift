@@ -1,0 +1,5 @@
+# Demo only (scene 4): the peak day with the breakdown and 20% missing scans together.
+# Not part of the grid, and no KPI claims rest on it (spec §5.3).
+name: faults
+extends: breakdown.yaml
+scans_missing: 0.2

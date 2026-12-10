@@ -165,7 +165,7 @@ def test_a_1_1_header_without_policy_params_still_loads():
 def test_schema_version():
     from swarmshift.log.models import SCHEMA_VERSION
 
-    assert SCHEMA_VERSION == "1.4.0"
+    assert SCHEMA_VERSION == "1.5.0"
 
 
 NEW_EVENTS = [
@@ -327,3 +327,44 @@ def test_a_1_3_log_still_loads():
     assert log.header.schema_version == "1.3.0"
     assert log.summary.wrong_location_picks is None and log.summary.unseen_picker_catches is None
     assert all(a.absent is None for a in log.header.agents)
+
+
+def test_place_event_round_trips():
+    from pydantic import TypeAdapter
+
+    from swarmshift.log.models import Event
+
+    raw = {
+        "type": "place",
+        "t": 40_000,
+        "task": "PA0007",
+        "sku": "S0412",
+        "slots": ["A03.s04", "A11.s19"],
+        "rule": "scatter",
+        "reason": "A03 is busy: 3 pickers · split across A03 and A11",
+    }
+    event = TypeAdapter(Event).validate_python(raw)
+    assert event.model_dump(exclude_none=True) == raw
+
+
+def test_summary_groups_and_orders_file_round_trip():
+    from swarmshift.log.models import GroupTasks, RunParams, RunSummary
+
+    summary = RunSummary(
+        idle_while_queued_ms=0,
+        blocked_ms=0,
+        tasks_created=0,
+        tasks_done=0,
+        tasks_unfinished=0,
+        groups={"temporary": GroupTasks(tasks_done=40, heavy_done=6)},
+    )
+    again = RunSummary.model_validate_json(summary.model_dump_json())
+    assert again.groups["temporary"] == GroupTasks(tasks_done=40, heavy_done=6)
+    params = RunParams(orders_pct=100, orders_file="export.csv#1a2b3c4d")
+    assert params.orders_file == "export.csv#1a2b3c4d"
+
+
+def test_a_1_4_log_still_loads():
+    log = read_log(Path("tests/fixtures/log-1.4.0.json.gz"))
+    assert log.header.schema_version == "1.4.0"
+    assert log.summary.groups is None and log.header.params.orders_file is None

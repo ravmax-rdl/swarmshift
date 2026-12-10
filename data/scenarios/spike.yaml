@@ -1,0 +1,6 @@
+# Peak, plus order arrivals at +60% for 60 minutes from 10:30 (spec §5.4; assumption).
+name: spike
+extends: peak.yaml
+orders:
+  surges:
+    - {from: "10:30", minutes: 60, factor: 1.6}

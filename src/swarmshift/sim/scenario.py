@@ -5,6 +5,9 @@ off, so a pick-only scenario stays pick-only: `vehicles`, `replenish`, `inbound`
 `outbound` and `counts`. Faults are off by default too: `absent` and `scans_missing`
 (shares, at most half), `breaks`, `breakdowns` and `overrides`. Times in sections are clock
 times ("HH:MM") on the shift's day.
+
+A file may say `extends: peak.yaml`: its mappings merge into the base's key by key, and
+lists and plain values replace the base's.
 """
 
 from __future__ import annotations
@@ -54,17 +57,34 @@ class PersonSpec(_Model):
         return self
 
 
+class SurgeSpec(_Model):
+    """Order arrivals multiplied by `factor` for `minutes` from a clock time."""
+
+    from_: Clock = Field(alias="from", pattern=CLOCK)
+    minutes: int = Field(gt=0)
+    factor: float = Field(gt=0)
+
+
 class OrderSpec(_Model):
     lines_per_hour: float = Field(ge=0)
-    lines_per_order: tuple[int, int]
+    lines_per_order: tuple[int, int] | None = None  # the old generator's uniform range
+    demand: Path | None = None  # a demand profile: order shape and arrival curve from data
+    surges: list[SurgeSpec] = []
 
     @field_validator("lines_per_order")
     @classmethod
-    def _ordered_range(cls, v: tuple[int, int]) -> tuple[int, int]:
-        lo, hi = v
-        if not 1 <= lo <= hi:
+    def _ordered_range(cls, v: tuple[int, int] | None) -> tuple[int, int] | None:
+        if v is not None and not 1 <= v[0] <= v[1]:
             raise ValueError("lines_per_order must be [lo, hi] with 1 <= lo <= hi")
         return v
+
+    @model_validator(mode="after")
+    def _shape(self) -> OrderSpec:
+        if self.lines_per_order is None and self.demand is None:
+            raise ValueError("orders need lines_per_order or demand")
+        if self.surges and self.demand is None:
+            raise ValueError("surges need a demand profile")
+        return self
 
 
 class VehiclesSpec(_Model):
@@ -292,13 +312,72 @@ def check_overrides(overrides: list, spec: ScenarioSpec, layout: Layout) -> None
                 )
 
 
+# Paths a scenario file may set, each resolved against the folder of the file that sets it.
+PATH_KEYS: tuple[tuple[str, ...], ...] = (("layout",), ("assumptions",), ("orders", "demand"))
+
+
+def _merge(base: dict, child: dict) -> dict:
+    """The child's mappings merge into the base's key by key; anything else replaces."""
+    out = dict(base)
+    for key, value in child.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _merge(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
+def _read(path: Path, chain: tuple[Path, ...] = ()) -> tuple[dict, list[Path]]:
+    """A scenario file merged over the files it extends, and those files, nearest first."""
+    if path in chain:
+        names = " -> ".join(p.name for p in (*chain, path))
+        raise ValueError(f"scenarios extend each other in a cycle: {names}")
+    if chain and not path.exists():
+        raise ValueError(f"{chain[-1].name} extends {path.name}, which does not exist")
+    raw = yaml.safe_load(path.read_text()) or {}
+    for keys in PATH_KEYS:
+        section = raw
+        for key in keys[:-1]:
+            section = section.get(key) if isinstance(section.get(key), dict) else {}
+        if keys[-1] in section:
+            section[keys[-1]] = str((path.parent / section[keys[-1]]).resolve())
+    parent = raw.pop("extends", None)
+    if parent is None:
+        return raw, []
+    base_path = (path.parent / parent).resolve()
+    if "name" not in raw:
+        raise ValueError(f"{path.name} extends {base_path.name} and must give its own name")
+    base, bases = _read(base_path, (*chain, path))
+    return _merge(base, raw), [base_path, *bases]
+
+
+def scenario_sources(path: Path) -> list[Path]:
+    """The files a scenario reads besides itself, its layout and its assumptions: the files
+    it extends, nearest first, then its demand profile if it has one."""
+    raw, bases = _read(Path(path).resolve())
+    demand = (raw.get("orders") or {}).get("demand")
+    return bases + ([Path(demand)] if demand else [])
+
+
+SCENARIOS = Path("data/scenarios")  # the shipped scenarios, found by name
+
+
+def find_scenario(name: str, folder: Path = SCENARIOS) -> Path:
+    """A scenario file, given its path or its name in `folder` (`peak` for peak.yaml)."""
+    path = Path(name)
+    if path.is_file():
+        return path
+    named = folder / f"{name}.yaml"
+    if path.name == name and not path.suffix and named.is_file():
+        return named
+    known = ", ".join(sorted(p.stem for p in folder.glob("*.yaml")))
+    raise ValueError(f"no scenario '{name}': give a scenario file, or one of {known}")
+
+
 def load_scenario(path: Path) -> ScenarioSpec:
-    """Load a scenario; `layout` and `assumptions` resolve relative to the scenario file."""
-    path = Path(path)
-    raw = yaml.safe_load(path.read_text())
-    base = path.resolve().parent
-    raw["layout"] = (base / raw["layout"]).resolve()
-    raw["assumptions"] = (base / raw["assumptions"]).resolve()
+    """Load a scenario, merged over any file it `extends`. Paths resolve against the folder
+    of the file that sets them."""
+    raw, _ = _read(Path(path).resolve())
     spec = ScenarioSpec.model_validate(raw)
     _check_floor(spec)
     return spec

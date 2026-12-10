@@ -81,6 +81,17 @@ class Estimator:
     def travel_s(self, a: str, b: str, speed_mps: float | None = None) -> float:
         return self.metres(a, b) / (speed_mps or self.speed_mps)
 
+    def feed_s(self, source: str, face: str) -> float:
+        """Driving from an overflow pallet to the face it refills, at reach-truck speed.
+        0 when the pallet sits before the face in the same lane, since one pass lifts and
+        lowers; otherwise from the source lane's exit to the face lane's entry."""
+        a, b = source.split(".")[0], face.split(".")[0]
+        if a == b:
+            slots = self.layout.aisle(a).slots
+            if slots.index(source) <= slots.index(face):
+                return 0.0
+        return self.travel_s(self._aisle(a)[1], self.entry(b), self._vehicles["reach_truck"][0])
+
     def speed_for(self, vehicle: str | None) -> float:
         """Open-floor speed of the mover a task needs: its vehicle, or walking."""
         return self.speed_mps if vehicle is None else self._vehicles[vehicle][0]

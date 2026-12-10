@@ -9,6 +9,14 @@ class j with P_ij = s_j² / (s_j² + θ_ij²), and the dispatcher offers the lic
 with the highest P that has waiting work. Doing a class lowers that threshold by ξ and
 raises the person's others by φ, within bounds, so people drift toward the work that
 needs them. Equal P is settled by the run's seeded tie-break stream.
+
+The reserve pool (spec §5.5): the R people with the most licences who hold the count
+licence and another keep counting while the total stimulus over every class is below Ŝ.
+They are released above Ŝ and go back below 0.8·Ŝ.
+
+Fairness limits come first (spec §5.5): after `heavy_cap` heavy tasks in a row a person
+is offered light work if any waits, and a heavy task that would end after the shift is
+not offered while other work waits. Both are soft, so nobody idles while work waits.
 """
 
 from __future__ import annotations
@@ -24,6 +32,7 @@ from swarmshift.policies.estimate import Estimator
 from swarmshift.policies.swarmshift.params import SwarmshiftParams
 
 URGENCY_HORIZON_MIN = 30.0  # slack at which a task starts to count as urgent
+RESERVE_RETURN = 0.8  # the pool goes back to counting below this share of Ŝ
 
 CLASS_LABELS = {
     "pick": "Pick",
@@ -41,12 +50,20 @@ def _label(cls: str) -> str:
 
 class Dispatcher:
     def __init__(
-        self, params: SwarmshiftParams, ties: np.random.Generator, estimator: Estimator
+        self,
+        params: SwarmshiftParams,
+        ties: np.random.Generator,
+        estimator: Estimator,
+        roster: tuple[PersonView, ...] = (),
     ) -> None:
         self.p = params
         self.ties = ties
         self.est = estimator
         self._theta: dict[str, dict[str, float]] = {}
+        counters = [p for p in roster if "count" in p.licences and len(p.licences) > 1]
+        counters.sort(key=lambda p: (-len(p.licences), p.id))
+        self.pool = frozenset(p.id for p in counters[: params.reserve_size])
+        self.counting = True  # the pool starts out counting
 
     def _thresholds(self, person: PersonView) -> dict[str, float]:
         if person.id not in self._theta:
@@ -85,6 +102,18 @@ class Dispatcher:
     def stimulus(self, state: ObservedState, cls: str) -> float:
         return self._stimulus(state, [t for t in state.waiting if t.cls == cls])
 
+    def total_stimulus(self, state: ObservedState) -> float:
+        return sum(self.stimulus(state, cls) for cls in sorted({t.cls for t in state.waiting}))
+
+    def _reserve(self, state: ObservedState) -> float:
+        """Release the pool above Ŝ, bring it back below 0.8·Ŝ; the total stimulus."""
+        total = self.total_stimulus(state)
+        if self.counting and total > self.p.reserve_release:
+            self.counting = False
+        elif not self.counting and total < RESERVE_RETURN * self.p.reserve_release:
+            self.counting = True
+        return total
+
     def record(self, person: PersonView, cls: str) -> None:
         thresholds = self._thresholds(person)
         for k in thresholds:
@@ -96,12 +125,22 @@ class Dispatcher:
     def choose(
         self, state: ObservedState, person: PersonView, is_open: Callable[[str], bool]
     ) -> Choice | None:
-        by_class: dict[str, list[TaskView]] = defaultdict(list)
-        for t in state.waiting:
-            if can_take(state, person, t):
-                by_class[t.cls].append(t)
-        if not by_class:
+        offered = [t for t in state.waiting if can_take(state, person, t)]
+        total = self._reserve(state)
+        if not offered:
             return None
+        counts = [t for t in offered if t.cls == "count"]
+        if person.id in self.pool and self.counting and counts:
+            task = min(counts, key=lambda t: (t.created_ms, t.id))
+            release = self.p.reserve_release
+            reason = (
+                f"{_label('count')} · reserve pool · total stimulus {total:.0f} below {release:.0f}"
+            )
+            return Choice(task.id, reason, {"S.total": total, "S.release": release})
+        offered, note = self._fair(state, person, offered)
+        by_class: dict[str, list[TaskView]] = defaultdict(list)
+        for t in offered:
+            by_class[t.cls].append(t)
         rows: dict[str, tuple[float, float, float]] = {}  # cls -> (P, s, theta)
         for cls in sorted(by_class):
             s, theta = self._stimulus(state, by_class[cls]), self.threshold(person, cls)
@@ -125,10 +164,30 @@ class Dispatcher:
         if others:
             p2, c2 = min(others, key=lambda pc: (-pc[0], pc[1]))  # highest P, then name
             reason += f" (next: {_label(c2)} {p2:.2f})"
+        reason += note
         scores: dict[str, float] = {}
         for c, (p, s, theta) in rows.items():
             scores |= {f"P.{c}": p, f"s.{c}": s, f"theta.{c}": theta}
         return Choice(task_id=task.id, reason=reason, scores=scores)
+
+    def _fair(
+        self, state: ObservedState, person: PersonView, tasks: list[TaskView]
+    ) -> tuple[list[TaskView], str]:
+        """The tasks the fairness limits leave, and the note for the reason line."""
+        note = ""
+        light = [t for t in tasks if not t.heavy]
+        if person.heavy_in_row >= self.p.heavy_cap and light and len(light) < len(tasks):
+            tasks, note = light, f" · fairness: {person.heavy_in_row} heavy in a row"
+        if state.shift_end_ms is not None:
+            in_time = [t for t in tasks if not (t.heavy and self._ends_late(state, person, t))]
+            if in_time and len(in_time) < len(tasks):
+                tasks, note = in_time, " · fairness: shift ends soon"
+        return tasks, note
+
+    def _ends_late(self, state: ObservedState, person: PersonView, task: TaskView) -> bool:
+        assert state.shift_end_ms is not None
+        busy_s = self.est.to_start_s(person.node, task) + self.est.task_s(task)
+        return state.now_ms + busy_s * 1000 > state.shift_end_ms
 
     def _score(self, state: ObservedState, person: PersonView, task: TaskView) -> float:
         """Age in seconds, less λ times the travel to the task's start."""

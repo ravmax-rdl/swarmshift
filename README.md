@@ -44,7 +44,7 @@ Machine-learning models forecast the next 30 minutes of work, predict task times
 
 ## How it works
 
-The simulation now has every class of work in these figures: picks, replenishment, putaway, unloading, loading and cycle counts. Fig 5's driver's check works today, and so do the missed scans it exists for: on `peak` with 20% of scans missing and 15% of staff absent, it caught 10 pickers the data missed (seed 0). The [Status](#status) table says which parts work today.
+The simulation now has every class of work in these figures: picks, replenishment, putaway, unloading, loading and cycle counts. Fig 5's driver's check works today, and so do the missed scans it exists for: on `scans20`, where 20% of scans go missing, it caught 15 pickers the data missed (seed 0). The [Status](#status) table says which parts work today.
 
 **Aisles are single file.** Each aisle is a one-way lane of slots, one per bay, and a picker stopped at a face blocks everyone behind them (Fig 1). Blocking isn't a formula we chose. It comes out of the simulation, so the throughput curve and the best cap are results we measure.
 
@@ -77,7 +77,7 @@ In Fig 4, the bench is the real floor and the table behind it is the reported pi
   </picture>
 </p>
 
-**Trucks and pickers never share an aisle.** Under Swarmshift, a truck enters an aisle only when the aisle has no observed pickers, and the gate holds new pickers while the truck is there. The observed count can be wrong, so the driver still looks down the aisle before going in, as drivers do today. In Fig 5 the dial reads 0, but W14 is inside with a missed check-in scan. The truck waits, and a `safety_check` event records the picker the data missed, so the log counts how often the data alone would have got it wrong. The baselines keep today's mixed traffic.
+**Trucks and pickers never share an aisle.** Under Swarmshift, a truck enters an aisle only when the aisle has no observed pickers, and the gate holds new pickers while the truck is there. The observed count can be wrong, so the driver still looks down the aisle before going in, as drivers do today. In Fig 5 the dial reads 0, but W14 is inside with a missed check-in scan. The truck waits, and a `safety_check` event records the picker the data missed, so the log counts how often the data alone would have got it wrong. It works the other way too. After a lost check-out the data can still count a picker who has left, and if the driver finds the aisle empty, they say so and the system drops the stale record instead of holding the truck. The baselines keep today's mixed traffic.
 
 <p align="center">
   <picture>
@@ -114,10 +114,11 @@ Each run writes a self-contained event log: the layout, every move, wait, pick a
 
 | Command | What it does |
 | --- | --- |
-| `swarmshift run --scenario … --policy fifo --seed N [--orders-pct 130] [--param k_star=2] [--set staff_absent=0.15] [--overrides o.yaml] -o out.json.gz` | Simulate one shift under `fifo`, `greedy`, `hungarian` or `swarmshift` and write its log (seeds 0–999, order volume 50–200%; `--param` overrides one of the policy's parameters; `--set` replaces the scenario's `staff_absent` or `scans_missing` share, 0 to 0.5, or its `orders`, 0.5 to 2; `--overrides` adds a YAML list of supervisor overrides) |
+| `swarmshift run --scenario peak --policy fifo --seed N [--orders-pct 130] [--param k_star=2] [--set staff_absent=0.15] [--overrides o.yaml] -o out.json.gz` | Simulate one shift under `fifo`, `greedy`, `hungarian` or `swarmshift` and write its log (`--scenario` takes a name in `data/scenarios` or a file; seeds 0–999, order volume 50–200%; `--param` overrides one of the policy's parameters; `--set` replaces the scenario's `staff_absent` or `scans_missing` share, 0 to 0.5, or its `orders`, 0.5 to 2; `--overrides` adds a YAML list of supervisor overrides; `--orders o.csv [--locations l.csv]` replaces the generated orders with a WMS export, see [Data](#data)) |
 | `swarmshift serve [--runs runs] [--static web/dist] [--scenarios data/scenarios]` | Serve logs at `/api/runs`, new runs at `POST /api/runs`, and the viewer at `/` |
 | `swarmshift log schema -o schema.json` | Write the log's JSON Schema; the viewer's types are generated from it |
 | `swarmshift index --runs DIR` | List the runs in a folder as `index.json` |
+| `swarmshift data fetch`, then `swarmshift data build` | Download UCI Online Retail II and rebuild the demand profile from it |
 
 The viewer can also open a log file you drop on the page, or `?log=<url>`.
 
@@ -125,7 +126,7 @@ The viewer can also open a log file you drop on the page, or `?log=<url>`.
 
 | Part | State |
 | --- | --- |
-| Floor geometry, single-file lanes, FIFO policy, event log (schema v1.4.0), KPI counters, CLI | Working, covered by tests and three golden logs |
+| Floor geometry, single-file lanes, FIFO policy, event log (schema v1.5.0), KPI counters, CLI | Working, covered by tests and three golden logs |
 | Replay viewer (React and PixiJS): floor, playback, run picker, file drop | Working, with an end-to-end browser test |
 | Local API, `serve` and `demo` | Working |
 | CI on Linux and Windows; deploys to Cloudflare Pages and a Hugging Face Space | Written; deploys switch on once the accounts are set up |
@@ -133,7 +134,7 @@ The viewer can also open a log file you drop on the page, or `?log=<url>`.
 | Docks, bulk reserve, overflow slots and the vehicle pool; replenishment, inbound unloading and putaway, outbound loading with truck cut-offs, the cycle-count sweep | Working on the `tiny-full` and `peak` scenarios; the viewer draws vehicles and riders |
 | Time separation, the driver's check and back-out (Swarmshift only) | Working; tests check that trucks and pickers never share an aisle under Swarmshift |
 | Scans and what the system learns from them, wrong stock records and the counts that fix them, duplicate scans and count mismatches, breakdowns, absences, breaks, temporary staff and supervisor overrides | Working, with every fault at its bound tested under each policy; the viewer shows breaks, searches, down vehicles and absences |
-| The other five scenarios, order data and volume calibration; the overflow placer and the reserve pool | Next |
+| Orders shaped by UCI Online Retail II, volume calibration, all eight scenarios and the CSV order import; Swarmshift's reserve pool, fairness limits and overflow placer | Working, covered by tests; KPI results wait for the full grid |
 | Running a new scenario from the viewer (`POST /api/runs`, a run form, order volume) | Working locally, with API and browser tests; hosted once the deploys are on |
 | Forecaster, task-time model, scan anomaly detector, Optuna tuning; each kept only if a test shows a gain | 5–8 Dec |
 | Test results for a normal and a stress scenario against FIFO | 8 Dec |
@@ -166,10 +167,53 @@ The figures are built with one script each in `docs/figures/`: `node docs/figure
 
 The logo files in `docs/brand/` come from the team's Figma file. The viewer uses copies in `web/public/` (`logo.svg` and `favicon.svg`), so update both when the logo changes.
 
-## Data and third-party material
+## Data
 
-- **Data:** synthetic layouts and staffing, labelled as assumptions in `data/`. Later sprints add order demand from [UCI Online Retail II](https://archive.ics.uci.edu/dataset/502/online+retail+ii) (CC BY 4.0) and peak profiles from the Central Bank of Sri Lanka's Monthly Economic Indicators. No real worker data is used.
-- **Libraries:** SimPy, NumPy, SciPy, pydantic, FastAPI, React, PixiJS, Vite, and json-schema-to-typescript.
+Every person, SKU and layout in the simulation is synthetic, and the assumptions are labelled in `data/assumptions.yaml` and the scenario files. No real worker data is used. Two public sources shape the work.
+
+**Orders** follow [UCI Online Retail II](https://archive.ics.uci.edu/dataset/502/online+retail+ii) (Chen, 2012, CC BY 4.0), two years of invoices from a UK online retailer. The simulation reads one file derived from it, `data/demand/uci-online-retail-ii.json`: the 4,000 most-ordered products, how many products each invoice has, and the share of invoices in each half hour of the trading day. The fastest movers sit nearest the front of the floor. To rebuild the file from the source:
+
+```sh
+uv run swarmshift data fetch   # download the zip to data/raw/uci/ and check its SHA-256
+uv run swarmshift data build   # write data/demand/uci-online-retail-ii.json
+```
+
+`build` drops cancellations, returns and codes that aren't products, such as postage. A trolley holds 20 lines and 37.4% of invoices have more, so orders follow the other invoices and average 9 lines.
+
+**Volumes** come from the simulation itself. `scripts/calibrate.py` searches for each day's order volume on training seeds 100 to 109, which no reported result uses, and writes `data/demand/calibration.json`:
+
+| Scenario | Lines an hour | FIFO pickers busy |
+| --- | --- | --- |
+| `normal` | 334 | 75.7% (target 75%) |
+| `peak` | 912 | 89.9% (target 90%) |
+
+Peak's order volume is a stress setting, not a measured season. The seasonality we can measure is at the Port of Colombo: in 2025 its busiest month handled 1.09 times the containers of the mean month ([CBSL Monthly Economic Indicators, September 2026](https://www.cbsl.gov.lk/sites/default/files/cbslweb_documents/statistics/mei/MEI_202609_e.pdf), table 13, data from the Sri Lanka Ports Authority). That factor raises peak's inbound pallets from 18 to 20 a truck. Normal volume times 1.09 left FIFO pickers only 62% busy, because peak has 22 people picking to normal's 16, so the team set peak's orders by the design's 90% floor instead. CBSL's table prints only September and the year to date, so the 12 months in `data/demand/cbsl-port.yaml` are read from the chart beside it. They match both printed totals within 0.02%.
+
+**Scenarios** live in `data/scenarios/`, and each one after `normal` and `peak` extends `peak` in a few lines:
+
+| Scenario | What it is |
+| --- | --- |
+| `normal` | 18 pickers at normal volume |
+| `peak` | 24 pickers (6 of them temporary), 6 reach-truck and 4 forklift drivers, peak volume |
+| `absent15` | peak with 15% of people absent, drawn per seed |
+| `scans20` | peak with 20% of scans missing |
+| `spike` | peak with orders at +60% for an hour from 10:30 |
+| `breakdown` | peak with reach truck RT3 down from 09:30 to 11:30 |
+| `faults` | the breakdown and the missing scans together, for the demo only |
+| `large` | peak on a 40-aisle floor, to show the simulation scales; no results rest on it |
+
+**Your own orders.** `swarmshift run` takes a WMS export in place of generated orders:
+
+```sh
+uv run swarmshift run --scenario peak --policy swarmshift --seed 0 \
+  --orders data/samples/orders.csv --locations data/samples/locations.csv -o sample.json.gz
+```
+
+`orders.csv` has one row per order line: `order_id, sku, qty, created_at`, where `created_at` is `HH:MM`, `HH:MM:SS` or an ISO date-time. The optional location master gives the face of each of the export's codes: `sku, aisle, bay, side, level`, with bays and levels counted from 1. Without it, `sku` must be one of the layout's own SKUs (`S0001`…). Orders from before the shift wait at 06:00 as the overnight backlog. Orders after it ends are left out, and the command says how many. A file that doesn't fit exits with code 2 and names the row and column. The samples in `data/samples/` are 300 orders drawn from the UCI profile by `scripts/make_sample_orders.py`.
+
+## Third-party material
+
+- **Libraries:** SimPy, NumPy, SciPy, pydantic, FastAPI, React, PixiJS, Vite, and json-schema-to-typescript; openpyxl reads the UCI workbook in `data build` only.
 - **Figures:** drawn with the isometric kit from [anatomy](https://github.com/wheresryan22/anatomy) (MIT), vendored in `docs/figures/kit/` with its licence.
 - **Badges:** [m3 Markdown Badges](https://github.com/ziadOUA/m3-Markdown-Badges).
 - **AI tools:** we used Claude (Anthropic) to help design and write the code and documents. We review and test everything it produces.

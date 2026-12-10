@@ -17,6 +17,7 @@ export interface RunLog {
     | PickEvent
     | ScanEvent
     | OverrideEvent
+    | PlaceEvent
     | GateEvent
     | HandleEvent
     | VehicleEvent
@@ -122,6 +123,19 @@ export interface OverrideEvent {
   t: number;
   type: "override";
 }
+/**
+ * Added in 1.5.0: where an overflow pallet goes. `nearest` is the baselines' slot;
+ * Swarmshift keeps it in one `larder` slot near its face or splits it (`scatter`).
+ */
+export interface PlaceEvent {
+  reason: string;
+  rule: "nearest" | "larder" | "scatter";
+  sku: string;
+  slots: string[];
+  t: number;
+  task: string;
+  type: "place";
+}
 export interface GateEvent {
   aisle: string;
   state: "open" | "closed" | "truck" | "backout";
@@ -151,10 +165,13 @@ export interface VehicleEvent {
   vehicle: string;
 }
 /**
- * Added in 1.3.0: the driver's look down the aisle found pickers the data missed.
+ * Added in 1.3.0: the driver's look down the aisle found pickers the data missed. Since
+ * 1.5.0 it can also find the aisle empty while the data still places pickers in it (a lost
+ * check-out): those are `stale`, and the system takes them out of the aisle.
  */
 export interface SafetyCheckEvent {
   aisle: string;
+  stale: string[] | null;
   t: number;
   truck: string;
   type: "safety_check";
@@ -204,7 +221,7 @@ export interface KpiEvent {
 export interface RunHeader {
   agents: AgentInfo[];
   assumptions: {
-    [k: string]: number;
+    [k: string]: number | number[];
   };
   layout: LogLayout;
   params: RunParams | null;
@@ -243,6 +260,7 @@ export interface LayoutNode {
 }
 export interface RunParams {
   absent_pct: number | null;
+  orders_file: string | null;
   orders_pct: number;
   overrides:
     | {
@@ -261,6 +279,9 @@ export interface RunSpecInfo {
 }
 export interface RunSummary {
   blocked_ms: number;
+  groups: {
+    [k: string]: GroupTasks;
+  } | null;
   idle_people_ms: number | null;
   idle_vehicles_ms: number | null;
   idle_while_queued_ms: number;
@@ -272,4 +293,11 @@ export interface RunSummary {
   tasks_unfinished: number;
   unseen_picker_catches: number | null;
   wrong_location_picks: number | null;
+}
+/**
+ * Added in 1.5.0: tasks one worker group finished, and how many were heavy.
+ */
+export interface GroupTasks {
+  heavy_done: number;
+  tasks_done: number;
 }

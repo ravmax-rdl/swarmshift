@@ -92,7 +92,9 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command")
 
     run = commands.add_parser("run", help="simulate one shift and write its event log")
-    run.add_argument("--scenario", type=Path, required=True)
+    run.add_argument(
+        "--scenario", required=True, help="a scenario file, or a name in data/scenarios (peak)"
+    )
     run.add_argument("--policy", default="fifo")
     run.add_argument("--seed", type=_seed, default=0)
     run.add_argument(
@@ -116,6 +118,19 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--overrides", type=Path, metavar="FILE", help="a YAML list of supervisor overrides"
     )
+    run.add_argument(
+        "--orders",
+        type=Path,
+        metavar="CSV",
+        help="order lines from a WMS export, in place "
+        "of generated orders: order_id, sku, qty, created_at",
+    )
+    run.add_argument(
+        "--locations",
+        type=Path,
+        metavar="CSV",
+        help="the export's location master: sku, aisle, bay, side, level (bays and levels from 1)",
+    )
     run.add_argument("-o", "--out", type=Path, required=True)
 
     log = commands.add_parser("log", help="event-log tools")
@@ -125,6 +140,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     index = commands.add_parser("index", help="write index.json listing the runs in a folder")
     index.add_argument("--runs", type=Path, required=True)
+
+    data = commands.add_parser("data", help="download and build the demand data")
+    data_commands = data.add_subparsers(dest="data_command", required=True)
+    fetch = data_commands.add_parser("fetch", help="download UCI Online Retail II")
+    fetch.add_argument("--dest", type=Path, default=Path("data/raw/uci/online_retail_ii.zip"))
+    build = data_commands.add_parser("build", help="build the demand profile from it")
+    build.add_argument("--zip", type=Path, default=Path("data/raw/uci/online_retail_ii.zip"))
+    build.add_argument(
+        "-o", "--out", type=Path, default=Path("data/demand/uci-online-retail-ii.json")
+    )
 
     serve = commands.add_parser("serve", help="serve run logs and the built viewer")
     demo = commands.add_parser("demo", help="make sure a run exists, then serve and open it")
@@ -177,11 +202,14 @@ def _cmd_demo(args: argparse.Namespace) -> int:
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
+    from pydantic import ValidationError
+
+    from swarmshift.demand.imports import CsvError
     from swarmshift.log.writer import write_log
     from swarmshift.policies.base import policy_names, policy_params
     from swarmshift.sim.engine import RunSpec, run
     from swarmshift.sim.overrides import run_overrides
-    from swarmshift.sim.scenario import load_scenario
+    from swarmshift.sim.scenario import find_scenario, load_scenario
 
     if args.policy not in policy_names():
         known = ", ".join(policy_names())
@@ -201,6 +229,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
             print(f"swarmshift run: --param wants NAME=VALUE, got '{item}'", file=sys.stderr)
             return 2
     try:
+        args.scenario = find_scenario(args.scenario)
         policy_params(args.policy, overrides)
         shares = dict(_set_pct(item) for item in args.set)
         scripted = _load_overrides(args.overrides) if args.overrides else ()
@@ -208,18 +237,55 @@ def _cmd_run(args: argparse.Namespace) -> int:
     except ValueError as exc:
         print(f"swarmshift run: {exc}", file=sys.stderr)
         return 2
-    spec = RunSpec(
-        scenario=args.scenario,
-        policy=args.policy,
-        seed=args.seed,
-        orders_pct=shares.get("orders", args.orders_pct),
-        policy_params=overrides,
-        absent_pct=shares.get("staff_absent"),
-        scans_missing_pct=shares.get("scans_missing"),
-        overrides=scripted,
-    )
-    result = run(spec)
+    try:
+        spec = RunSpec(
+            scenario=args.scenario,
+            policy=args.policy,
+            seed=args.seed,
+            orders_pct=shares.get("orders", args.orders_pct),
+            policy_params=overrides,
+            absent_pct=shares.get("staff_absent"),
+            scans_missing_pct=shares.get("scans_missing"),
+            overrides=scripted,
+            orders_csv=args.orders,
+            locations_csv=args.locations,
+        )
+        result = run(spec)
+    except ValidationError as exc:
+        message = exc.errors()[0]["msg"].removeprefix("Value error, ")
+        print(f"swarmshift run: {message}", file=sys.stderr)
+        return 2
+    except CsvError as exc:
+        print(f"swarmshift run: {exc}", file=sys.stderr)
+        return 2
     write_log(result.log, args.out)
+    if (got := result.imported) is not None:
+        start = load_scenario(args.scenario).shift.start
+        print(
+            f"{len(got.tasks)} orders from {args.orders.name}: {got.backlog} from before the "
+            f"shift, waiting at {start}; {got.after_shift} after the shift ends, left out"
+        )
+    return 0
+
+
+def _cmd_data(args: argparse.Namespace) -> int:
+    from swarmshift.demand import uci
+
+    try:
+        if args.data_command == "fetch":
+            print(uci.fetch(args.dest))
+            return 0
+        p = uci.build(args.zip, args.out)
+    except (OSError, ValueError) as exc:
+        print(f"swarmshift data: {exc}", file=sys.stderr)
+        return 1
+    except ImportError:
+        print("swarmshift data: build needs openpyxl; run `uv sync` to install it", file=sys.stderr)
+        return 1
+    print(
+        f"wrote {args.out}: {p.orders:,} orders, {len(p.skus):,} SKUs, "
+        f"{p.over_trolley_share:.1%} over {uci.TROLLEY_LINES} lines"
+    )
     return 0
 
 
@@ -244,6 +310,8 @@ def main(argv: list[str] | None = None) -> int:
 
         write_index(args.runs)
         return 0
+    if args.command == "data":
+        return _cmd_data(args)
     if args.command == "serve":
         return _serve(args)
     if args.command == "demo":

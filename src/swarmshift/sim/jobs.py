@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import replace
 
 from swarmshift.floor.layout import Aisle
-from swarmshift.log.models import HandleEvent, PickEvent, SafetyCheckEvent
+from swarmshift.log.models import HandleEvent, PickEvent, PlaceEvent, SafetyCheckEvent
 from swarmshift.log.writer import to_ms
 from swarmshift.observe.state import PersonView
 from swarmshift.sim.motion import Mover, SimGen
@@ -77,19 +78,32 @@ def lane_handle(
     world: World, mover: Mover, task: Task, slot: str, action: str, then=None
 ) -> SimGen:
     """Drive an aisle's lane end to end, handling at one slot on the way."""
-    aisle = world.layout.aisle(slot.split(".")[0])
+    yield from lane_stops(world, mover, task, [(slot, action, then)])
+
+
+def lane_stops(
+    world: World, mover: Mover, task: Task, stops: list[tuple[str, str, Callable[[], None] | None]]
+) -> SimGen:
+    """Drive one aisle's lane end to end, handling at each (slot, action, then) on the way.
+    The stops are in lane order; two at one slot are handled one after the other."""
+    aisle = world.layout.aisle(stops[0][0].split(".")[0])
     yield from mover.walk_open(aisle.entry)
     world.truck_at(aisle.id, +1)
     yield from truck_admitted(world, mover, aisle)
+    at_slot: dict[str, list[tuple[str, float, Callable[[], None] | None]]] = defaultdict(list)
+    for slot, action, then in stops:
+        at_slot[slot].append((action, _handle_s(world, mover, action), then))
 
     def on_stop(at: str, t0: float, t1: float) -> None:
-        _emit_handle(world, mover, task, at, action, t0, t1)
-        if then is not None:
-            then()
+        for action, handle_s, then in at_slot[at]:
+            _emit_handle(world, mover, task, at, action, t0, t0 + handle_s)
+            t0 += handle_s
+            if then is not None:
+                then()
 
     yield from mover.traverse(
         aisle,
-        {slot: _handle_s(world, mover, action)},
+        {slot: sum(h for _, h, _ in acts) for slot, acts in at_slot.items()},
         on_stop,
         on_exit=lambda: world.truck_at(aisle.id, -1),
     )
@@ -98,12 +112,32 @@ def lane_handle(
 def truck_admitted(world: World, mover: Mover, aisle: Aisle) -> SimGen:
     """Hold a truck at an aisle's entry while the policy says so. A policy that keeps
     trucks and pickers apart has the driver look down the aisle first: anyone truly inside
-    (seen by the data or not) is reported, and the driver waits until the aisle is empty."""
+    (seen by the data or not) is reported, and the driver waits until the aisle is empty.
+    If the data places pickers inside but the driver sees no one, the driver reports the
+    aisle empty and the system drops those stale records, so a lost check-out can't hold
+    a truck, and the pickers queued behind it, for the rest of the shift."""
     env = world.env
     arrived_ms = world.now_ms()
     while hold_ms := world.policy.admit_truck(
         world.observed_state(), aisle.id, world.now_ms() - arrived_ms
     ):
+        if (
+            world.policy.separates_trucks
+            and world.seen[aisle.id]
+            and not world.inside[aisle.id]
+            and not world.backout[aisle.id]
+        ):
+            stale = world.report_empty(aisle.id)
+            world.writer.emit(
+                SafetyCheckEvent(
+                    t=world.now_ms(),
+                    aisle=aisle.id,
+                    truck=mover.track.agent,
+                    unseen=[],
+                    stale=stale,
+                )
+            )
+            continue
         mover.start_wait("gate")
         yield env.any_of([world.floor_changed(), env.timeout(hold_ms / 1000)])
     if world.policy.separates_trucks and world.inside[aisle.id]:
@@ -122,15 +156,23 @@ def truck_admitted(world: World, mover: Mover, aisle: Aisle) -> SimGen:
 
 def do_replenish(world: World, mover: Mover, task: ReplenishTask) -> SimGen:
     """Lift a pallet at its source, then lower it at the face and fill the face."""
-    assert world.storage is not None and world.stock is not None
+    storage, stock = world.storage, world.stock
+    assert storage is not None and stock is not None
+    take = lambda: storage.take(task.source, task.sku)  # noqa: E731
+    refill = lambda: stock.refill(task.sku)  # noqa: E731
     if task.source in world.layout.overflow:
-        yield from lane_handle(world, mover, task, task.source, "lift")
+        lane = world.layout.aisle(task.aisle).slots
+        if task.source in lane and lane.index(task.source) <= lane.index(task.slot):
+            # The pallet sits before its face in the same lane: one pass lifts and lowers.
+            stops = [(task.source, "lift", take), (task.slot, "lower", refill)]
+            yield from lane_stops(world, mover, task, stops)
+            return
+        yield from lane_handle(world, mover, task, task.source, "lift", take)
     else:
         yield from mover.walk_open(task.source)
         yield from handle(world, mover, task, "lift")
-    world.storage.take(task.source, task.sku)
-    stock = world.stock
-    yield from lane_handle(world, mover, task, task.slot, "lower", lambda: stock.refill(task.sku))
+        take()
+    yield from lane_handle(world, mover, task, task.slot, "lower", refill)
 
 
 def do_unload(world: World, mover: Mover, task: UnloadTask) -> SimGen:
@@ -157,22 +199,40 @@ def do_putaway(world: World, mover: Mover, task: PutawayTask) -> SimGen:
     yield from mover.walk_open(task.staging)
     if storage.free_reserve() > 0:
         dest = storage.nearest_free_reserve(task.staging)
-    else:
-        dest = world.policy.place_overflow(world.observed_state(), task.sku, task.staging)
-        if dest is None:
-            return "no free space"
-        if dest not in storage.free_overflow():
-            raise ValueError(f"policy {world.policy.name} placed overflow at {dest}, not free")
-    storage.claim(dest)
-    yield from handle(world, mover, task, "lift")
-    if dest in world.layout.overflow:
-        yield from lane_handle(
-            world, mover, task, dest, "lower", lambda: storage.store(dest, task.sku)
-        )
-    else:
+        storage.claim(dest)
+        yield from handle(world, mover, task, "lift")
         yield from mover.walk_open(dest)
         yield from handle(world, mover, task, "lower")
         storage.store(dest, task.sku)
+        return None
+    placed = world.policy.place_overflow(world.observed_state(), task.sku, task.staging)
+    if placed is None:
+        return "no free space"
+    free = storage.free_overflow()
+    slots = placed.slots
+    aisles = {slot.split(".")[0] for slot in slots}
+    if not slots or len(aisles) != len(slots) or any(slot not in free for slot in slots):
+        raise ValueError(
+            f"policy {world.policy.name} placed overflow at {list(slots)}: each slot must be "
+            "free and in its own aisle"
+        )
+    world.writer.emit(
+        PlaceEvent(
+            t=world.now_ms(),
+            task=task.id,
+            sku=task.sku,
+            slots=list(slots),
+            rule=placed.rule,
+            reason=placed.reason,
+        )
+    )
+    for slot in slots:
+        storage.claim(slot)
+    yield from handle(world, mover, task, "lift")
+    for slot in slots:
+        yield from lane_handle(
+            world, mover, task, slot, "lower", lambda s=slot: storage.store(s, task.sku)
+        )
     return None
 
 

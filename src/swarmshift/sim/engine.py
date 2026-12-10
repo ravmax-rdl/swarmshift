@@ -14,9 +14,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import simpy
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from swarmshift.assumptions import load_assumptions
+from swarmshift.demand.imports import Imported, read_locations, read_orders
+from swarmshift.demand.orders import generate_orders
+from swarmshift.demand.profile import load_profile
 from swarmshift.floor.layout import Layout, load_layout
 from swarmshift.kpi.counters import KpiCounters
 from swarmshift.log.models import (
@@ -32,6 +35,7 @@ from swarmshift.log.models import (
 )
 from swarmshift.log.track import Track
 from swarmshift.log.writer import LogWriter
+from swarmshift.observe.state import PersonView
 from swarmshift.policies.base import PolicyContext, get_policy, policy_params
 from swarmshift.policies.estimate import Estimator
 from swarmshift.sim.flows import (
@@ -55,7 +59,7 @@ from swarmshift.sim.rng import (
     MIN_SEED,
     Streams,
 )
-from swarmshift.sim.scenario import Override, load_scenario
+from swarmshift.sim.scenario import Override, PersonSpec, load_scenario, scenario_sources
 from swarmshift.sim.scenario import fleet as fleet_of
 from swarmshift.sim.stock import Stock, Storage
 from swarmshift.sim.vehicles import Vehicle, VehiclePool
@@ -74,11 +78,27 @@ class RunSpec(BaseModel):
     overrides: tuple[Override, ...] = ()  # supervisor overrides, after the scenario's own
     absent_pct: int | None = Field(default=None, ge=0, le=MAX_FAULT_PCT)  # else the scenario's
     scans_missing_pct: int | None = Field(default=None, ge=0, le=MAX_FAULT_PCT)
+    orders_csv: Path | None = None  # a WMS export of order lines, in place of generated orders
+    locations_csv: Path | None = None  # its location master, mapping its codes to faces
+
+    @model_validator(mode="after")
+    def _import(self) -> RunSpec:
+        if self.orders_csv is not None and self.orders_pct != 100:
+            raise ValueError("an imported orders file can't be scaled: leave the volume at 100%")
+        if self.locations_csv is not None and self.orders_csv is None:
+            raise ValueError("a location master needs an orders file")
+        return self
 
 
 @dataclass(frozen=True)
 class RunResult:
     log: RunLog
+    imported: Imported | None = None  # what an orders import kept and left out
+
+
+def file_label(path: Path) -> str:
+    """A file's name and the first 8 hex digits of its SHA-256, e.g. orders.csv#1a2b3c4d."""
+    return f"{path.name}#{hashlib.sha256(path.read_bytes()).hexdigest()[:8]}"
 
 
 def _log_layout(layout: Layout) -> LogLayout:
@@ -114,7 +134,21 @@ def params_hash(spec: RunSpec) -> str:
     digest = hashlib.sha256(json.dumps(key).encode())
     for path in (spec.scenario, scenario.layout, scenario.assumptions):
         digest.update(b"\0" + Path(path).read_bytes())
+    for path in scenario_sources(spec.scenario):  # none for a scenario that stands alone
+        digest.update(b"\0" + path.read_bytes())
+    for path in (spec.orders_csv, spec.locations_csv):  # only when importing
+        if path is not None:
+            digest.update(b"\0" + Path(path).read_bytes())
     return digest.hexdigest()[:16]
+
+
+def roster(people: list[PersonSpec], absent: frozenset[str]) -> tuple[PersonView, ...]:
+    """The people present at shift start, as the WMS lists them to a policy."""
+    return tuple(
+        PersonView(id=p.id, licences=frozenset(p.licences), role=p.role, node=START_NODE)
+        for p in people
+        if p.id not in absent
+    )
 
 
 def _vehicle_pool(world: World, fleet: list[tuple[str, str]]) -> VehiclePool:
@@ -162,11 +196,27 @@ def run(spec: RunSpec) -> RunResult:
     assumptions = load_assumptions(scenario.assumptions)
     streams = Streams(spec.seed)
     estimator = Estimator.from_assumptions(layout, assumptions)
-    policy = get_policy(
-        spec.policy, PolicyContext(layout, estimator, streams.ties), spec.policy_params
-    )
-    tasks = generate_pick_tasks(scenario, layout, streams, orders_pct=spec.orders_pct)
-    if scenario.replenish is not None:
+    people = sorted(scenario.people, key=lambda p: p.id)
+    absent_share = scenario.absent if spec.absent_pct is None else spec.absent_pct / 100
+    absent = absent_people(people, absent_share, streams.absences)
+    present = [p for p in people if p.id not in absent]
+    context = PolicyContext(layout, estimator, streams.ties, roster(people, absent))
+    policy = get_policy(spec.policy, context, spec.policy_params)
+    imported = None
+    if spec.orders_csv is not None:  # the export's quantities are the lines' units
+        codes = None
+        if spec.locations_csv is not None:
+            codes = read_locations(spec.locations_csv, layout)
+        imported = read_orders(spec.orders_csv, layout, scenario, codes, assumptions.trolley_lines)
+        tasks = imported.tasks
+    elif scenario.orders.demand is None:
+        tasks = generate_pick_tasks(scenario, layout, streams, orders_pct=spec.orders_pct)
+    else:
+        profile = load_profile(scenario.orders.demand)
+        tasks = generate_orders(
+            scenario, layout, streams, profile, assumptions.trolley_lines, spec.orders_pct
+        )
+    if scenario.replenish is not None and imported is None:
         tasks = draw_units(tasks, *scenario.replenish.line_units, streams.quantities)
     if scenario.outbound is not None:
         trucks = [
@@ -175,10 +225,6 @@ def run(spec: RunSpec) -> RunResult:
         ]
         tasks = assign_routes(tasks, scenario.outbound.docks, trucks, streams.routes)
     shift_s = scenario.shift.length_s
-    people = sorted(scenario.people, key=lambda p: p.id)
-    absent_share = scenario.absent if spec.absent_pct is None else spec.absent_pct / 100
-    absent = absent_people(people, absent_share, streams.absences)
-    present = [p for p in people if p.id not in absent]
     fleet = fleet_of(scenario.vehicles)
 
     writer = LogWriter(
@@ -211,12 +257,18 @@ def run(spec: RunSpec) -> RunResult:
                 absent_pct=spec.absent_pct,
                 scans_missing_pct=spec.scans_missing_pct,
                 overrides=[as_strings(o) for o in scripted] or None,
+                orders_file=file_label(spec.orders_csv) if spec.orders_csv else None,
             ),
         )
     )
     env = simpy.Environment()
-    kpi = KpiCounters({p.id: frozenset(p.licences) for p in people}, vehicles=dict(fleet))
+    kpi = KpiCounters(
+        {p.id: frozenset(p.licences) for p in people},
+        vehicles=dict(fleet),
+        groups={p.id: p.group for p in people},
+    )
     world = World(env, layout, assumptions, streams, writer, kpi, policy, tasks)
+    world.shift_s = shift_s
     world.scans_missing = (
         scenario.scans_missing if spec.scans_missing_pct is None else spec.scans_missing_pct / 100
     )
@@ -293,4 +345,4 @@ def run(spec: RunSpec) -> RunResult:
     summary = kpi.summary(shift_s, created, tasks_unfinished=0, orders_due=orders_due)
     unfinished = created - summary.tasks_done - len(world.cancelled)
     summary = summary.model_copy(update={"tasks_unfinished": unfinished})
-    return RunResult(log=writer.finish(summary))
+    return RunResult(log=writer.finish(summary), imported=imported)

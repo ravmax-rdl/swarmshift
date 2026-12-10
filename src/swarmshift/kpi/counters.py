@@ -12,15 +12,22 @@ from __future__ import annotations
 
 from collections import Counter
 
-from swarmshift.log.models import KpiEvent, RunSummary
+from swarmshift.log.models import GroupTasks, KpiEvent, RunSummary
 from swarmshift.log.writer import to_ms
 from swarmshift.observe.state import TASK_VEHICLE, classes_for
 
 
 class KpiCounters:
     def __init__(
-        self, people: dict[str, frozenset[str]], vehicles: dict[str, str] | None = None
+        self,
+        people: dict[str, frozenset[str]],
+        vehicles: dict[str, str] | None = None,
+        groups: dict[str, str] | None = None,
     ) -> None:
+        self._group = dict(groups or {})  # person -> worker group, for the fairness check
+        self._by_group: dict[str, list[int]] = {
+            g: [0, 0] for g in sorted(set(self._group.values()))
+        }
         self._classes = {p: classes_for(lic) for p, lic in people.items()}
         self._free: dict[str, bool] = {p: False for p in people}
         self._vehicle_classes = {
@@ -68,8 +75,12 @@ class KpiCounters:
     def add_blocked(self, ms: int) -> None:
         self._blocked_ms += ms
 
-    def task_done(self) -> None:
+    def task_done(self, person: str | None = None, heavy: bool = False) -> None:
         self._done += 1
+        if person in self._group:
+            counts = self._by_group[self._group[person]]
+            counts[0] += 1
+            counts[1] += int(heavy)
 
     def wrong_location(self) -> None:
         self._wrong += 1
@@ -121,4 +132,8 @@ class KpiCounters:
             orders_late=self._late if self._orders else None,
             wrong_location_picks=self._wrong,
             unseen_picker_catches=self._catches,
+            groups={
+                g: GroupTasks(tasks_done=d, heavy_done=h) for g, (d, h) in self._by_group.items()
+            }
+            or None,
         )

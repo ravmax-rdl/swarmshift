@@ -78,6 +78,7 @@ function syntheticLog(): RunLog {
       orders_late: null,
       wrong_location_picks: null,
       unseen_picker_catches: null,
+      groups: null,
     },
   };
 }

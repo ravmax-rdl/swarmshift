@@ -70,6 +70,17 @@ def test_source_prefers_the_nearest_tracked_pallet():
     assert st.free_overflow() == ("A01.s02", "A02.s02")
 
 
+def test_a_split_pallet_feeds_two_replenishments():
+    s = storage(free=0)
+    for slot in ("A01.s02", "A02.s02"):
+        s.claim(slot)
+        s.store(slot, "S0015")
+    first = s.source_for("S0015", "A02.b")
+    assert first == "A02.s02"
+    s.take(first, "S0015")
+    assert s.source_for("S0015", "A02.b") == "A01.s02"
+
+
 def test_taking_from_home_frees_nothing():
     st = storage(free=1)
     st.take("RS01", "S0001")
