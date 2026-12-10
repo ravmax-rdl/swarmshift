@@ -18,7 +18,9 @@ export function FlowCard({ models }: { models: ModelsManifest }) {
   // One band per level of people, each point at its band's middle.
   const x = (people: number) => LEFT + ((people - minPeople + 0.5) / (maxPeople - minPeople + 1)) * (W - LEFT - 6);
   const y = (rate: number) => H - BOTTOM - (rate / maxRate) * (H - BOTTOM - TOP);
-  const rule = (k: number | null, label: string, dash?: string) =>
+  // Labels sit low in the plot, where the rising curve is not: its peak is always at the top.
+  // The cap's label is a row above the peak's, so the two clear each other when k is adjacent.
+  const rule = (k: number | null, label: string, row: number, dash?: string) =>
     k === null ? null : (
       <g>
         <line
@@ -29,7 +31,7 @@ export function FlowCard({ models }: { models: ModelsManifest }) {
           stroke="var(--ss-border-strong)"
           strokeDasharray={dash}
         />
-        <text x={x(k) + 4} y={TOP + 4} className="fill-fg-tertiary type-mono-12" fontSize={10}>
+        <text x={x(k) + 4} y={H - BOTTOM - 4 - row * 12} className="fill-fg-tertiary type-mono-12" fontSize={10}>
           {label}
         </text>
       </g>
@@ -65,8 +67,8 @@ export function FlowCard({ models }: { models: ModelsManifest }) {
             </text>
           </g>
         ))}
-        {rule(kMeasured, `peak ${kMeasured}`)}
-        {kCap !== kMeasured && rule(kCap, `cap k* ${kCap}`, "3 2")}
+        {rule(kMeasured, `peak ${kMeasured}`, 0)}
+        {kCap !== kMeasured && rule(kCap, `cap k* ${kCap}`, 1, "3 2")}
       </svg>
       <p className="type-body-13 text-fg-tertiary">{flowCaption(curve)}</p>
     </div>

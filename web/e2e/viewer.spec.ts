@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 
 test("the KPI board shows the grid's figures against FIFO, labelled as simulated", async ({ page }) => {
@@ -100,4 +101,30 @@ test("on a phone the panels are a sheet over the floor, with the dispatcher as t
   await expect(page.getByTestId("inspector")).toBeHidden(); // back on the floor, the worker picked
   await expect(page.getByTestId("reason-card")).toBeVisible();
   await page.screenshot({ path: "test-results/phone.png" });
+});
+
+test("the flow card's rule labels clear the curve's points", async ({ page }) => {
+  // The test server has no models; serve the committed manifest, which measured flow.
+  const manifest = readFileSync(new URL("../../models/models.json", import.meta.url), "utf8");
+  await page.route("**/api/models", (route) => route.fulfill({ contentType: "application/json", body: manifest }));
+  await page.goto("/?view=board");
+  const card = page.getByTestId("flow-card");
+  await expect(card.locator("circle").first()).toBeVisible();
+  const boxes = async (selector: string) => (await card.locator(selector).all()).map((el) => el.boundingBox());
+  const labels = (
+    await Promise.all(
+      (await card.locator("text").all()).map(async (t) => ({ t: await t.textContent(), box: await t.boundingBox() })),
+    )
+  ).filter((l) => /peak|cap/.test(l.t ?? ""));
+  expect(labels.length).toBeGreaterThan(0);
+  const dots = await Promise.all(await boxes("circle"));
+  for (const { t, box } of labels)
+    for (const dot of dots) {
+      const apart =
+        box!.x + box!.width <= dot!.x ||
+        dot!.x + dot!.width <= box!.x ||
+        box!.y + box!.height <= dot!.y ||
+        dot!.y + dot!.height <= box!.y;
+      expect(apart, `"${t}" overlaps a point`).toBe(true);
+    }
 });
