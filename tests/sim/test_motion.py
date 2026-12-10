@@ -47,16 +47,17 @@ class Floor:
         self.waits: dict[str, list[tuple[str, int]]] = {}
         self.movers: dict[str, Mover] = {}
 
-    def mover(self, agent: str, start_node: str) -> Mover:
+    def mover(self, agent: str, start_node: str, speed_mps: float = 1.0, **kw) -> Mover:
         self.waits[agent] = []
         m = Mover(
             self.env,
             self.layout,
             self.lanes,
             Track(self.writer, agent),
-            speed_mps=1.0,
+            speed_mps=speed_mps,
             start_node=start_node,
             on_wait=lambda reason, ms: self.waits[agent].append((reason, ms)),
+            **kw,
         )
         self.movers[agent] = m
         return m
@@ -194,3 +195,94 @@ def test_a_hold_is_one_counted_wait():
     f.env.run()
     assert [(e.reason, e.t, e.t1) for e in f.events("P1", WaitEvent)] == [("gate", 0, 3000)]
     assert f.waits["P1"] == [("gate", 3000)]
+
+
+def truck(f: Floor, agent: str = "RT1", start: str = "A01.f") -> Mover:
+    return f.mover(
+        agent, start, speed_mps=2.0, aisle_speed_mps=1.0, length_slots=2, kind="reach_truck"
+    )
+
+
+def held(f: Floor, slot: str) -> bool:
+    return f.lanes.slot(slot).count == 1
+
+
+def test_truck_holds_two_adjacent_slots():
+    f = Floor()
+    rt = truck(f)
+    f.env.process(rt.traverse(f.layout.aisle("A01"), stops={"A01.s02": 40.0}))
+    f.env.run(until=20)  # lowering a pallet at s02 from 6 s to 46 s
+    assert [held(f, f"A01.s{i:02d}") for i in range(5)] == [False, True, True, False, False]
+    assert f.lanes.holder("A01.s01") == "reach_truck" and f.lanes.holder("A01.s00") is None
+
+
+def test_picker_behind_a_truck_waits_with_reason_truck():
+    f = Floor()
+    rt, p1 = truck(f), f.mover("P1", "A01.f")
+    f.env.process(rt.traverse(f.layout.aisle("A01"), stops={"A01.s02": 40.0}))
+    f.env.process(delayed(f.env, 1, p1.traverse(f.layout.aisle("A01"), stops={})))
+    f.env.run()
+    waits = [(w.reason, w.t, w.t1, w.node) for w in f.events("P1", WaitEvent)]
+    assert waits == [("truck", 1_000, 4_000, "A01.f"), ("truck", 6_000, 46_000, "A01.s00")]
+    assert f.waits["P1"] == [("truck", 3_000), ("truck", 40_000)]
+
+
+def test_truck_is_slower_inside_an_aisle():
+    f = Floor()
+    rt = truck(f, start="depot")
+
+    def go():
+        yield from rt.walk_open("A01.f")
+        yield from rt.traverse(f.layout.aisle("A01"), stops={})
+
+    f.env.process(go())
+    f.env.run()
+    legs = [(m.t, m.t1, m.path[0], m.path[-1]) for m in f.events("RT1", MoveEvent)]
+    assert legs == [(0, 2_500, "depot", "A01.f"), (2_500, 14_500, "A01.f", "A01.b")]
+
+
+def test_blocked_picker_backs_out_after_t_with_empty_slots_behind():
+    f = Floor()
+    p1, p2 = f.mover("P1", "A01.f"), f.mover("P2", "A01.f")
+    aisle = f.layout.aisle("A01")
+    result, flips = [], []
+
+    def backer():
+        yield f.env.timeout(1)
+        left = yield from p2.traverse(
+            aisle,
+            stops={"A01.s03": 10.0, "A01.s04": 10.0},
+            backout_after_s=30,
+            recheck_s=5,
+            on_backout=lambda on: flips.append((on, f.env.now)),
+        )
+        result.append(left)
+
+    f.env.process(p1.traverse(aisle, stops={"A01.s02": 200.0}))
+    f.env.process(backer())
+    f.env.run()
+    assert result == [["A01.s03", "A01.s04"]]
+    assert flips == [(True, 36), (False, 40)]
+    assert p2.node == "A01.f"
+    back = f.events("P2", MoveEvent)[-1]
+    assert (back.t, back.t1, back.path) == (36_000, 40_000, ["A01.s01", "A01.s00", "A01.f"])
+    assert not any(held(f, f"A01.s{i:02d}") for i in range(5))
+
+
+def test_no_back_out_while_someone_waits_behind():
+    f = Floor()
+    p1, p2, p3 = f.mover("P1", "A01.f"), f.mover("P2", "A01.f"), f.mover("P3", "A01.f")
+    aisle = f.layout.aisle("A01")
+    result = []
+
+    def backer():
+        yield f.env.timeout(1)
+        left = yield from p2.traverse(aisle, stops={}, backout_after_s=30, recheck_s=5)
+        result.append(left)
+
+    f.env.process(p1.traverse(aisle, stops={"A01.s02": 200.0}))
+    f.env.process(backer())
+    f.env.process(delayed(f.env, 3, p3.traverse(aisle, stops={})))
+    f.env.run()
+    assert result == [[]]  # P3 sat behind the whole time, so P2 waited it out
+    assert p2.node == "A01.b"

@@ -18,6 +18,7 @@ class _Leg:
     t: int
     t1: int
     path: list[str]
+    speed: float | None = None
 
 
 @dataclass
@@ -34,15 +35,21 @@ class Track:
         self._agent = agent
         self._pending: _Leg | _Wait | None = None
 
-    def hop(self, frm: str, to: str, t0_s: float, t1_s: float) -> None:
+    @property
+    def agent(self) -> str:
+        return self._agent
+
+    def hop(self, frm: str, to: str, t0_s: float, t1_s: float, speed: float | None = None) -> None:
+        """One hop. It joins the pending leg if it continues it at the same speed, so a
+        replay that moves along a leg at constant speed shows a speed change as a new leg."""
         t0, t1 = to_ms(t0_s), to_ms(t1_s)
         p = self._pending
-        if isinstance(p, _Leg) and p.t1 == t0 and p.path[-1] == frm:
+        if isinstance(p, _Leg) and p.t1 == t0 and p.path[-1] == frm and p.speed == speed:
             p.path.append(to)
             p.t1 = t1
             return
         self.flush()
-        self._pending = _Leg(t0, t1, [frm, to])
+        self._pending = _Leg(t0, t1, [frm, to], speed)
 
     def wait(self, node: str, reason: WaitReason, t0_s: float, t1_s: float) -> None:
         t0, t1 = to_ms(t0_s), to_ms(t1_s)

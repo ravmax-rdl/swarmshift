@@ -15,12 +15,14 @@ from swarmshift.policies.swarmshift.params import SwarmshiftParams
 class SwarmshiftPolicy(PolicyBase):
     name = "swarmshift"
     params_model = SwarmshiftParams
+    separates_trucks = True
 
     def __init__(self, ctx: PolicyContext, config: BaseModel | None = None) -> None:
         super().__init__(ctx, config)
         assert isinstance(self.config, SwarmshiftParams)
         self.dispatcher = Dispatcher(self.config, ctx.ties, ctx.estimator)
         self.aisles = AisleController(self.config.k_star, self.config.t_hold_s)
+        self.backout_after_s = self.config.t_backout_s
 
     def choose(self, state: ObservedState, person: PersonView) -> Choice | None:
         choice = self.dispatcher.choose(
@@ -38,6 +40,9 @@ class SwarmshiftPolicy(PolicyBase):
 
     def admit(self, state: ObservedState, person: PersonView, aisle: str, held_ms: int) -> int:
         return self.aisles.admit(state, aisle, held_ms)
+
+    def admit_truck(self, state: ObservedState, aisle: str, held_ms: int) -> int:
+        return self.aisles.admit_truck(state, aisle, held_ms)
 
     def gate(self, state: ObservedState, aisle: str) -> GateState:
         return self.aisles.gate(state, aisle)

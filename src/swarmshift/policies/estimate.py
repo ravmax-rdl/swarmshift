@@ -1,27 +1,61 @@
 """Standard travel and task times, shared by every policy so none sees better estimates.
 
 Travel follows the open graph (cross-aisles and side corridors); aisle lanes are never
-shortcuts. A task's standard time starts at its first aisle's entry: each lane walked end
-to end, the open path between aisles and back to the depot, plus the mean pick time per line.
+shortcuts. A task's standard time runs from its start (the entry of its first aisle unless
+the task names one): each lane walked or driven end to end, the open legs between, the leg
+to its end (the depot for work on foot that names none), and the handling: the mean pick
+time per line, the count time per location, or the pallet handling of the vehicle.
 """
 
 from __future__ import annotations
 
+from swarmshift.assumptions import Assumptions
 from swarmshift.floor.layout import Layout
 from swarmshift.observe.state import TaskView
 
 
 class Estimator:
     def __init__(
-        self, layout: Layout, speed_mps: float, pick_mean_s: float, depot: str = "depot"
+        self,
+        layout: Layout,
+        speed_mps: float,
+        pick_mean_s: float,
+        depot: str = "depot",
+        *,
+        reach_open_mps: float = 2.0,
+        reach_aisle_mps: float = 1.0,
+        reach_handle_s: float = 40.0,
+        forklift_mps: float = 2.5,
+        forklift_handle_s: float = 60.0,
+        count_s: float = 90.0,
     ) -> None:
         self.layout = layout
         self.speed_mps = speed_mps
         self.pick_mean_s = pick_mean_s
         self.depot = depot
-        self._travel: dict[tuple[str, str], float] = {}
-        self._task: dict[tuple[tuple[str, ...], int], float] = {}
+        # vehicle kind -> (open speed, aisle speed, handling per task)
+        self._vehicles = {
+            "reach_truck": (reach_open_mps, reach_aisle_mps, 2 * reach_handle_s),  # lift, lower
+            "forklift": (forklift_mps, forklift_mps, forklift_handle_s),  # one pallet
+        }
+        self.count_s = count_s
+        self._metres: dict[tuple[str, str], float] = {}
+        self._task: dict[tuple[object, ...], float] = {}
         self._ends: dict[str, tuple[str, str, float]] = {}
+
+    @classmethod
+    def from_assumptions(cls, layout: Layout, a: Assumptions) -> Estimator:
+        return cls(
+            layout,
+            a.picker_speed_mps,
+            a.pick_time_mean_s,
+            reach_open_mps=a.reach_speed_open_mps,
+            reach_aisle_mps=a.reach_speed_aisle_mps,
+            reach_handle_s=a.reach_handle_s,
+            forklift_mps=a.forklift_speed_mps,
+            forklift_handle_s=a.forklift_handle_s,
+            count_s=a.count_time_s,
+        )
 
     def _aisle(self, aisle_id: str) -> tuple[str, str, float]:
         """Entry, exit and lane length of an aisle."""
@@ -34,24 +68,49 @@ class Estimator:
     def entry(self, aisle_id: str) -> str:
         return self._aisle(aisle_id)[0]
 
-    def travel_s(self, a: str, b: str) -> float:
+    def start(self, task: TaskView) -> str:
+        """Where a task begins: its named start, or the entry of its first aisle."""
+        return task.start or self.entry(task.first_aisle)
+
+    def metres(self, a: str, b: str) -> float:
         key = (a, b)
-        if key not in self._travel:
-            path = self.layout.shortest_open_path(a, b)
-            self._travel[key] = self.layout.path_length_m(path) / self.speed_mps
-        return self._travel[key]
+        if key not in self._metres:
+            self._metres[key] = self.layout.path_length_m(self.layout.shortest_open_path(a, b))
+        return self._metres[key]
+
+    def travel_s(self, a: str, b: str, speed_mps: float | None = None) -> float:
+        return self.metres(a, b) / (speed_mps or self.speed_mps)
+
+    def speed_for(self, vehicle: str | None) -> float:
+        """Open-floor speed of the mover a task needs: its vehicle, or walking."""
+        return self.speed_mps if vehicle is None else self._vehicles[vehicle][0]
+
+    def to_start_s(self, node: str, task: TaskView) -> float:
+        """Travel from a node to a task's start, at the speed of the mover the task needs."""
+        return self.travel_s(node, self.start(task), self.speed_for(task.vehicle))
 
     def task_s(self, task: TaskView) -> float:
-        key = (task.aisles, task.lines)
+        key = (task.cls, task.start, task.aisles, task.end, task.lines, task.vehicle)
         if key not in self._task:
-            walk_s, at = 0.0, None
-            for aisle_id in task.aisles:
-                entry, exit_, length = self._aisle(aisle_id)
-                if at is not None:
-                    walk_s += self.travel_s(at, entry)
-                walk_s += length / self.speed_mps
-                at = exit_
-            if at is not None:
-                walk_s += self.travel_s(at, self.depot)
-            self._task[key] = walk_s + task.lines * self.pick_mean_s
+            self._task[key] = self._task_s(task)
         return self._task[key]
+
+    def _task_s(self, task: TaskView) -> float:
+        if task.vehicle is None:
+            open_mps = aisle_mps = self.speed_mps
+            per_line = self.count_s if task.cls == "count" else self.pick_mean_s
+            handling = task.lines * per_line
+            end = task.end or self.depot
+        else:
+            open_mps, aisle_mps, handling = self._vehicles[task.vehicle]
+            end = task.end
+        seconds, at = 0.0, (task.start or None)
+        for aisle_id in task.aisles:
+            entry, exit_, length = self._aisle(aisle_id)
+            if at is not None:
+                seconds += self.travel_s(at, entry, open_mps)
+            seconds += length / aisle_mps
+            at = exit_
+        if at is not None and end:
+            seconds += self.travel_s(at, end, open_mps)
+        return seconds + handling

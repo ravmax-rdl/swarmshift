@@ -44,3 +44,37 @@ def test_snapshot_and_summary_counts():
     assert (snap.t, snap.tasks_done, snap.tasks_waiting) == (60_000, 1, 1)
     s = k.summary(3600, tasks_created=2, tasks_unfinished=1)
     assert (s.tasks_created, s.tasks_done, s.tasks_unfinished) == (2, 1, 1)
+
+
+REACH = frozenset({"reach"})
+
+
+def test_people_idle_uses_licence_classes():
+    k = KpiCounters({"W25": REACH})
+    k.set_free(0, "W25", True)
+    k.task_waiting(0, "replenish", +1)  # the reach licence covers replenish
+    snap = k.snapshot(60)
+    assert (snap.idle_while_queued_ms, snap.idle_people_ms) == (60_000, 60_000)
+
+
+def test_vehicle_idle_counts_while_parked_and_its_work_waits():
+    k = KpiCounters({}, vehicles={"RT1": "reach_truck", "FL1": "forklift"})
+    k.set_vehicle_free(0, "RT1", True)
+    k.set_vehicle_free(0, "FL1", True)
+    k.task_waiting(10, "putaway", +1)  # needs a reach truck, not a forklift
+    k.set_vehicle_free(40, "RT1", False)  # reserved for a driver
+    snap = k.snapshot(100)
+    assert (snap.idle_vehicles_ms, snap.idle_people_ms) == (30_000, 0)
+
+
+def test_idle_total_is_people_plus_vehicles():
+    k = KpiCounters({"W25": REACH}, vehicles={"RT1": "reach_truck"})
+    k.set_free(0, "W25", True)
+    k.set_vehicle_free(0, "RT1", True)
+    k.task_waiting(0, "replenish", +1)
+    s = k.summary(100, tasks_created=1, tasks_unfinished=1)
+    assert (s.idle_people_ms, s.idle_vehicles_ms, s.idle_while_queued_ms) == (
+        100_000,
+        100_000,
+        200_000,
+    )

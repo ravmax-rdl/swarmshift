@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 from swarmshift.observe.state import ObservedState, PersonView
-from swarmshift.policies.base import ROLE_CLASSES, Choice, PolicyBase
+from swarmshift.policies.base import ROLE_CLASSES, Choice, PolicyBase, can_take
 
 
 class FifoPolicy(PolicyBase):
     name = "fifo"
 
     def choose(self, state: ObservedState, person: PersonView) -> Choice | None:
-        allowed = ROLE_CLASSES.get(person.role, frozenset()) & person.licences
-        candidates = [t for t in state.waiting if t.cls in allowed]
+        allowed = ROLE_CLASSES.get(person.role, frozenset())
+        candidates = [t for t in state.waiting if t.cls in allowed and can_take(state, person, t)]
         if not candidates:
             return None
         task = min(candidates, key=lambda t: (t.created_ms, t.id))

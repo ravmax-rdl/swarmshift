@@ -38,3 +38,19 @@ def test_fifo_ignores_other_roles_and_empty_queue():
 
 def test_fifo_needs_the_licence_as_well_as_the_role():
     assert FifoPolicy(ctx()).choose(state(tv("T0001")), picker(licences=("count",))) is None
+
+
+def test_fifo_reach_role_takes_oldest_replenish_not_pick():
+    from support import person, task
+    from support import state as st
+
+    driver = person("W25", role="reach", licences=("reach", "pick"))
+    waiting = st(
+        task("T0001", created_ms=0),
+        task("RP0002", cls="replenish", created_ms=5_000, vehicle="reach_truck"),
+        task("RP0001", cls="replenish", created_ms=9_000, vehicle="reach_truck"),
+        vehicles_free={"reach_truck": 1},
+    )
+    choice = FifoPolicy(ctx()).choose(waiting, driver)
+    assert choice.task_id == "RP0002"
+    assert choice.reason.startswith("FIFO · oldest replenish task in role reach")

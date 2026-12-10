@@ -38,3 +38,59 @@ def test_full_layout_has_4000_faces():
     assert len(lay.aisles) == 20 and len(lay.aisles[0].slots) == 25
     assert len(lay.faces) == 4000
     assert lay.aisles[19].entry == "A20.b"
+
+
+TINY_DOCKS = Path("data/layouts/tiny-docks.yaml")
+
+
+def test_tiny_layout_has_no_dock_areas():
+    lay = load_layout(TINY)
+    assert {n.kind for n in lay.nodes.values()} == {"slot", "end", "corridor", "depot"}
+    areas = (lay.docks, lay.staging, lay.parking, lay.reserve, lay.overflow)
+    assert areas == ([], {}, None, [], [])
+
+
+def test_docks_staging_and_parking_are_on_the_open_graph():
+    lay = load_layout(FULL)
+    assert lay.docks == [f"D{k}" for k in range(1, 7)]
+    assert lay.staging == {f"D{k}": f"ST{k}" for k in range(1, 7)}
+    assert lay.parking == "PK"
+    assert len(lay.reserve) == 40 and lay.reserve_positions == 4
+    for a, b in [("D1", "PK"), ("ST3", "A05.f"), ("D6", "RS40"), ("depot", "RS01")]:
+        path = lay.shortest_open_path(a, b)
+        assert path[0] == a and path[-1] == b
+        assert not any(lay.nodes[n].kind == "slot" for n in path)
+    kinds = {lay.nodes[n].kind for n in ("D1", "ST1", "PK", "RS01")}
+    assert kinds == {"dock", "staging", "parking", "reserve"}
+
+
+def test_docks_sit_in_front_of_the_floor_and_reserve_beside_it():
+    lay = load_layout(FULL)
+    assert lay.nodes["ST1"].y_m == -4.0 and lay.nodes["D1"].y_m == -8.0
+    assert lay.nodes["D1"].x_m == lay.nodes["ST1"].x_m
+    assert lay.nodes["PK"].x_m == lay.nodes["E.f"].x_m
+    assert all(lay.nodes[r].x_m == 63.0 for r in lay.reserve)
+    ys = [lay.nodes[r].y_m for r in lay.reserve]
+    assert ys == sorted(ys) and 0 < ys[0] and ys[-1] < lay.nodes["E.b"].y_m
+
+
+def test_overflow_slots_are_evenly_spaced():
+    lay = load_layout(FULL)
+    assert len(lay.overflow) == 80
+    assert lay.overflow[:4] == ["A01.s04", "A01.s09", "A01.s14", "A01.s19"]
+    assert all(lay.nodes[s].kind == "slot" for s in lay.overflow)
+
+
+def test_tiny_docks_layout():
+    lay = load_layout(TINY_DOCKS)
+    assert lay.docks == ["D1", "D2"] and lay.reserve == ["RS01", "RS02"]
+    assert lay.overflow == ["A01.s02", "A02.s02"]
+    assert lay.nodes["ST1"].x_m == lay.nodes["A01.f"].x_m
+    assert lay.nodes["ST2"].x_m == lay.nodes["A02.f"].x_m
+
+
+def test_log_layout_lists_overflow_slots():
+    from swarmshift.sim.engine import _log_layout
+
+    assert _log_layout(load_layout(TINY)).overflow is None
+    assert _log_layout(load_layout(TINY_DOCKS)).overflow == ["A01.s02", "A02.s02"]

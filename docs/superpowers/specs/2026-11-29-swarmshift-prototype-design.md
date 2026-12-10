@@ -96,7 +96,7 @@ The prototype is a **warehouse simulation with an animated floor view**. The Pyt
 
 ## 3. Constraints
 
-- **Time.** Build from 30 Nov to 12 Dec, and submit by Mon 14 Dec, 11:59 PM. Cut check on Fri 4 Dec, with this cut order: overflow placer first, then cycle counts and loading. The dispatcher and the aisle cap are never cut, and neither is the hosted run of a changed scenario.
+- **Time.** Build from 30 Nov to 12 Dec, and submit by Mon 14 Dec, 11:59 PM. **No cuts (5 Dec).** The team builds the whole design: the overflow placer, cycle counts and loading all ship. The earlier cut order (overflow placer first, then cycle counts and loading) no longer applies.
 - **Team.** Four people working fluidly across folders. The 21 Nov split is the default: Ravindu on simulation, rules and ML; Gihan on the viewer and director mode; Malindu on baselines, the run grid and the KPI board (with Gihan); Lahiru on the README, run instructions and the outside-reviewer test on Thu 10 Dec. Report sections have their own owners (§5.13).
 - **Evaluators install nothing.** The brief's evaluators use the hosted link and the video. A reviewer who runs it locally needs only uv: no make, no bun, and it must work on Windows.
 - **Determinism.** The same scenario, policy, seed, parameters and overrides must give a byte-identical log.
@@ -164,6 +164,7 @@ The floor is the representative warehouse: about 8,000 m², 4,000 SKUs. All dime
   - A bulk reserve zone of pallet racking sits near the docks. Only reach trucks work there.
   - 6 dock doors, with staging lanes next to them.
   - A depot where pick lists start and finished picks are dropped at staging.
+  - **Where they sit (my call, 5 Dec).** The docks D1 to D6 are on the front wall, 8 m in front of the front cross-aisle, spread evenly across the aisles. Each has one staging lane 4 m in front of the cross-aisle. Vehicle parking (PK) is at the end of the staging row. Bulk reserve is a column of 40 locations with 4 pallet positions each, beside the last aisle between the two cross-aisles. Each aisle has 4 overflow slots, spare top-level positions at evenly spaced bays.
 - **Movement graph**
   - Nodes: aisle ends, lane slots, docks, staging, reserve locations, the depot and vehicle parking.
   - Cross-aisles at the front and back, and the open areas, flow freely with no blocking. Travel time there is distance divided by speed.
@@ -179,13 +180,14 @@ The floor is the representative warehouse: about 8,000 m², 4,000 SKUs. All dime
   - A picker blocked inside an aisle for longer than T backs out to the entry, once every slot behind it is empty.
   - While it backs out, entry to the aisle is held.
   - The picks it still owes in that aisle move to the end of its list.
-  - T is tuned by Optuna. Back-out is part of the aisle controller, so only Swarmshift uses it (§5.5).
+  - T is tuned by Optuna, from a default of 90 s. A picker blocked that long re-checks the slots behind every 5 s. Back-out is part of the aisle controller, so only Swarmshift uses it (§5.5).
+  - Only pick lists back out. A count task is one location in one aisle, so backing out would only send the counter back in. A picker whose only owed aisle is the one it backed out of goes straight back in **(my call, 5 Dec)**.
 - **Mixed traffic.** Pickers and trucks share aisles, which is current practice at many sites. Only Swarmshift adds time separation.
 - **Speeds and times.** Every value is an assumption in `assumptions.yaml`. Task times and staffing are also varied by ±20% in a published sensitivity check (§5.12). Starting values **(my call)**:
   - picker walking with a trolley: 1.0 m/s
   - pick time per line: lognormal, mean 12 s
   - reach truck: 2.0 m/s in the open, 1.0 m/s inside an aisle; 40 s to lift or lower a pallet
-  - forklift: 2.5 m/s; 60 s to load each pallet
+  - forklift: 2.5 m/s; 60 s to load or unload each pallet
   - cycle count: 90 s per location
   - wrong-location search penalty: 180 s, times 1.5 for temporary staff
   - bay width: 2.7 m
@@ -205,9 +207,12 @@ The floor is the representative warehouse: about 8,000 m², 4,000 SKUs. All dime
 
 A normal day has 18 pickers and the same drivers.
 
+In `data/scenarios/peak.yaml` **(my call, 5 Dec)**, W17 and W18 are the two counters, W19 to W24 are temporary, W25 to W30 drive reach trucks (W25 and W26 also pick), and W31 to W34 drive forklifts (W31 also holds a reach licence). Its 900 lines an hour is a placeholder until volume calibration.
+
 **Vehicles**
 - A pool of 6 reach trucks and 4 forklifts, parked near the docks.
 - A licensed person collects a free vehicle when a task needs one.
+- **How (my call, 5 Dec).** Vehicles are agents of their own. A task that needs a vehicle reserves the lowest-id free one of its kind when it is assigned. The person walks to parking, waits there if none is free after all, and rides it. They keep it while their next task needs the same kind, and park it otherwise. Waiting for a vehicle is not blocked time. KPI 1 counts people and vehicles apart: a parked, free vehicle is idle while a task that needs its kind waits.
 
 **Breaks**
 - One 30-minute break per person, staggered in three groups starting at 10:15, 10:45 and 11:15 **(my call)**.
@@ -238,6 +243,23 @@ A normal day has 18 pickers and the same drivers.
 **Inbound**
 - Inbound trucks arrive on a fixed schedule (assumption).
 - Their pallets are unloaded, staged and then put away.
+- **On `peak` (my call, 5 Dec).** A truck arrives every 60 minutes from 06:30 to 12:30, at D4, D5 and D6 in turn, with 18 pallets. Each pallet is one unload task for a forklift (60 s at the dock), then a putaway task from its staging lane. Every policy fills bulk reserve first, with 60 free positions at shift start. When reserve is full the policy places the pallet in overflow. With no space left, the putaway is cancelled with its reason.
+
+**Stock and replenishment (my call, 5 Dec)**
+- Each forward face holds up to 40 units and starts with between 6 and 40. A pick line takes 1 to 3 units.
+- A pick that leaves a face at 5 units or fewer raises one replenishment. The reach truck brings the nearest pallet of that SKU put away this shift, or else one from the SKU's home reserve location, and fills the face.
+- Short picks are not modelled. A face stops at 0 and picking goes on.
+
+**Outbound (my call, 5 Dec)**
+- D1 to D3 are outbound docks. Each order's dock comes from its own random stream.
+- A finished pick list is dropped in its dock's staging lane, not at the depot.
+- Staged orders build one pallet per truck. A pallet closes at 8 orders, or 30 minutes before its truck leaves, and becomes one load task for a forklift. After that close, each order is a pallet of its own.
+- A departing truck cancels the load tasks for it that nobody has started.
+
+**Cycle counts (my call, 5 Dec)**
+- A count task is one location, as the task table says, and takes 90 s.
+- The sweep runs face by face, aisle by aisle, front to back, and starts again at the end. Two count tasks wait at any time, and a new one is released each time one is assigned.
+- An earlier plan grouped 8 locations per task. On the 20-aisle floor that is one bay, a 12-minute stop that holds a single-file lane, and it drove FIFO's blocked time on `peak` from 1.6 h to 47 h. One location per task gives 5.3 h.
 
 **Scan and location errors (my call)**
 - At shift start, 5% of SKUs have a recorded face that differs from their true face.
@@ -324,12 +346,14 @@ On the normal day the two states are almost identical.
 **Hungarian**
 - On every decision (someone becomes free or takes a task, or an export tick), it re-solves `scipy.optimize.linear_sum_assignment`. The matrix is every free person against every observed waiting task, and a pair the person isn't licensed for is never assigned.
 - Cost = estimated travel time + estimated task time + w_late × estimated minutes late.
+- Minutes late are counted for the tasks a solve leaves unassigned too. A task left now is assumed to start `postpone_s` (300 s, untuned) later, and each pair's cost is offset by w_late times the minutes that leaving the task would cost. Without the offset, a solve with more tasks than free people steers away from exactly the tasks about to miss their truck **(my call, 5 Dec)**.
 - Otherwise the same as FIFO.
 - It re-solves on every decision, not on a fixed timer, which gives it its best showing **(my call)**. There is no debounce: a solve takes milliseconds, and a debounce would only delay its assignments **(my call, 3 Dec)**.
 
 **Swarmshift**
 - **Dispatcher**
   - Stimulus for task class j: s_j = a·(queue length) + b·(oldest age) + c·(deadline urgency) + d·(forecast arrivals in the next 30 minutes). The forecast term is 0 when the forecaster is off.
+  - Deadline urgency sums max(0, 1 − slack / 30 min) over the class's waiting tasks with a due time. Slack is the time to the due time less the task's standard time, so a task adds 0 with half an hour to spare and 1 with none. c starts at 1 **(my call, 5 Dec)**.
   - Threshold θ_ij for person i and class j:
     - It starts from licences and primary skill.
     - It falls by ξ after person i does a task of class j, rises by φ when they don't, and stays within bounds.
@@ -345,13 +369,14 @@ On the normal day the two states are almost identical.
   - When a picker's next aisle is at the cap, its list is re-sequenced so that aisle comes later. If no other aisle remains, the picker is held at the entry for up to T_hold and then admitted.
   - Re-sequencing is decided when the picker sets off for its next aisle. If the gate closes during the walk, the picker waits at the entry for up to T_hold, and that gate hold counts as blocked time. Deciding only at set-off stops a picker bouncing between two aisles **(my call, 3 Dec)**.
   - **Time separation:** a truck enters an aisle only when it has no observed pickers. The gate holds new pickers while a truck waits or works there.
+  - **Gate priority (my call, 5 Dec):** `backout`, then `truck`, then `closed`, then `open`. A truck counts from its arrival at the entry until it leaves the aisle. Truck and back-out gates hold pickers with no T_hold limit, and are re-checked on every change on the floor.
   - **Driver's check:** at the entry, the driver looks down the aisle before going in, as drivers do today. This check uses the true state. If the observed state said the aisle was empty but a picker is inside, the truck waits and a `safety_check` event records an unseen picker. Trucks and pickers therefore never share an aisle under Swarmshift, and the log counts how often the data alone would have got it wrong.
   - Back-out after T (§5.2).
-- **Overflow placer (cut first if behind)**
+- **Overflow placer**
   - Applies when an inbound pallet has no bulk slot.
   - It chooses between larder (one slot near the SKU's forward zone) and scatter (split across zones). The score is the travel saved, minus a congestion cost, minus stock-out risk.
   - Candidate slots are scored by forecast zone demand and crowding.
-  - The baselines put overflow in the nearest free slot to the dock.
+  - The baselines put overflow in the nearest free slot to the dock, measured from its staging lane to the slot's aisle entry.
 - **Location hint.** For SKUs the anomaly detector has flagged, the pick goes to the last-scanned location instead of the recorded face. The baselines always use the recorded face.
 
 ### 5.6 KPIs
@@ -473,8 +498,11 @@ That is 120 more runs, reported beside the main grid.
 | `gate` | aisle, state: `open` / `closed` / `truck` / `backout` |
 | `safety_check` | aisle, truck, pickers the observed state missed (Swarmshift's driver check) |
 | `override` | spec, applied or rejected |
-| `vehicle` | id, state: `up` / `down` / `reported_down` |
+| `vehicle` | id, state: `taken` / `parked` / `up` / `down` / `reported_down`, driver |
+| `handle` | agent, task, node, t0, t1, action: `lift` / `lower` / `count` / `load` / `unload` |
+| `truck_arrive` | dock, pallets |
 | `truck_depart` | dock, cut-off, orders on time, orders late |
+| `task_cancelled` | task, reason (a truck left, or no free space) |
 | `forecast` | every 5 minutes: predicted and actual arrivals per class |
 | `kpi` | every 60 s: running totals of all KPIs |
 
@@ -488,10 +516,12 @@ That is 120 more runs, reported beside the main grid.
 - Changes after that are additive (minor versions) unless the team agrees otherwise.
 - **Rule for 1.x additions:** a new field is nullable with a default of `None`, and the viewer treats a missing or null value the same way (`== null`). A 1.0.0 log has no such field, but the generated TypeScript marks defaulted fields as required. Planned additions: `pick.face`, `pick.wrong_location`, header parameters and overrides.
 - **1.1.0 (2 Dec):** `header.params` with the order volume. **1.2.0 (3 Dec):** `gate` events with the states `open` and `closed` (`truck` and `backout` come with trucks), and `header.params.policy`, the policy's resolved parameters.
+- **1.3.0 (5 Dec):** every task class. New events `handle`, `vehicle`, `safety_check`, `truck_arrive`, `truck_depart` and `task_cancelled`, and the gate states `truck` and `backout`. `task_created` gains node, SKU, due time and dock. The layout gains dock, staging, parking and reserve nodes and its overflow slots. Vehicles are agents with a null group. KPI events and the summary split idle time into people and vehicles, and carry orders on time and late.
 
 **Size budget**
 - About 5 MB gzipped per full-shift replay log.
 - **Measured 30 Nov 2026** (`data/scenarios/size-probe.yaml`: the 20-aisle floor, 24 pickers, 8-hour pick-only shift, FIFO): **336 KB gzipped** (3.4 MB raw, 22,857 events), and **6.5 s** wall time on a laptop including uv start-up. Both are well inside budget, so replay logs cover the whole shift, with no time window.
+- **Measured 5 Dec 2026** (`data/scenarios/peak.yaml`, every class of work): 435 to 554 KB gzipped, and 3.3 s (FIFO) to 10.9 s (Hungarian) wall time.
 
 **Determinism**
 - Each source of randomness gets its own stream from `numpy.random.SeedSequence.spawn`: arrivals, task times, scan drops, absences, tie-breaks and wrong-location sampling.
@@ -637,7 +667,7 @@ It runs from committed artifacts only and takes less than a minute.
   - **Hosting (Ravindu, with the accounts in place), 2 to 5 Dec:** switch the deploys on. `POST /api/runs`, `GET /api/jobs/{id}`, `GET /api/options`, the order-volume parameter and the viewer's run form were built on 2 Dec (log schema 1.1.0 adds `header.params`). This work moved up from 7 to 9 Dec, because the hosted run of a changed scenario is now the core of the prototype mark (§5.9).
   - **Baselines (Malindu):** greedy and Hungarian, 2 to 5 Dec. The grid runner and `summary.json`, 5 to 8 Dec.
   - **Viewer (Gihan, with Ravindu and Claude), 2 to 8 Dec:** the full floor, split screen, reason cards, KPI board and director mode.
-  - **Fri 4 Dec:** the core mechanism works on the first test scenario. Cut check, applying the cut order in §3.
+  - **Fri 4 Dec:** the core mechanism works on the first test scenario. There is no cut check: the team decided on 5 Dec to build everything (§3).
   - **5 to 8 Dec:** ML and Optuna, with the keep-or-drop test (§5.7).
   - **Tue 8 Dec:** all test scenarios run, KPIs measured against FIFO, and the brief's stress scenario chosen (§5.3). Notebook.
   - **9 Dec:** README and run instructions (Lahiru).
@@ -656,10 +686,7 @@ It runs from committed artifacts only and takes less than a minute.
   | 5. Feasibility and impact | 0.7 | Malindu |
   | 6. Disclosures and references | 0.6, with references excluded | Lahiru |
 
-**Making cuts clean (my call).** The overflow placer, cycle counts and loading each sit behind a scenario flag, so a cut is a configuration change, not a rewrite. What each cut means:
-- **Overflow placer:** every policy uses the nearest free slot, and scene 4 drops the overflow element.
-- **Cycle counts:** the reserve pool and flag-triggered counts go. Flags still drive the location hint, and records are never corrected mid-shift under any policy.
-- **Loading:** an order counts as on time when it is staged at its dock at least 20 minutes before its truck departs. The 20 minutes is a fixed loading allowance, labelled as an assumption. Every policy gets the same rule, the README says so, and the definition is fixed before any numbers are published.
+**No cuts (5 Dec).** The overflow placer, cycle counts and loading are all built. Each class of work still sits behind its own scenario section (`vehicles`, `replenish`, `inbound`, `outbound`, `counts`), so the tiny pick-only scenario and its golden log stay as they were.
 
 The implementation plan turns this into tasks with owners.
 
@@ -699,7 +726,7 @@ Scene 5 is used only if a model shows a measured gain (§5.7). Every member spea
 | 15 | Reviewers need only uv; bun is for development | make plus bun for reviewers: breaks on Windows |
 | 16 | Build for three modes: hosted API, local run, logs only. The risk of the hosted API sleeping is accepted | Local API only |
 | 17 | Under missing scans, the driver's check (true state) stops a truck at the entry; unseen pickers are logged | The truck enters on observed data and a violation is counted: the claim becomes "rarely share" |
-| 18 | If loading is cut, KPI 3 = staged at the dock 20 minutes or more before departure | — |
+| 18 | If loading is cut, KPI 3 = staged at the dock 20 minutes or more before departure. Superseded on 5 Dec: nothing is cut, so KPI 3 counts orders loaded before their truck leaves | — |
 | 19 | Apache-2.0, a NOTICE file and "Copyright 2026 the Swarmshift authors". No AUTHORS file | MIT: no NOTICE requirement, says nothing on names or patents. AGPL-3.0: can put off pilot partners |
 | 20 | Ravindu manages the GitHub repo (creation, visibility, collaborators) | — |
 | 21 | CI/CD on GitHub Actions. The viewer deploys to Cloudflare Pages and the API to a Hugging Face Space, from the thin slice onward. Cloudflare instead of Vercel is my call | Vercel: its free plan is for non-commercial use only |
@@ -745,11 +772,12 @@ Added after the reviewer's read:
 - flagging a scan when either the rule or the model fires
 - the scope of the determinism guarantee
 - the size of the sensitivity check
-- the flags that make cuts clean
 
 Added on 2 Dec: the bounds of the order-volume parameter (§5.9).
 
 Added on 3 Dec, in the policies plan (§5.5): asking every free person again, policy parameters with untuned defaults and `--param` overrides, Hungarian without a debounce, offering a capped list when every list is capped, and re-sequencing at set-off.
+
+Added on 5 Dec, in the full-floor plan: where the docks, staging, parking, reserve and overflow sit (§5.2); vehicles as agents reserved at assignment; stock levels and replenishment sources; the inbound schedule and free reserve on `peak`; outbound pallets and their close rule; one location per count task and the sweep window; who holds which licence on `peak`; back-out only for pick lists; the gate priority; the urgency formula and c; and Hungarian's lateness for unassigned tasks. The team also decided on 5 Dec to make no cuts (§3).
 
 Also left to the builder: the exact pydantic field names, the internal structure of the SimPy processes, the viewer's component structure, and the visual details within the Figure 3 palette.
 

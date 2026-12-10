@@ -12,10 +12,13 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-SCHEMA_VERSION = "1.2.0"
+SCHEMA_VERSION = "1.3.0"
 
-WaitReason = Literal["slot", "entry", "truck", "gate", "assignment"]
-GateState = Literal["open", "closed"]
+# "vehicle" (waiting for a free vehicle) was added in 1.3.0; it is not blocked time.
+WaitReason = Literal["slot", "entry", "truck", "gate", "assignment", "vehicle"]
+# "truck" (a truck waits at or works in the aisle) and "backout" were added in 1.3.0.
+GateState = Literal["open", "closed", "truck", "backout"]
+TaskClass = Literal["pick", "replenish", "putaway", "unload", "load", "count"]
 
 
 class _Model(BaseModel):
@@ -31,7 +34,8 @@ class LayoutNode(_Model):
     id: str
     x: float
     y: float
-    kind: Literal["slot", "end", "corridor", "depot"]
+    # "dock", "staging", "parking" and "reserve" were added in 1.3.0.
+    kind: Literal["slot", "end", "corridor", "depot", "dock", "staging", "parking", "reserve"]
 
 
 class LayoutAisle(_Model):
@@ -46,13 +50,15 @@ class LogLayout(_Model):
     bay_width_m: float
     nodes: list[LayoutNode]
     aisles: list[LayoutAisle]
+    overflow: list[str] | None = None  # added in 1.3.0: slots with an overflow pallet position
 
 
 class AgentInfo(_Model):
     id: str
-    kind: Literal["picker"]
+    # "picker" means any person; vehicles ("reach_truck", "forklift") were added in 1.3.0.
+    kind: Literal["picker", "reach_truck", "forklift"]
     licences: list[str]
-    group: Literal["permanent", "temporary"]
+    group: Literal["permanent", "temporary"] | None  # null for vehicles (1.3.0)
     start_node: str
 
 
@@ -104,8 +110,13 @@ class TaskCreatedEvent(_Model):
     type: Literal["task_created"] = "task_created"
     t: int
     task: str
-    cls: Literal["pick"]
+    cls: TaskClass  # every class from 1.3.0; "pick" only before
     lines: int
+    # Added in 1.3.0; null where they do not apply.
+    node: str | None = None  # where the task starts
+    sku: str | None = None
+    due: int | None = None  # ms: the departure the work must make
+    dock: str | None = None
 
 
 class TaskVisibleEvent(_Model):
@@ -155,6 +166,66 @@ class GateEvent(_Model):
     state: GateState
 
 
+class HandleEvent(_Model):
+    """Added in 1.3.0: a person or vehicle handling a pallet or counting, in place."""
+
+    type: Literal["handle"] = "handle"
+    t: int
+    t1: int
+    agent: str
+    task: str
+    node: str
+    action: Literal["lift", "lower", "count", "load", "unload"]
+
+
+class VehicleEvent(_Model):
+    """Added in 1.3.0. A driver rides the vehicle between `taken` and `parked`."""
+
+    type: Literal["vehicle"] = "vehicle"
+    t: int
+    vehicle: str
+    state: Literal["taken", "parked", "up", "down", "reported_down"]
+    driver: str | None = None
+
+
+class SafetyCheckEvent(_Model):
+    """Added in 1.3.0: the driver's look down the aisle found pickers the data missed."""
+
+    type: Literal["safety_check"] = "safety_check"
+    t: int
+    aisle: str
+    truck: str
+    unseen: list[str]
+
+
+class TruckArriveEvent(_Model):
+    """Added in 1.3.0: an inbound truck at a dock."""
+
+    type: Literal["truck_arrive"] = "truck_arrive"
+    t: int
+    dock: str
+    pallets: int
+
+
+class TruckDepartEvent(_Model):
+    """Added in 1.3.0: an outbound truck leaves; its orders are on time or late."""
+
+    type: Literal["truck_depart"] = "truck_depart"
+    t: int
+    dock: str
+    orders_on_time: int
+    orders_late: int
+
+
+class TaskCancelledEvent(_Model):
+    """Added in 1.3.0: a task that can no longer be done, and why."""
+
+    type: Literal["task_cancelled"] = "task_cancelled"
+    t: int
+    task: str
+    reason: str
+
+
 class KpiEvent(_Model):
     type: Literal["kpi"] = "kpi"
     t: int
@@ -162,6 +233,11 @@ class KpiEvent(_Model):
     blocked_ms: int
     tasks_done: int
     tasks_waiting: int
+    # Added in 1.3.0. idle_while_queued_ms is people plus vehicles.
+    idle_people_ms: int | None = None
+    idle_vehicles_ms: int | None = None
+    orders_on_time: int | None = None
+    orders_late: int | None = None
 
 
 Event = Annotated[
@@ -174,6 +250,12 @@ Event = Annotated[
     | TaskDoneEvent
     | PickEvent
     | GateEvent
+    | HandleEvent
+    | VehicleEvent
+    | SafetyCheckEvent
+    | TruckArriveEvent
+    | TruckDepartEvent
+    | TaskCancelledEvent
     | KpiEvent,
     Field(discriminator="type"),
 ]
@@ -188,6 +270,13 @@ class RunSummary(_Model):
     tasks_created: int
     tasks_done: int
     tasks_unfinished: int
+    # Added in 1.3.0. idle_while_queued_ms is people plus vehicles; orders_due counts the
+    # orders with a truck that shift.
+    idle_people_ms: int | None = None
+    idle_vehicles_ms: int | None = None
+    orders_due: int | None = None
+    orders_on_time: int | None = None
+    orders_late: int | None = None
 
 
 class RunLog(_Model):

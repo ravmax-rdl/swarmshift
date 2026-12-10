@@ -78,12 +78,14 @@ def test_idle_scenario_runs_clean():  # Review Focus 3
     assert [(w.agent, w.reason, w.t, w.t1) for w in waits] == [
         (agent, "assignment", 0, SHIFT_MS) for agent in ("W01", "W02", "W03")
     ]
-    assert log.summary.model_dump() == {
+    assert log.summary.model_dump(exclude_none=True) == {
         "idle_while_queued_ms": 0,
         "blocked_ms": 0,
         "tasks_created": 0,
         "tasks_done": 0,
         "tasks_unfinished": 0,
+        "idle_people_ms": 0,
+        "idle_vehicles_ms": 0,
     }
 
 
@@ -100,13 +102,14 @@ def test_run_spec_rejects_bad_seed():
 
 def test_header_records_assumptions_and_params_hash(tiny_log, tmp_path):
     h = tiny_log.header
-    assert h.assumptions == {
+    assert {k: h.assumptions[k] for k in list(h.assumptions)[:5]} == {
         "picker_speed_mps": 1.0,
         "pick_time_mean_s": 12.0,
         "pick_time_sigma": 0.4,
         "wms_export_interval_s": 300,
         "kpi_tick_s": 60,
     }
+    assert (h.assumptions["reach_speed_open_mps"], h.assumptions["forklift_handle_s"]) == (2.0, 60)
     assert len(h.params_hash) == 16 and int(h.params_hash, 16) >= 0
     assert run(RunSpec(scenario=TINY)).log.header.params_hash == h.params_hash
     assert run(RunSpec(scenario=TINY, seed=1)).log.header.params_hash != h.params_hash

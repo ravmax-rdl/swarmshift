@@ -16,6 +16,12 @@ export interface RunLog {
     | TaskDoneEvent
     | PickEvent
     | GateEvent
+    | HandleEvent
+    | VehicleEvent
+    | SafetyCheckEvent
+    | TruckArriveEvent
+    | TruckDepartEvent
+    | TaskCancelledEvent
     | KpiEvent
   )[];
   header: RunHeader;
@@ -31,14 +37,18 @@ export interface MoveEvent {
 export interface WaitEvent {
   agent: string;
   node: string;
-  reason: "slot" | "entry" | "truck" | "gate" | "assignment";
+  reason: "slot" | "entry" | "truck" | "gate" | "assignment" | "vehicle";
   t: number;
   t1: number;
   type: "wait";
 }
 export interface TaskCreatedEvent {
-  cls: "pick";
+  cls: "pick" | "replenish" | "putaway" | "unload" | "load" | "count";
+  dock: string | null;
+  due: number | null;
   lines: number;
+  node: string | null;
+  sku: string | null;
   t: number;
   task: string;
   type: "task_created";
@@ -82,13 +92,77 @@ export interface PickEvent {
 }
 export interface GateEvent {
   aisle: string;
-  state: "open" | "closed";
+  state: "open" | "closed" | "truck" | "backout";
   t: number;
   type: "gate";
 }
+/**
+ * Added in 1.3.0: a person or vehicle handling a pallet or counting, in place.
+ */
+export interface HandleEvent {
+  action: "lift" | "lower" | "count" | "load" | "unload";
+  agent: string;
+  node: string;
+  t: number;
+  t1: number;
+  task: string;
+  type: "handle";
+}
+/**
+ * Added in 1.3.0. A driver rides the vehicle between `taken` and `parked`.
+ */
+export interface VehicleEvent {
+  driver: string | null;
+  state: "taken" | "parked" | "up" | "down" | "reported_down";
+  t: number;
+  type: "vehicle";
+  vehicle: string;
+}
+/**
+ * Added in 1.3.0: the driver's look down the aisle found pickers the data missed.
+ */
+export interface SafetyCheckEvent {
+  aisle: string;
+  t: number;
+  truck: string;
+  type: "safety_check";
+  unseen: string[];
+}
+/**
+ * Added in 1.3.0: an inbound truck at a dock.
+ */
+export interface TruckArriveEvent {
+  dock: string;
+  pallets: number;
+  t: number;
+  type: "truck_arrive";
+}
+/**
+ * Added in 1.3.0: an outbound truck leaves; its orders are on time or late.
+ */
+export interface TruckDepartEvent {
+  dock: string;
+  orders_late: number;
+  orders_on_time: number;
+  t: number;
+  type: "truck_depart";
+}
+/**
+ * Added in 1.3.0: a task that can no longer be done, and why.
+ */
+export interface TaskCancelledEvent {
+  reason: string;
+  t: number;
+  task: string;
+  type: "task_cancelled";
+}
 export interface KpiEvent {
   blocked_ms: number;
+  idle_people_ms: number | null;
+  idle_vehicles_ms: number | null;
   idle_while_queued_ms: number;
+  orders_late: number | null;
+  orders_on_time: number | null;
   t: number;
   tasks_done: number;
   tasks_waiting: number;
@@ -108,9 +182,9 @@ export interface RunHeader {
   shift_start: string;
 }
 export interface AgentInfo {
-  group: "permanent" | "temporary";
+  group: ("permanent" | "temporary") | null;
   id: string;
-  kind: "picker";
+  kind: "picker" | "reach_truck" | "forklift";
   licences: string[];
   start_node: string;
 }
@@ -119,6 +193,7 @@ export interface LogLayout {
   bay_width_m: number;
   name: string;
   nodes: LayoutNode[];
+  overflow: string[] | null;
 }
 export interface LayoutAisle {
   entry: string;
@@ -128,7 +203,7 @@ export interface LayoutAisle {
 }
 export interface LayoutNode {
   id: string;
-  kind: "slot" | "end" | "corridor" | "depot";
+  kind: "slot" | "end" | "corridor" | "depot" | "dock" | "staging" | "parking" | "reserve";
   x: number;
   y: number;
 }
@@ -145,7 +220,12 @@ export interface RunSpecInfo {
 }
 export interface RunSummary {
   blocked_ms: number;
+  idle_people_ms: number | null;
+  idle_vehicles_ms: number | null;
   idle_while_queued_ms: number;
+  orders_due: number | null;
+  orders_late: number | null;
+  orders_on_time: number | null;
   tasks_created: number;
   tasks_done: number;
   tasks_unfinished: number;

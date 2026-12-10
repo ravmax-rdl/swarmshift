@@ -17,13 +17,25 @@ from pydantic import BaseModel
 
 from swarmshift.floor.layout import Layout
 from swarmshift.log.models import GateState
-from swarmshift.observe.state import ObservedState, PersonView
+from swarmshift.observe.state import ObservedState, PersonView, TaskView
 from swarmshift.policies.estimate import Estimator
 
+# Each FIFO role's classes of work, as on the supervisor's static list (spec §5.5).
 ROLE_CLASSES: dict[str, frozenset[str]] = {
     "pick": frozenset({"pick"}),
     "count": frozenset({"count"}),
+    "reach": frozenset({"replenish", "putaway"}),
+    "forklift": frozenset({"unload", "load"}),
 }
+
+
+def can_take(state: ObservedState, person: PersonView, task: TaskView) -> bool:
+    """Whether a person could start a task now: they hold its licence, and the task needs
+    no vehicle, or they are riding one of its kind, or one is parked and free."""
+    if not person.can_do(task.cls):
+        return False
+    kind = task.vehicle
+    return kind is None or person.riding == kind or state.vehicles_free.get(kind, 0) > 0
 
 
 @dataclass(frozen=True)
@@ -64,12 +76,26 @@ class Policy(Protocol):
         """The aisle's gate as this policy sees it, or None if the policy has no gates."""
         ...
 
+    def place_overflow(self, state: ObservedState, sku: str, origin: str) -> str | None:
+        """An overflow slot for a pallet when bulk reserve is full, or None."""
+        ...
+
+    # Trucks and pickers kept apart, and back-out (spec §5.5).
+    separates_trucks: bool  # whether drivers look down the aisle before going in
+    backout_after_s: float | None  # a picker blocked in an aisle this long backs out
+
+    def admit_truck(self, state: ObservedState, aisle: str, held_ms: int) -> int:
+        """Like `admit`, for a truck at an aisle's entry."""
+        ...
+
 
 class PolicyBase:
     """No aisle control: head for the next aisle on the list, always go in, no gates."""
 
     name: ClassVar[str]
     params_model: ClassVar[type[BaseModel] | None] = None
+    separates_trucks: ClassVar[bool] = False
+    backout_after_s: float | None = None
 
     def __init__(self, ctx: PolicyContext, config: BaseModel | None = None) -> None:
         self.ctx = ctx
@@ -89,8 +115,23 @@ class PolicyBase:
     def admit(self, state: ObservedState, person: PersonView, aisle: str, held_ms: int) -> int:
         return 0
 
+    def admit_truck(self, state: ObservedState, aisle: str, held_ms: int) -> int:
+        return 0
+
     def gate(self, state: ObservedState, aisle: str) -> GateState | None:
         return None
+
+    def place_overflow(self, state: ObservedState, sku: str, origin: str) -> str | None:
+        """Where a pallet goes when bulk reserve is full: the nearest free overflow slot to
+        its staging lane, by travel to the slot's aisle entry. Ties go to the lower slot id;
+        None when overflow is full too."""
+        est = self.ctx.estimator
+        if not state.free_overflow:
+            return None
+        return min(
+            state.free_overflow,
+            key=lambda slot: (est.travel_s(origin, est.entry(slot.split(".")[0])), slot),
+        )
 
 
 def _registry() -> dict[str, type[PolicyBase]]:

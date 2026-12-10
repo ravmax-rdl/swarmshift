@@ -4,7 +4,7 @@ from support import ctx, person, state, task
 from swarmshift.policies.base import get_policy
 from swarmshift.policies.swarmshift.params import SwarmshiftParams
 
-w07 = person("W07", role="pick", licences=("pick", "replenish"))
+w07 = person("W07", role="pick", licences=("pick", "reach"))
 
 
 def test_swarmshift_is_registered_with_its_parameters():

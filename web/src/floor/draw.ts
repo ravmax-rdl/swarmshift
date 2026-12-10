@@ -1,7 +1,9 @@
-// Top-down floor drawing in PixiJS: aisles as lanes, slots as ticks, agents as circles.
+// Top-down floor drawing in PixiJS: aisles as lanes, slots as ticks, people as circles,
+// vehicles as rectangles facing along their leg. Docks are notches in the front wall,
+// staging lanes pads, the parking area a bay, and bulk reserve locations rack blocks.
 import { Application, Container, Graphics } from "pixi.js";
 import type { LogLayout } from "../log/types";
-import type { AgentState, GateState, Point } from "../replay/timeline";
+import type { AgentKind, AgentState, GateState, Point } from "../replay/timeline";
 
 export const COLORS = {
   background: 0x0b0b0b,
@@ -9,9 +11,44 @@ export const COLORS = {
   rack: 0x262626,
   lane: 0x1b1b1b,
   tick: 0x3e3e3e,
-  state: { moving: 0xe6e6e6, waiting: 0xffb020, picking: 0x6be0a0, idle: 0x6e6e6e } satisfies Record<AgentState, number>,
-  gate: { open: 0x6be0a0, closed: 0xff5a4f } satisfies Record<GateState, number>,
+  state: {
+    moving: 0xe6e6e6,
+    waiting: 0xffb020,
+    picking: 0x6be0a0,
+    handling: 0xc08cff,
+    idle: 0x6e6e6e,
+  } satisfies Record<AgentState, number>,
+  gate: { open: 0x6be0a0, closed: 0xff5a4f, truck: 0xf5a623, backout: 0x8ab4ff } satisfies Record<GateState, number>,
+  dock: 0x3a3a3a,
+  staging: 0x202a24,
+  parking: 0x2c2c2c,
+  reserve: 0x30302a,
+  overflow: 0x5a5030,
 };
+
+export interface Mark extends Point {
+  id: string;
+}
+
+export interface FloorMarks {
+  docks: Mark[];
+  staging: Mark[];
+  parking: Mark[];
+  reserve: Mark[];
+  overflow: Mark[];
+}
+
+// Where the floor's non-aisle areas sit, in world coordinates. Empty for a pick-only floor.
+export function floorMarks(layout: LogLayout): FloorMarks {
+  const of = (kind: string): Mark[] =>
+    layout.nodes.filter((n) => n.kind === kind).map((n) => ({ id: n.id, x: n.x, y: n.y }));
+  const byId = new Map(layout.nodes.map((n) => [n.id, n]));
+  const overflow = (layout.overflow ?? []).flatMap((id) => {
+    const n = byId.get(id);
+    return n ? [{ id, x: n.x, y: n.y }] : [];
+  });
+  return { docks: of("dock"), staging: of("staging"), parking: of("parking"), reserve: of("reserve"), overflow };
+}
 
 export interface Fit {
   scale: number;
@@ -54,27 +91,64 @@ export function drawFloor(layout: LogLayout, fit: Fit): Container {
       g.circle(p.x, p.y, Math.max(2, fit.scale * 0.4)).fill(COLORS.corridor);
     }
   }
+  const marks = floorMarks(layout);
+  const unit = Math.max(3, fit.scale);
+  for (const m of marks.docks) {
+    const p = fit.toScreen(m);
+    g.rect(p.x - unit, p.y - unit * 0.4, unit * 2, unit * 0.8).fill(COLORS.dock);
+  }
+  for (const m of marks.staging) {
+    const p = fit.toScreen(m);
+    g.rect(p.x - unit * 0.9, p.y - unit * 0.9, unit * 1.8, unit * 1.8).fill(COLORS.staging);
+  }
+  for (const m of marks.parking) {
+    const p = fit.toScreen(m);
+    g.rect(p.x - unit * 1.4, p.y - unit, unit * 2.8, unit * 2).stroke({ width: 1, color: COLORS.parking });
+  }
+  for (const m of marks.reserve) {
+    const p = fit.toScreen(m);
+    g.rect(p.x - unit * 0.8, p.y - unit * 0.45, unit * 1.6, unit * 0.9).fill(COLORS.reserve);
+  }
+  for (const m of marks.overflow) {
+    const p = fit.toScreen(m);
+    g.rect(p.x - half * 2.4, p.y - half * 0.5, half * 1.2, half).fill(COLORS.overflow);
+  }
   floor.addChild(g);
   return floor;
 }
 
+// People are circles; a reach truck is a long rectangle (it holds two lane slots), a
+// forklift a shorter one. Both point along +x until rotated to their heading.
+function agentShape(kind: AgentKind, radius: number): Graphics {
+  if (kind === "picker") return new Graphics().circle(0, 0, radius).fill(0xffffff);
+  const length = kind === "reach_truck" ? radius * 3.2 : radius * 2.4;
+  return new Graphics()
+    .rect(-length / 2, -radius * 0.8, length, radius * 1.6)
+    .fill(0xffffff)
+    .rect(length / 2 - radius * 0.5, -radius * 0.8, radius * 0.5, radius * 1.6)
+    .fill(0x000000); // the forks, at the front
+}
+
 export class AgentLayer {
   readonly container = new Container();
-  private readonly dots = new Map<string, Graphics>();
+  private readonly shapes = new Map<string, Graphics>();
 
-  constructor(agents: string[], private readonly radius: number) {
-    for (const id of agents) {
-      const dot = new Graphics().circle(0, 0, radius).fill(0xffffff);
-      this.dots.set(id, dot);
-      this.container.addChild(dot);
+  constructor(agents: { id: string; kind: AgentKind }[], radius: number) {
+    for (const { id, kind } of agents) {
+      const shape = agentShape(kind, radius);
+      this.shapes.set(id, shape);
+      this.container.addChild(shape);
     }
   }
 
-  update(id: string, at: Point, state: AgentState): void {
-    const dot = this.dots.get(id);
-    if (!dot) return;
-    dot.position.set(at.x, at.y);
-    dot.tint = COLORS.state[state];
+  // `heading` is in world radians; the screen's y is flipped, so it turns the other way.
+  update(id: string, at: Point, state: AgentState, heading = 0, visible = true): void {
+    const shape = this.shapes.get(id);
+    if (!shape) return;
+    shape.visible = visible;
+    shape.position.set(at.x, at.y);
+    shape.rotation = -heading;
+    shape.tint = COLORS.state[state];
   }
 }
 

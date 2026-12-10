@@ -21,6 +21,8 @@ def test_hungarian_gives_the_nearer_list_to_whoever_needs_it_more():
         "cost": 52.0,
         "travel_s": 20.0,
         "task_s": 32.0,
+        "late_min": 0.0,
+        "late_if_left_min": 0.0,
         "free": 2.0,
         "waiting": 2.0,
     }
@@ -45,4 +47,35 @@ def test_the_asking_person_is_solved_for_even_if_free_omits_them():
 
 
 def test_hungarian_parameters():
-    assert policy_params("hungarian") == {"w_late_s_per_min": 60.0}
+    assert policy_params("hungarian") == {"w_late_s_per_min": 60.0, "postpone_s": 300.0}
+
+
+def test_hungarian_never_assigns_vehicle_work_with_no_vehicle_free():
+    driver = person("W25", role="reach", licences=("pick", "reach"))
+    rp = task("RP0001", ("A01",), cls="replenish", start="A01.f", vehicle="reach_truck")
+    pol = HungarianPolicy(ctx())
+    assert pol.choose(state(rp, free=[driver]), driver) is None
+    pick = task("T0001", ("A02",))
+    assert pol.choose(state(rp, pick, free=[driver]), driver).task_id == "T0001"
+
+
+def test_hungarian_prefers_the_task_that_would_be_late():
+    # Alone, W01 takes TA (46 s) over TB (52 s), until TB is due a minute from now:
+    # left for later it would be late, done now it is not.
+    assert HungarianPolicy(ctx()).choose(state(TA, TB, free=(W01,)), W01).task_id == TA.id
+    tb_due = task("T0002", ("A02",), due_ms=60_000)
+    c = HungarianPolicy(ctx()).choose(state(TA, tb_due, free=(W01,)), W01)
+    assert c.task_id == tb_due.id
+    assert c.scores["late_min"] == 0.0
+
+
+def test_a_task_due_later_than_the_horizon_changes_nothing():
+    far = task("T0002", ("A02",), due_ms=3_600_000)
+    assert HungarianPolicy(ctx()).choose(state(TA, far, free=(W01,)), W01).task_id == TA.id
+
+
+def test_a_task_whose_truck_has_left_is_not_favoured():
+    # TB's truck left at 60 s; at 120 s doing TB can no longer save it, so W01 takes TA.
+    gone = task("T0002", ("A02",), due_ms=60_000)
+    c = HungarianPolicy(ctx()).choose(state(TA, gone, free=(W01,), now_ms=120_000), W01)
+    assert c.task_id == TA.id

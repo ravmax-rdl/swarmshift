@@ -44,7 +44,8 @@ def test_serve_answers_health_and_lists_runs(tmp_path):
                 time.sleep(0.2)
         assert health["status"] == "ok"
         with urllib.request.urlopen(f"{base}/api/runs", timeout=2) as r:
-            assert [run["id"] for run in json.load(r)] == ["tiny-fifo-0"]
+            ids = sorted(run["id"] for run in json.load(r))
+            assert ids == ["tiny-fifo-0", "tiny-full-fifo-0", "tiny-full-swarmshift-0"]
     finally:
         proc.terminate()
         output = proc.communicate(timeout=10)[0]
