@@ -161,3 +161,33 @@ export function isBetter(c: Pick<Comparison, "change">, info: MetricInfo): boole
   if (c.change === null || info.better === null || c.change === 0) return null;
   return info.better === "lower" ? c.change < 0 : c.change > 0;
 }
+
+// The Round 2 targets are measured on one cell: the main grid's peak, base settings.
+export const TARGET_SCENARIO = "peak";
+
+// A target's seeds (the board's seed plot): Swarmshift's change against FIFO's run with the
+// same seed, relative or (for shares) in points, and whether it is in the better direction.
+// Seeds without both values are left out, as the summary's own count leaves them out.
+export function seedChanges(
+  summary: GridSummary,
+  metric: string,
+  scenario = TARGET_SCENARIO,
+): { seed: number; change: number; better: boolean }[] {
+  const info = summary.metrics[metric];
+  const bySeed = (policy: string) =>
+    new Map(
+      summary.runs
+        .filter((r) => r.scenario === scenario && r.variant === "base" && r.policy === policy && r.metrics[metric] != null)
+        .map((r) => [r.seed, r.metrics[metric]!]),
+    );
+  const fifo = bySeed("fifo");
+  const mine = bySeed("swarmshift");
+  return [...mine.entries()]
+    .filter(([seed]) => fifo.has(seed))
+    .sort((a, b) => a[0] - b[0])
+    .map(([seed, p]) => {
+      const f = fifo.get(seed)!;
+      const change = info?.points ? (p - f) * 100 : f === 0 ? 0 : (p - f) / f;
+      return { seed, change, better: info?.better === "higher" ? p > f : p < f };
+    });
+}
