@@ -169,12 +169,20 @@ export function nearest<T extends Point>(items: T[], at: Point, within: number):
 }
 
 export interface Fit {
+  // The smaller of the two axes' scales, in px a metre: what round marks are sized by.
   scale: number;
+  // The narrowest gap between neighbouring aisles on screen, or null with under two aisles.
+  pitch: number | null;
   toScreen(p: Point): Point;
 }
 
+// How far one axis may be stretched past the other to fill the map. The floor is a schematic,
+// as in Figma's Prototype screens: a deep floor of narrow aisles reads better wider than true.
+const MAX_STRETCH = 2;
+
 // Fit the layout's nodes into width × height with padding; world y grows toward the back,
-// so screen y is flipped to put the front cross-aisle at the bottom.
+// so screen y is flipped to put the front cross-aisle at the bottom. Each axis fills its
+// side of the map, stretched at most MAX_STRETCH times the other.
 // `inset` keeps room clear at the top and bottom, for the map's toolbar and legend.
 export function fitLayout(
   layout: LogLayout,
@@ -187,11 +195,34 @@ export function fitLayout(
   const ys = layout.nodes.map((n) => n.y);
   const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
   const usable = Math.max(1, height - inset.top - inset.bottom);
-  const scale = Math.min((width - 2 * pad) / Math.max(1, maxX - minX), (usable - 2 * pad) / Math.max(1, maxY - minY));
-  const offX = (width - (maxX - minX) * scale) / 2;
-  const offY = (usable - (maxY - minY) * scale) / 2;
+  const fillX = (width - 2 * pad) / Math.max(1, maxX - minX);
+  const fillY = (usable - 2 * pad) / Math.max(1, maxY - minY);
+  const sx = Math.min(fillX, fillY * MAX_STRETCH);
+  const sy = Math.min(fillY, fillX * MAX_STRETCH);
+  const offX = (width - (maxX - minX) * sx) / 2;
+  const offY = (usable - (maxY - minY) * sy) / 2;
   const bottom = height - inset.bottom;
-  return { scale, toScreen: (p) => ({ x: offX + (p.x - minX) * scale, y: bottom - offY - (p.y - minY) * scale }) };
+  const node = new Map(layout.nodes.map((n) => [n.id, n]));
+  const fronts = layout.aisles
+    .map((a) => node.get(a.entry)?.x)
+    .filter((x): x is number => x !== undefined)
+    .sort((a, b) => a - b);
+  const gaps = fronts.slice(1).map((x, i) => x - fronts[i]!).filter((d) => d > 0);
+  return {
+    scale: Math.min(sx, sy),
+    pitch: gaps.length ? Math.min(...gaps) * sx : null,
+    toScreen: (p) => ({ x: offX + (p.x - minX) * sx, y: bottom - offY - (p.y - minY) * sy }),
+  };
+}
+
+// An aisle on screen, in Figma's proportions of its pitch (72 px there): a 24 px lane between
+// two 22 px racks, back to back with the next aisle's. Without a pitch, the lane follows the scale.
+export function aisleBox(fit: Fit): { half: number; rack: number } {
+  if (fit.pitch === null) {
+    const half = Math.max(2, fit.scale * 0.6);
+    return { half, rack: half * 1.2 };
+  }
+  return { half: Math.max(2, fit.pitch / 6), rack: Math.max(2, (fit.pitch * 22) / 72) };
 }
 
 // A dashed line, since PixiJS strokes are solid.
@@ -234,14 +265,13 @@ function label(text: string, color: number, size = 10): Text {
 }
 
 // The aisle lane's half-width on screen.
-const laneHalf = (fit: Fit) => Math.max(2, fit.scale * 0.6);
+export const laneHalf = (fit: Fit) => aisleBox(fit).half;
 
 export function drawFloor(layout: LogLayout, fit: Fit, palette: Palette): Container {
   const floor = new Container();
   const g = new Graphics();
   const node = new Map(layout.nodes.map((n) => [n.id, n]));
-  const half = laneHalf(fit);
-  const rackWidth = half * 1.2;
+  const { half, rack: rackWidth } = aisleBox(fit);
   for (const aisle of layout.aisles) {
     const front = fit.toScreen(node.get(aisle.entry)!);
     const back = fit.toScreen(node.get(aisle.exit)!);

@@ -28,6 +28,48 @@ test("fit keeps the layout inside the canvas and puts the front at the bottom", 
   expect(fit.scale).toBeCloseTo(260 / 14, 6);
 });
 
+// Four aisles 3 m apart and 20 m deep: much deeper than wide, like the peak floor.
+const aisles = (n: number, pitch: number, depth: number): LogLayout => ({
+  name: "a",
+  bay_width_m: 2,
+  overflow: null,
+  aisles: Array.from({ length: n }, (_, i) => ({ id: `A0${i + 1}`, entry: `A0${i + 1}.f`, exit: `A0${i + 1}.b`, slots: [] })),
+  nodes: Array.from({ length: n }, (_, i) => [
+    { id: `A0${i + 1}.f`, x: i * pitch, y: 0, kind: "end" as const },
+    { id: `A0${i + 1}.b`, x: i * pitch, y: depth, kind: "end" as const },
+  ]).flat(),
+});
+
+test("fit stretches the floor across the map, up to twice its depth's scale", () => {
+  const deep = aisles(4, 3, 20); // 9 m × 20 m
+  const fit = fitLayout(deep, 400, 300, 20);
+  expect(fit.scale).toBeCloseTo(260 / 20, 6); // markers keep the smaller scale
+  const left = fit.toScreen({ x: 0, y: 0 });
+  const right = fit.toScreen({ x: 9, y: 0 });
+  // 360 / 9 = 40 px a metre would fill the width, but the stretch stops at 2 × 13.
+  expect(right.x - left.x).toBeCloseTo(9 * 26, 6);
+  expect((left.x + right.x) / 2).toBeCloseTo(200, 6);
+  const front = fit.toScreen({ x: 0, y: 0 });
+  const back = fit.toScreen({ x: 0, y: 20 });
+  expect(front.y - back.y).toBeCloseTo(260, 6);
+
+  const fills = fitLayout(aisles(4, 3, 20), 250, 300, 20); // 210 / 9 ≈ 23.3 stays under the cap
+  expect(fills.toScreen({ x: 9, y: 0 }).x - fills.toScreen({ x: 0, y: 0 }).x).toBeCloseTo(210, 6);
+});
+
+test("aisles take Figma's proportions of their pitch: a lane a third, racks 22/72", async () => {
+  const { aisleBox } = await import("../src/floor/draw");
+  const fit = fitLayout(aisles(4, 3, 20), 400, 300, 20); // 26 px a metre across: 78 px a pitch
+  expect(fit.pitch).toBeCloseTo(78, 6);
+  const box = aisleBox(fit);
+  expect(box.half * 2).toBeCloseTo(78 / 3, 6);
+  expect(box.rack).toBeCloseTo((78 * 22) / 72, 6);
+  // A floor with one aisle has no pitch, so its lane follows the scale as before.
+  const one = fitLayout(aisles(1, 3, 20), 400, 300, 20);
+  expect(one.pitch).toBeNull();
+  expect(aisleBox(one).half).toBeCloseTo(Math.max(2, one.scale * 0.6), 6);
+});
+
 test("every agent state has a look in both themes, from the design tokens", async () => {
   const { floorPalette } = await import("../src/floor/draw");
   const light = floorPalette("light");

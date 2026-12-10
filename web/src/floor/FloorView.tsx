@@ -23,6 +23,7 @@ import {
   floorPalette,
   GateLayer,
   heatStep,
+  laneHalf,
   MarkerLayer,
   nearest,
   PlaceLayer,
@@ -143,7 +144,8 @@ export function FloorView({
       const target = new TargetLayer(palette);
       const agents = new AgentLayer(
         timeline.agents.map((id) => ({ id, kind: timeline.kindOf(id) })),
-        Math.min(6.75, Math.max(3, fit.scale * 0.3)),
+        // Figma's dots fill a little under half their lane.
+        Math.min(6.75, Math.max(3, laneHalf(fit) * 0.8)),
         palette,
         (id) => onSelectRef.current?.(id),
       );
