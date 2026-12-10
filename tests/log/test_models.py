@@ -1,0 +1,143 @@
+import pytest
+from pydantic import ValidationError
+
+from swarmshift.log.models import (
+    AgentInfo,
+    AssignEvent,
+    KpiEvent,
+    LayoutAisle,
+    LayoutNode,
+    LogLayout,
+    MoveEvent,
+    PickEvent,
+    RunHeader,
+    RunLog,
+    RunSpecInfo,
+    RunSummary,
+    TaskCreatedEvent,
+    TaskDoneEvent,
+    TaskStartEvent,
+    TaskVisibleEvent,
+    WaitEvent,
+)
+from swarmshift.log.writer import LogWriter, export_schema, read_log, to_ms, write_log
+
+
+def sample_header() -> RunHeader:
+    return RunHeader(
+        schema_version="0.1.0",
+        shift_start="06:00",
+        shift_ms=3_600_000,
+        run=RunSpecInfo(scenario="tiny", policy="fifo", seed=0),
+        params_hash="0" * 16,
+        assumptions={"picker_speed_mps": 1.0},
+        layout=LogLayout(
+            name="t",
+            bay_width_m=2.0,
+            nodes=[
+                LayoutNode(id="depot", x=-3.0, y=-2.0, kind="depot"),
+                LayoutNode(id="A01.s00", x=0.0, y=2.0, kind="slot"),
+            ],
+            aisles=[LayoutAisle(id="A01", entry="A01.f", exit="A01.b", slots=["A01.s00"])],
+        ),
+        agents=[
+            AgentInfo(
+                id="W01", kind="picker", licences=["pick"], group="permanent", start_node="depot"
+            )
+        ],
+    )
+
+
+def sample_summary() -> RunSummary:
+    return RunSummary(
+        idle_while_queued_ms=1, blocked_ms=2, tasks_created=3, tasks_done=2, tasks_unfinished=1
+    )
+
+
+def sample_log() -> RunLog:
+    events = [
+        TaskCreatedEvent(type="task_created", t=0, task="T0001", cls="pick", lines=2),
+        TaskVisibleEvent(type="task_visible", t=300_000, task="T0001"),
+        AssignEvent(
+            type="assign",
+            t=300_000,
+            task="T0001",
+            agent="W01",
+            policy="fifo",
+            reason="FIFO",
+            scores={"pick": 0.5},
+        ),
+        TaskStartEvent(type="task_start", t=300_000, task="T0001", agent="W01"),
+        MoveEvent(type="move", t=300_000, t1=302_000, agent="W01", path=["depot", "W.f"]),
+        WaitEvent(type="wait", t=302_000, t1=303_000, agent="W01", reason="entry", node="A01.f"),
+        PickEvent(
+            type="pick",
+            t=303_000,
+            t1=315_000,
+            agent="W01",
+            task="T0001",
+            sku="S0001",
+            node="A01.s00",
+        ),
+        TaskDoneEvent(type="task_done", t=330_000, task="T0001", agent="W01"),
+        KpiEvent(
+            type="kpi",
+            t=360_000,
+            idle_while_queued_ms=0,
+            blocked_ms=1000,
+            tasks_done=1,
+            tasks_waiting=0,
+        ),
+    ]
+    return RunLog(header=sample_header(), events=events, summary=sample_summary())
+
+
+def test_roundtrip(tmp_path):
+    log = sample_log()
+    write_log(log, tmp_path / "a.json.gz")
+    assert read_log(tmp_path / "a.json.gz") == log
+
+
+def test_byte_identical_and_zero_mtime(tmp_path):
+    write_log(sample_log(), tmp_path / "a.json.gz")
+    write_log(sample_log(), tmp_path / "b.json.gz")
+    a, b = (tmp_path / "a.json.gz").read_bytes(), (tmp_path / "b.json.gz").read_bytes()
+    assert a == b and a[4:8] == b"\x00\x00\x00\x00"
+
+
+def test_write_creates_parent_folders(tmp_path):
+    write_log(sample_log(), tmp_path / "x" / "y" / "a.json.gz")
+    assert (tmp_path / "x" / "y" / "a.json.gz").exists()
+
+
+def test_finish_sorts_stably():
+    w = LogWriter(sample_header())
+    for t, task in [(5, "a"), (1, "b"), (5, "c")]:
+        w.emit(TaskVisibleEvent(type="task_visible", t=t, task=task))
+    assert [e.task for e in w.finish(sample_summary()).events] == ["b", "a", "c"]
+
+
+def test_unknown_event_type_rejected():
+    raw = sample_log().model_dump()
+    raw["events"].append({"type": "bogus", "t": 0})
+    with pytest.raises(ValidationError):
+        RunLog.model_validate(raw)
+
+
+def test_schema_has_type_discriminator(tmp_path):
+    export_schema(tmp_path / "s.json")
+    assert '"propertyName": "type"' in (tmp_path / "s.json").read_text()
+
+
+def test_to_ms_rounds():
+    assert (to_ms(2.0004), to_ms(2.0006), to_ms(0.1 + 0.2)) == (2000, 2001, 300)
+
+
+def test_schema_marks_event_type_required(tmp_path):
+    # The log is serialized output, so every field (including defaulted `type`) is always present.
+    import json
+
+    export_schema(tmp_path / "s.json")
+    defs = json.loads((tmp_path / "s.json").read_text())["$defs"]
+    assert "type" in defs["MoveEvent"]["required"]
+    assert "type" in defs["KpiEvent"]["required"]
