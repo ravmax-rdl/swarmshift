@@ -14,6 +14,7 @@ import {
   reasonFor,
   sparkPoints,
   thresholdCurve,
+  tunedCaption,
   tunedRows,
 } from "../src/panels/model";
 import { assign, flag, forecast, kpi } from "./fixtures";
@@ -207,6 +208,13 @@ test("tuned values beside the defaults, only where they moved", () => {
     { name: "xi", tuned: "1.60", default: "1.00" },
   ]);
   expect(tunedRows({} as ModelsManifest)).toEqual([]);
+});
+
+test("the tuned table says which values runs use", () => {
+  expect(tunedCaption({ ...manifest, kept: ["tuned"] })).toBe("Runs use the tuned values.");
+  expect(tunedCaption({ ...manifest, kept: ["anomaly"] })).toBe(
+    "Runs use the defaults, as swarmshift keep dropped the tuning.",
+  );
 });
 
 test("the flow card's points and the measured and tuned caps", () => {

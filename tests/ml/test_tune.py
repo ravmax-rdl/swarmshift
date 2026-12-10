@@ -108,3 +108,14 @@ def test_the_cli_refuses_test_seeds(tmp_path, capsys):
     code = main(["tune", "--seeds", "0,100", "--models-dir", str(tmp_path)])
     assert code == 2 and "test seeds" in capsys.readouterr().err
     assert not (tmp_path / "models.json").exists()
+
+
+def test_the_default_tuning_seeds_are_the_ones_the_models_were_tuned_on():
+    from swarmshift.cli import build_parser
+    from swarmshift.grid.suites import parse_seeds
+    from swarmshift.ml.store import MODELS_DIR
+
+    args = build_parser().parse_args(["tune"])
+    assert args.seeds == tune_module.TUNE_SEEDS == read_manifest(MODELS_DIR)["tuned"]["seeds"]
+    seeds = set(parse_seeds(args.seeds))
+    assert not seeds & set(parse_seeds(tune_module.CHECK_SEEDS)) and not seeds & set(range(10))

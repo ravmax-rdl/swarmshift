@@ -414,7 +414,7 @@ def build_parser() -> argparse.ArgumentParser:
         "tune", help="search Swarmshift's parameters with Optuna against FIFO"
     )
     tune_cmd.add_argument("--trials", type=int, default=200)
-    tune_cmd.add_argument("--seeds", default="100,101", help="tuning seeds, never 0-9")
+    tune_cmd.add_argument("--seeds", default="120-127", help="tuning seeds, never 0-9")
     tune_cmd.add_argument(
         "--check-seeds", default="102-111", help="seeds the best trial must beat the defaults on"
     )
