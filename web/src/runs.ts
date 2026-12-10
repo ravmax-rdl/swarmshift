@@ -21,6 +21,7 @@ export type RunRequest = {
   orders_pct: number;
   absent_pct?: number | null;
   scans_missing_pct?: number | null;
+  overrides?: Record<string, string>[]; // supervisor overrides (a branch)
 };
 
 // The run on screen as a request: the form's starting values.

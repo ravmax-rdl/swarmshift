@@ -159,3 +159,22 @@ def test_no_overrides_no_header_entry(base):
 def test_run_overrides_are_checked_like_the_scenarios(tmp_path):
     with pytest.raises(ValueError, match="overrides: worker W09 is not one of the people"):
         log_of(tmp_path, reassign("T0042", worker="W09"))
+
+
+def test_a_run_that_repeats_its_scenarios_overrides_applies_each_once(tmp_path):
+    """A branch sends back the overrides its log's header lists, the scenario's among them."""
+    scripted = [{"t": "06:40", "type": "send_vehicle", "vehicle": "RT1", "to": "D2"}]
+    path = scenario(tmp_path, overrides=scripted)
+    once = run(RunSpec(scenario=path, overrides=(reassign("T0042"),))).log
+    again = run(RunSpec(scenario=path, overrides=(send("RT1", t="06:40"), reassign("T0042")))).log
+    assert again.header.params.overrides == once.header.params.overrides
+    assert again.header.params_hash == once.header.params_hash
+    assert len(of(again, "override")) == 2
+
+
+def test_an_override_repeated_beyond_the_scenarios_is_kept(tmp_path):
+    scripted = [{"t": "06:40", "type": "send_vehicle", "vehicle": "RT1", "to": "D2"}]
+    path = scenario(tmp_path, overrides=scripted)
+    twice = (send("RT1", t="06:40"), send("RT1", t="06:40"))
+    log = run(RunSpec(scenario=path, overrides=twice)).log
+    assert len(log.header.params.overrides) == 2

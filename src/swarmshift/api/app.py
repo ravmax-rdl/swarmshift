@@ -20,11 +20,12 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from swarmshift.api.jobs import Job, JobQueue, QueueFull, RunFn, run_id_for
+from swarmshift.grid.suites import SUITES
 from swarmshift.log.index import LOG_SUFFIX, RunInfo, build_index
 from swarmshift.log.models import SCHEMA_VERSION
 from swarmshift.policies.base import policy_names
 from swarmshift.sim.engine import RunSpec, run
-from swarmshift.sim.overrides import run_overrides
+from swarmshift.sim.overrides import new_overrides, run_overrides
 from swarmshift.sim.rng import MAX_FAULT_PCT, MAX_ORDERS_PCT, MAX_SEED, MIN_ORDERS_PCT, MIN_SEED
 from swarmshift.sim.scenario import MAX_OVERRIDES, Override, load_scenario
 
@@ -92,6 +93,16 @@ def create_app(
             raise HTTPException(status_code=404)
         return FileResponse(path, media_type="application/gzip")
 
+    @app.get("/api/summary/{suite}")
+    def suite_summary(suite: str) -> FileResponse:
+        """A grid suite's summary.json, for the KPI board."""
+        if suite not in SUITES:
+            raise HTTPException(status_code=404)
+        path = runs_dir / SUITES[suite].summary_file
+        if not path.is_file():
+            raise HTTPException(status_code=404)
+        return FileResponse(path, media_type="application/json")
+
     def scenario_names() -> list[str]:
         return sorted(p.stem for p in scenarios_dir.glob("*.yaml") if SCENARIO_NAME.match(p.stem))
 
@@ -114,17 +125,20 @@ def create_app(
             raise HTTPException(status_code=422, detail=f"unknown scenario '{req.scenario}'")
         if req.policy not in policy_names():
             raise HTTPException(status_code=422, detail=f"unknown policy '{req.policy}'")
+        path = scenarios_dir / f"{req.scenario}.yaml"
+        scenario = load_scenario(path)
         spec = RunSpec(
-            scenario=scenarios_dir / f"{req.scenario}.yaml",
+            scenario=path,
             policy=req.policy,
             seed=req.seed,
             orders_pct=req.orders_pct,
             absent_pct=req.absent_pct,
             scans_missing_pct=req.scans_missing_pct,
-            overrides=tuple(req.overrides),
+            # A branch repeats the scenario's own overrides; they don't name the run.
+            overrides=new_overrides(scenario, tuple(req.overrides)),
         )
         try:  # the same check a run makes, so a bad override is a 422, not a failed job
-            run_overrides(load_scenario(spec.scenario), spec.overrides)
+            run_overrides(scenario, spec.overrides)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
         try:
@@ -154,7 +168,7 @@ def ensure_demo_runs(
     each scenario under every policy at seed 0, as `swarmshift grid` would, with its
     summary.json."""
     from swarmshift.grid.runner import run_grid, write_summary
-    from swarmshift.grid.suites import SUITES, grid_command, suite_runs
+    from swarmshift.grid.suites import grid_command, suite_runs
     from swarmshift.grid.summary import summarize
 
     runs_dir = Path(runs_dir)

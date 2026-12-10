@@ -1,14 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
-import { FloorView } from "./floor/FloorView";
-import { Playback } from "./controls/Playback";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { BoardView } from "./board/BoardView";
+import { Director } from "./director/Director";
 import { RunForm } from "./controls/RunForm";
 import { loadLogFromBytes, loadLogFromUrl } from "./log/load";
 import type { RunLog } from "./log/types";
-import { formatClock, PlaybackClock } from "./replay/clock";
-import { agentCount, runNotes } from "./replay/label";
-import { buildTimeline } from "./replay/timeline";
+import { ReplayView } from "./ReplayView";
 import { currentRun, waitForApi } from "./runs";
-import { type RunInfo, resolveSource } from "./source";
+import { cn } from "@/lib/utils";
+import { loadSummary, type RunInfo, resolveSource, type Source, type SourceKind } from "./source";
 import "./app.css";
 
 export const API_BASE: string = import.meta.env.VITE_API_BASE ?? "";
@@ -18,39 +17,13 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 // asleep; saved runs play while the viewer keeps asking. down: it never answered.
 type ApiState = "none" | "up" | "waking" | "down";
 
-function Replay({ log, startMs }: { log: RunLog; startMs: number }) {
-  const timeline = useMemo(() => buildTimeline(log), [log]);
-  const clock = useMemo(() => {
-    const c = new PlaybackClock(timeline.durationMs);
-    c.seek(startMs); // starts paused
-    return c;
-  }, [timeline, startMs]);
-  const [view, setView] = useState({ tMs: clock.tMs, playing: clock.playing });
-  const sync = () => setView({ tMs: clock.tMs, playing: clock.playing });
-  useEffect(() => {
-    const id = setInterval(() => setView({ tMs: clock.tMs, playing: clock.playing }), 100);
-    return () => clearInterval(id);
-  }, [clock]);
-  const { run, params } = log.header;
-  return (
-    <section className="replay">
-      <header>
-        <span data-testid="run-label">
-          {run.scenario} · {run.policy} · seed {run.seed}
-          {runNotes(params)}
-        </span>
-        <span data-testid="agent-count">{agentCount(timeline)}</span>
-        <span data-testid="clock">{formatClock(log.header.shift_start, view.tMs)}</span>
-      </header>
-      <FloorView layout={log.header.layout} timeline={timeline} clock={clock} />
-      <Playback clock={clock} playing={view.playing} tMs={view.tMs} onChange={sync} />
-    </section>
-  );
-}
-
 export function App() {
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
-  const [log, setLog] = useState<RunLog | null>(null);
+  const scene = params.get("scene");
+  const view = scene !== null ? "scene" : params.get("view") === "board" ? "board" : "replay";
+  const [kind, setKind] = useState<SourceKind | null>(null);
+  const [logs, setLogs] = useState<RunLog[] | null>(null);
+  const [source, setSource] = useState<Source | null>(null);
   const [runs, setRuns] = useState<RunInfo[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
@@ -60,22 +33,30 @@ export function App() {
     resolveSource(params, API_BASE)
       .then(async (source) => {
         setRuns(source.runs);
+        setKind(source.kind);
+        setSource(source);
+        if (source.missing.length) setError(`Not among these runs: ${source.missing.join(", ")}`);
         if (source.kind === "api") setApi("up");
         else if (API_BASE) {
           setApi("waking");
           void waitForApi(API_BASE).then((up) => setApi(up ? "up" : "down"));
         }
-        if (source.logUrl) setLog(await loadLogFromUrl(source.logUrl));
+        if (view === "replay" && source.logUrl) {
+          const urls = [source.logUrl, ...(source.vsUrl ? [source.vsUrl] : [])];
+          setLogs(await Promise.all(urls.map(loadLogFromUrl)));
+        }
       })
       .catch((e) => setError(message(e)))
       .finally(() => setReady(true));
-  }, [params]);
+  }, [params, view]);
+  const loadBoard = useCallback((suite: string) => loadSummary(kind ?? "static", API_BASE, suite), [kind]);
 
   const openFile = async (file: File | undefined) => {
     if (!file) return;
     try {
       setError(null);
-      setLog(await loadLogFromBytes(new Uint8Array(await file.arrayBuffer())));
+      setSource(null);
+      setLogs([await loadLogFromBytes(new Uint8Array(await file.arrayBuffer()))]);
     } catch (e) {
       setError(message(e));
     }
@@ -83,48 +64,77 @@ export function App() {
 
   return (
     <main
+      className="mx-auto max-w-[1400px] p-4"
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
         void openFile(e.dataTransfer.files[0]);
       }}
     >
-      <h1>
-        <img src="./logo.svg" alt="Swarmshift" height={20} />
-      </h1>
+      <header className="mb-4 flex items-center gap-6">
+        <h1>
+          <img src="./logo.svg" alt="Swarmshift" className="block h-5 w-auto" />
+        </h1>
+        <nav aria-label="Views" className="flex gap-4 text-xs">
+          {[
+            { id: "replay", name: "Replay", href: "?" },
+            { id: "board", name: "KPI board", href: "?view=board" },
+          ].map((v) => (
+            <a
+              key={v.id}
+              href={v.href}
+              aria-current={v.id === view ? "page" : undefined}
+              className={cn("hover:text-foreground", v.id === view && "text-foreground underline underline-offset-4")}
+            >
+              {v.name}
+            </a>
+          ))}
+        </nav>
+      </header>
       {error && (
-        <p className="error" data-testid="error">
+        <p className="text-bad" data-testid="error">
           {error}
         </p>
       )}
-      {log ? (
-        <Replay log={log} startMs={Number(params.get("t") ?? 0) || 0} />
+      {view === "scene" ? (
+        ready &&
+        source && <Director id={Number(scene)} source={source} apiBase={API_BASE} loadSummary={loadBoard} />
+      ) : view === "board" ? (
+        ready && <BoardView load={loadBoard} hasRun={(id) => runs.some((r) => r.id === id)} />
+      ) : logs ? (
+        <ReplayView
+          logs={logs}
+          startMs={Number(params.get("t") ?? 0) || 0}
+          runs={runs}
+          runId={source?.runId}
+          apiBase={api === "up" && source?.kind === "api" ? API_BASE : undefined}
+        />
       ) : (
         ready && (
-          <label className="open">
+          <label className="block rounded-2xl border border-dashed border-input p-12 text-center">
             Drop a run log here, or choose one:{" "}
             <input type="file" accept=".gz,.json" onChange={(e) => void openFile(e.target.files?.[0])} />
           </label>
         )
       )}
-      {api === "up" && (
+      {view === "replay" && api === "up" && (
         <RunForm
-          key={log?.header.params_hash ?? "none"}
+          key={logs?.[0]?.header.params_hash ?? "none"}
           apiBase={API_BASE}
-          current={log ? currentRun(log.header) : undefined}
+          current={logs?.[0] ? currentRun(logs[0].header) : undefined}
         />
       )}
-      {api === "waking" && (
-        <p className="note" data-testid="api-waking">
+      {view === "replay" && api === "waking" && (
+        <p className="mt-3 text-xs" data-testid="api-waking">
           Waking the run server. Saved runs play meanwhile, and the form for new runs appears here once it
           answers.
         </p>
       )}
-      {api === "down" && <p className="note">The run server isn't answering, so only saved runs can play.</p>}
-      {runs.length > 1 && (
-        <nav className="runs">
+      {view === "replay" && api === "down" && <p className="mt-3 text-xs">The run server isn't answering, so only saved runs can play.</p>}
+      {view === "replay" && runs.length > 1 && (
+        <nav className="mt-3 flex flex-wrap gap-3">
           {runs.map((r) => (
-            <a key={r.id} href={`?run=${encodeURIComponent(r.id)}`}>
+            <a key={r.id} className="hover:text-foreground" href={`?run=${encodeURIComponent(r.id)}`}>
               {r.id}
             </a>
           ))}

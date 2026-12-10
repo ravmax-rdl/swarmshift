@@ -51,6 +51,21 @@ def test_bad_run_ids_are_404(runs, path):  # Review Focus 5
     assert TestClient(create_app(runs)).get(path).status_code == 404
 
 
+def test_serves_a_suites_summary(runs):
+    (runs / "summary.json").write_text('{"suite": "main"}')
+    (runs / "sensitivity.json").write_text('{"suite": "sensitivity"}')
+    client = TestClient(create_app(runs))
+    main = client.get("/api/summary/main")
+    assert main.status_code == 200 and main.json() == {"suite": "main"}
+    assert main.headers["content-type"] == "application/json"
+    assert client.get("/api/summary/sensitivity").json() == {"suite": "sensitivity"}
+
+
+@pytest.mark.parametrize("suite", ["main", "nope", "..%2Fsecret.txt"])
+def test_a_missing_summary_or_unknown_suite_is_404(runs, suite):
+    assert TestClient(create_app(runs)).get(f"/api/summary/{suite}").status_code == 404
+
+
 def test_serves_the_built_viewer(runs, tmp_path):
     static = tmp_path / "dist"
     static.mkdir()

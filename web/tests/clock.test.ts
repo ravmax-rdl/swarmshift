@@ -28,3 +28,11 @@ test("clock clamps and stops at the end", () => {
   c.seek(99_999);
   expect(c.tMs).toBe(10_000);
 });
+
+test("two runs share one clock that runs to the longer shift", async () => {
+  const { sharedClock } = await import("../src/replay/clock");
+  const c = sharedClock([28_800_000, 14_400_000]);
+  expect(c.durationMs).toBe(28_800_000);
+  c.seek(20_000_000);
+  expect(c.tMs).toBe(20_000_000);
+});

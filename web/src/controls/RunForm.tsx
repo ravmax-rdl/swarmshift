@@ -1,4 +1,5 @@
 import { type FormEvent, type ReactNode, useEffect, useId, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { fetchOptions, type RunOptions, type RunRequest, requestRun, waitForRun } from "../runs";
 
 interface Props {
@@ -12,7 +13,7 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 function Field({ label, children }: { label: string; children: (id: string) => ReactNode }) {
   const id = useId();
   return (
-    <div className="field">
+    <div className="flex flex-col gap-1 text-[11px]">
       <label htmlFor={id}>{label}</label>
       {children(id)}
     </div>
@@ -70,7 +71,10 @@ export function RunForm({ apiBase, current }: Props) {
   };
 
   return (
-    <form aria-label="New run" className="new-run" noValidate onSubmit={(e) => void submit(e)}>
+    <form
+      aria-label="New run"
+      className="mt-4 flex flex-wrap items-end gap-3 rounded-xl border border-border p-3 [&_input]:w-[9ch]"
+      noValidate onSubmit={(e) => void submit(e)}>
       <Field label="Scenario">
         {(id) => (
           <select id={id} value={scenario} onChange={(e) => setScenario(e.target.value)}>
@@ -144,12 +148,16 @@ export function RunForm({ apiBase, current }: Props) {
           )}
         </Field>
       )}
-      <button type="submit" disabled={status !== null}>
+      <Button type="submit" disabled={status !== null}>
         Run
-      </button>
-      {status && <span role="status">{status}…</span>}
+      </Button>
+      {status && (
+        <span role="status" className="text-foreground">
+          {status}…
+        </span>
+      )}
       {error && (
-        <span className="error" data-testid="run-error">
+        <span className="text-bad" data-testid="run-error">
           {error}
         </span>
       )}

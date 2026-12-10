@@ -68,3 +68,39 @@ test("floor marks place docks, staging, parking, reserve and overflow", async ()
   expect(marks.overflow.map((m) => m.id)).toEqual(["A01.s01"]);
   expect(floorMarks(layout).docks).toEqual([]);
 });
+
+test("an aisle's lane is tinted by its occupancy against the cap", async () => {
+  const { COLORS, occupancyTint } = await import("../src/floor/draw");
+  expect(occupancyTint("empty")).toBe(COLORS.lane);
+  const tints = (["empty", "below", "at", "above"] as const).map(occupancyTint);
+  expect(new Set(tints).size).toBe(4);
+});
+
+test("waiting tasks are marked at their node, and pick lists as one count at the depot", async () => {
+  const { markerPositions } = await import("../src/floor/draw");
+  const { floorHeader } = await import("./fixtures");
+  const task = (id: string, node: string | null, cls: "pick" | "replenish" = "replenish") => ({
+    id,
+    cls,
+    node,
+    dock: null,
+    sku: null,
+    lines: 1,
+    due: null,
+    created: 0,
+    visible: 0,
+    assigned: null,
+    agent: null,
+    ended: null,
+  });
+  const marks = markerPositions(
+    [task("T1", "s11"), task("T2", "s11"), task("T3", "s22"), task("P1", null, "pick"), task("P2", null, "pick")],
+    floorHeader().layout,
+  );
+  expect(marks.map((m) => [m.node, m.x, m.y, m.tasks.map((t) => t.id)])).toEqual([
+    ["s11", 0, 2, ["T1", "T2"]],
+    ["s22", 10, 4, ["T3"]],
+    ["dp", 0, -4, ["P1", "P2"]],
+  ]);
+  expect(markerPositions([task("P1", null, "pick")], { ...floorHeader().layout, nodes: [] })).toEqual([]);
+});

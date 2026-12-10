@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import { type PlaybackClock, SPEEDS, type Speed } from "../replay/clock";
 
 interface Props {
@@ -9,9 +10,10 @@ interface Props {
 
 export function Playback({ clock, playing, tMs, onChange }: Props) {
   return (
-    <div className="playback">
-      <button
+    <div className="mt-2.5 flex items-center gap-3">
+      <Button
         type="button"
+        className="w-16"
         onClick={() => {
           if (!playing && clock.tMs >= clock.durationMs) clock.seek(0);
           clock.playing = !playing;
@@ -19,7 +21,7 @@ export function Playback({ clock, playing, tMs, onChange }: Props) {
         }}
       >
         {playing ? "Pause" : "Play"}
-      </button>
+      </Button>
       <select
         aria-label="Speed"
         value={clock.speed}
@@ -37,6 +39,7 @@ export function Playback({ clock, playing, tMs, onChange }: Props) {
       <input
         type="range"
         aria-label="Time"
+        className="flex-1"
         min={0}
         max={clock.durationMs}
         step={1000}
