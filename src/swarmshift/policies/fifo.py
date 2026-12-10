@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from swarmshift.observe.state import ObservedState, PersonView
-from swarmshift.policies.base import ROLE_CLASSES, Choice
+from swarmshift.policies.base import ROLE_CLASSES, Choice, PolicyBase
 
 
-class FifoPolicy:
+class FifoPolicy(PolicyBase):
     name = "fifo"
 
     def choose(self, state: ObservedState, person: PersonView) -> Choice | None:

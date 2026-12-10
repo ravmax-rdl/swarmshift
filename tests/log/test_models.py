@@ -141,3 +141,26 @@ def test_schema_marks_event_type_required(tmp_path):
     defs = json.loads((tmp_path / "s.json").read_text())["$defs"]
     assert "type" in defs["MoveEvent"]["required"]
     assert "type" in defs["KpiEvent"]["required"]
+
+
+def test_gate_events_parse_from_the_union():
+    from pydantic import TypeAdapter
+
+    from swarmshift.log.models import Event, GateEvent
+
+    e = TypeAdapter(Event).validate_python(
+        {"type": "gate", "t": 1_000, "aisle": "A01", "state": "closed"}
+    )
+    assert e == GateEvent(t=1_000, aisle="A01", state="closed")
+
+
+def test_a_1_1_header_without_policy_params_still_loads():
+    from swarmshift.log.models import RunParams
+
+    assert RunParams.model_validate({"orders_pct": 100}).policy is None
+
+
+def test_schema_version():
+    from swarmshift.log.models import SCHEMA_VERSION
+
+    assert SCHEMA_VERSION == "1.2.0"

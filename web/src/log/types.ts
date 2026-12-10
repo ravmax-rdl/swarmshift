@@ -15,6 +15,7 @@ export interface RunLog {
     | TaskStartEvent
     | TaskDoneEvent
     | PickEvent
+    | GateEvent
     | KpiEvent
   )[];
   header: RunHeader;
@@ -79,6 +80,12 @@ export interface PickEvent {
   task: string;
   type: "pick";
 }
+export interface GateEvent {
+  aisle: string;
+  state: "open" | "closed";
+  t: number;
+  type: "gate";
+}
 export interface KpiEvent {
   blocked_ms: number;
   idle_while_queued_ms: number;
@@ -127,6 +134,9 @@ export interface LayoutNode {
 }
 export interface RunParams {
   orders_pct: number;
+  policy: {
+    [k: string]: number;
+  } | null;
 }
 export interface RunSpecInfo {
   policy: string;

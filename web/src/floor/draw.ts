@@ -1,7 +1,7 @@
 // Top-down floor drawing in PixiJS: aisles as lanes, slots as ticks, agents as circles.
 import { Application, Container, Graphics } from "pixi.js";
 import type { LogLayout } from "../log/types";
-import type { AgentState, Point } from "../replay/timeline";
+import type { AgentState, GateState, Point } from "../replay/timeline";
 
 export const COLORS = {
   background: 0x0b0b0b,
@@ -10,6 +10,7 @@ export const COLORS = {
   lane: 0x1b1b1b,
   tick: 0x3e3e3e,
   state: { moving: 0xe6e6e6, waiting: 0xffb020, picking: 0x6be0a0, idle: 0x6e6e6e } satisfies Record<AgentState, number>,
+  gate: { open: 0x6be0a0, closed: 0xff5a4f } satisfies Record<GateState, number>,
 };
 
 export interface Fit {
@@ -74,6 +75,30 @@ export class AgentLayer {
     if (!dot) return;
     dot.position.set(at.x, at.y);
     dot.tint = COLORS.state[state];
+  }
+}
+
+// A bar across each aisle's lane at its entry, coloured by the aisle's gate.
+export class GateLayer {
+  readonly container = new Container();
+  private readonly bars = new Map<string, Graphics>();
+
+  constructor(layout: LogLayout, fit: Fit) {
+    const node = new Map(layout.nodes.map((n) => [n.id, n]));
+    const half = Math.max(2, fit.scale * 0.6);
+    for (const aisle of layout.aisles) {
+      const at = fit.toScreen(node.get(aisle.entry)!);
+      const bar = new Graphics().rect(-half, -1.5, half * 2, 3).fill(0xffffff);
+      bar.position.set(at.x, at.y);
+      bar.tint = COLORS.gate.open;
+      this.bars.set(aisle.id, bar);
+      this.container.addChild(bar);
+    }
+  }
+
+  set(aisle: string, state: GateState): void {
+    const bar = this.bars.get(aisle);
+    if (bar) bar.tint = COLORS.gate[state];
   }
 }
 

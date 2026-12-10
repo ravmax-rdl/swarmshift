@@ -161,3 +161,36 @@ def test_walk_open_merges_into_one_leg():
     [mv] = f.events("P1", MoveEvent)
     assert mv.path == ["depot", "W.f", "W.b", "A01.b", "A02.b"] and (mv.t, mv.t1) == (0, 20000)
     assert p1.node == "A02.b"
+
+
+def test_traverse_reports_check_in_and_check_out():
+    f = Floor()
+    p1 = f.mover("P1", "A01.f")
+    seen = []
+    f.env.process(
+        p1.traverse(
+            f.layout.aisle("A01"),
+            stops={"A01.s02": 5.0},
+            on_enter=lambda: seen.append(("in", f.env.now)),
+            on_exit=lambda: seen.append(("out", f.env.now)),
+        )
+    )
+    f.env.run()
+    # Slot 0 is free at once; the last slot is released after 4 hops of 2 m and the 5 s stop.
+    assert seen == [("in", 0), ("out", 15.0)]
+
+
+def test_a_hold_is_one_counted_wait():
+    f = Floor()
+    p1 = f.mover("P1", "A01.f")
+
+    def hold():
+        p1.start_wait("gate")
+        yield f.env.timeout(3)
+        p1.end_wait()
+        p1.end_wait()  # nothing open: does nothing
+
+    f.env.process(hold())
+    f.env.run()
+    assert [(e.reason, e.t, e.t1) for e in f.events("P1", WaitEvent)] == [("gate", 0, 3000)]
+    assert f.waits["P1"] == [("gate", 3000)]

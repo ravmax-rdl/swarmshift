@@ -1,11 +1,24 @@
-"""The policy interface and registry."""
+"""The policy interface and registry.
+
+A policy decides from an `ObservedState` snapshot (plus the static layout) only. It answers
+three questions: which task a free person takes, which aisle a picker heads for next, and
+whether a picker at an aisle entry may go in. `PolicyBase` answers the last two with no
+aisle control at all, which is what the baselines do.
+"""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import ClassVar, Protocol
 
+import numpy as np
+from pydantic import BaseModel
+
+from swarmshift.floor.layout import Layout
+from swarmshift.log.models import GateState
 from swarmshift.observe.state import ObservedState, PersonView
+from swarmshift.policies.estimate import Estimator
 
 ROLE_CLASSES: dict[str, frozenset[str]] = {
     "pick": frozenset({"pick"}),
@@ -20,24 +33,113 @@ class Choice:
     scores: dict[str, float] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class Route:
+    aisle: str
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class PolicyContext:
+    layout: Layout
+    estimator: Estimator
+    ties: np.random.Generator  # the run's tie-break stream; the only randomness a policy may use
+
+
 class Policy(Protocol):
     name: str
+    params: dict[str, float] | None
 
     def choose(self, state: ObservedState, person: PersonView) -> Choice | None: ...
 
+    def next_aisle(
+        self, state: ObservedState, person: PersonView, remaining: tuple[str, ...]
+    ) -> Route: ...
 
-def _registry() -> dict[str, type]:
+    def admit(self, state: ObservedState, person: PersonView, aisle: str, held_ms: int) -> int:
+        """Milliseconds to keep holding the person at the entry; 0 means go in now."""
+        ...
+
+    def gate(self, state: ObservedState, aisle: str) -> GateState | None:
+        """The aisle's gate as this policy sees it, or None if the policy has no gates."""
+        ...
+
+
+class PolicyBase:
+    """No aisle control: head for the next aisle on the list, always go in, no gates."""
+
+    name: ClassVar[str]
+    params_model: ClassVar[type[BaseModel] | None] = None
+
+    def __init__(self, ctx: PolicyContext, config: BaseModel | None = None) -> None:
+        self.ctx = ctx
+        if config is None and self.params_model is not None:
+            config = self.params_model()  # the untuned defaults
+        self.config = config
+        self.params: dict[str, float] | None = None if config is None else config.model_dump()
+
+    def choose(self, state: ObservedState, person: PersonView) -> Choice | None:
+        raise NotImplementedError
+
+    def next_aisle(
+        self, state: ObservedState, person: PersonView, remaining: tuple[str, ...]
+    ) -> Route:
+        return Route(remaining[0])
+
+    def admit(self, state: ObservedState, person: PersonView, aisle: str, held_ms: int) -> int:
+        return 0
+
+    def gate(self, state: ObservedState, aisle: str) -> GateState | None:
+        return None
+
+
+def _registry() -> dict[str, type[PolicyBase]]:
     from swarmshift.policies.fifo import FifoPolicy
+    from swarmshift.policies.greedy import GreedyPolicy
+    from swarmshift.policies.hungarian import HungarianPolicy
+    from swarmshift.policies.swarmshift import SwarmshiftPolicy
 
-    return {"fifo": FifoPolicy}
+    return {
+        "fifo": FifoPolicy,
+        "greedy": GreedyPolicy,
+        "hungarian": HungarianPolicy,
+        "swarmshift": SwarmshiftPolicy,
+    }
+
+
+def _policy_class(name: str) -> type[PolicyBase]:
+    known = _registry()
+    if name not in known:
+        raise ValueError(f"unknown policy '{name}'; known policies: {', '.join(sorted(known))}")
+    return known[name]
+
+
+def _config(cls: type[PolicyBase], overrides: Mapping[str, float] | None) -> BaseModel | None:
+    overrides = dict(overrides or {})
+    if cls.params_model is None:
+        if overrides:
+            raise ValueError(f"policy {cls.name} takes no parameters")
+        return None
+    unknown = sorted(set(overrides) - set(cls.params_model.model_fields))
+    if unknown:
+        raise ValueError(f"unknown parameter '{unknown[0]}' for policy {cls.name}")
+    return cls.params_model.model_validate(overrides)
 
 
 def policy_names() -> list[str]:
     return sorted(_registry())
 
 
-def get_policy(name: str) -> Policy:
-    known = _registry()
-    if name not in known:
-        raise ValueError(f"unknown policy '{name}'; known policies: {', '.join(sorted(known))}")
-    return known[name]()
+def policy_params(
+    name: str, overrides: Mapping[str, float] | None = None
+) -> dict[str, float] | None:
+    """The parameters a run of this policy uses: its defaults with `overrides` applied."""
+    config = _config(_policy_class(name), overrides)
+    return None if config is None else config.model_dump()
+
+
+def get_policy(
+    name: str, ctx: PolicyContext, overrides: Mapping[str, float] | None = None
+) -> Policy:
+    cls = _policy_class(name)
+    return cls(ctx, _config(cls, overrides))

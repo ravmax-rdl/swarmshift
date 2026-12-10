@@ -1,8 +1,9 @@
 // Replay index: where each agent is, and what it is doing, at any time in a log.
 // Move legs run at constant speed along their path; between legs an agent stays put.
-import type { MoveEvent, PickEvent, RunLog, WaitEvent } from "../log/types";
+import type { GateEvent, MoveEvent, PickEvent, RunLog, WaitEvent } from "../log/types";
 
 export type AgentState = "moving" | "waiting" | "picking" | "idle";
+export type GateState = GateEvent["state"];
 export interface Point {
   x: number;
   y: number;
@@ -13,6 +14,8 @@ export interface Timeline {
   agents: string[];
   positionAt(agent: string, tMs: number): Point;
   stateAt(agent: string, tMs: number): AgentState;
+  // An aisle's gate at a time. Open before its first gate event, and in logs without any.
+  gateAt(aisle: string, tMs: number): GateState;
 }
 
 interface Leg {
@@ -80,6 +83,7 @@ export function buildTimeline(log: RunLog): Timeline {
     return p;
   };
   const tracks = new Map<string, Track>();
+  const gates = new Map<string, { t: number; state: GateState }[]>();
   for (const a of log.header.agents) {
     tracks.set(a.id, { start: node(a.start_node), legs: [], waits: [], picks: [] });
   }
@@ -98,8 +102,14 @@ export function buildTimeline(log: RunLog): Timeline {
     } else if (e.type === "pick") {
       const pick = e as PickEvent;
       tracks.get(pick.agent)?.picks.push({ t: pick.t, t1: pick.t1 });
+    } else if (e.type === "gate") {
+      const gate = e as GateEvent;
+      const list = gates.get(gate.aisle) ?? [];
+      list.push({ t: gate.t, state: gate.state });
+      gates.set(gate.aisle, list);
     }
   }
+  for (const list of gates.values()) list.sort((a, b) => a.t - b.t);
   for (const track of tracks.values()) {
     for (const list of [track.legs, track.waits, track.picks]) list.sort((a, b) => a.t - b.t);
   }
@@ -126,6 +136,11 @@ export function buildTimeline(log: RunLog): Timeline {
       if (inside(track.waits, tMs)) return "waiting";
       if (inside(track.picks, tMs)) return "picking";
       return "idle";
+    },
+    gateAt(aisle, tMs) {
+      const list = gates.get(aisle);
+      const i = list ? lastStartingBy(list, tMs) : -1;
+      return i < 0 ? "open" : list![i]!.state;
     },
   };
 }

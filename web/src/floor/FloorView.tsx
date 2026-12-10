@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import type { LogLayout } from "../log/types";
 import type { PlaybackClock } from "../replay/clock";
 import type { Timeline } from "../replay/timeline";
-import { AgentLayer, createApp, drawFloor, fitLayout } from "./draw";
+import { AgentLayer, createApp, drawFloor, fitLayout, GateLayer } from "./draw";
 
 interface Props {
   layout: LogLayout;
@@ -27,9 +27,12 @@ export function FloorView({ layout, timeline, clock }: Props) {
       app = created;
       const fit = fitLayout(layout, el.clientWidth || 800, el.clientHeight || 480, 40);
       app.stage.addChild(drawFloor(layout, fit));
+      const gates = new GateLayer(layout, fit);
+      app.stage.addChild(gates.container);
       const agents = new AgentLayer(timeline.agents, Math.min(9, Math.max(3, fit.scale * 0.3)));
       app.stage.addChild(agents.container);
       const draw = () => {
+        for (const aisle of layout.aisles) gates.set(aisle.id, timeline.gateAt(aisle.id, clock.tMs));
         for (const id of timeline.agents) {
           agents.update(id, fit.toScreen(timeline.positionAt(id, clock.tMs)), timeline.stateAt(id, clock.tMs));
         }

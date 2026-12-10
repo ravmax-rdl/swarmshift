@@ -74,3 +74,20 @@ def test_run_takes_order_volume(tmp_path):
 def test_run_rejects_order_volume_out_of_bounds(capsys):
     assert main(["run", "--scenario", TINY, "--orders-pct", "300", "-o", "x"]) == 2
     assert "between 50 and 200" in capsys.readouterr().err
+
+
+def test_run_takes_policy_params(tmp_path, capsys):
+    out = tmp_path / "x.json.gz"
+    args = ["run", "--scenario", TINY, "--policy", "swarmshift", "-o", str(out)]
+    assert main([*args, "--param", "k_star=2"]) == 0
+    assert read_log(out).header.params.policy["k_star"] == 2
+    assert main([*args, "--param", "kstar=2"]) == 2
+    assert "kstar" in capsys.readouterr().err
+    assert main([*args, "--param", "k_star"]) == 2
+    assert "NAME=VALUE" in capsys.readouterr().err
+
+
+def test_run_refuses_a_non_finite_param(tmp_path, capsys):
+    args = ["run", "--scenario", TINY, "--policy", "swarmshift", "-o", str(tmp_path / "x.gz")]
+    assert main([*args, "--param", "t_hold_s=inf"]) == 2
+    assert "t_hold_s" in capsys.readouterr().err

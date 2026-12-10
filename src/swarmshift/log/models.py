@@ -12,9 +12,10 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-SCHEMA_VERSION = "1.1.0"
+SCHEMA_VERSION = "1.2.0"
 
 WaitReason = Literal["slot", "entry", "truck", "gate", "assignment"]
+GateState = Literal["open", "closed"]
 
 
 class _Model(BaseModel):
@@ -63,6 +64,8 @@ class RunSpecInfo(_Model):
 
 class RunParams(_Model):
     orders_pct: int  # order volume as a percentage of the scenario's lines per hour
+    # Added in 1.2.0: the policy's resolved parameters; null when the policy has none.
+    policy: dict[str, float] | None = None
 
 
 class RunHeader(_Model):
@@ -145,6 +148,13 @@ class PickEvent(_Model):
     node: str
 
 
+class GateEvent(_Model):
+    type: Literal["gate"] = "gate"
+    t: int
+    aisle: str
+    state: GateState
+
+
 class KpiEvent(_Model):
     type: Literal["kpi"] = "kpi"
     t: int
@@ -163,6 +173,7 @@ Event = Annotated[
     | TaskStartEvent
     | TaskDoneEvent
     | PickEvent
+    | GateEvent
     | KpiEvent,
     Field(discriminator="type"),
 ]
