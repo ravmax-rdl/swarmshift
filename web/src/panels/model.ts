@@ -268,6 +268,13 @@ export function tunedRows(m: ModelsManifest): { name: string; tuned: string; def
   });
 }
 
+// Which of the two columns runs use: the tuned values only when keep kept the tuning.
+export function tunedCaption(m: ModelsManifest): string {
+  return (m.kept ?? []).includes("tuned")
+    ? "Runs use the tuned values."
+    : "Runs use the defaults, as swarmshift keep dropped the tuning.";
+}
+
 export interface FlowCurve {
   scenario: string;
   points: { people: number; picksPerHour: number }[];

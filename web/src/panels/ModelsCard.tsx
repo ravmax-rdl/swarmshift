@@ -1,6 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { type ModelsManifest, modelRows, tunedRows } from "./model";
+import { type ModelsManifest, modelRows, tunedCaption, tunedRows } from "./model";
 
 const NAMES: Record<string, string> = {
   forecaster: "Task-arrival forecaster",
@@ -35,6 +35,7 @@ export function ModelsCard({ models }: { models: ModelsManifest }) {
         ))}
         {tuned.length > 0 && (
           <table className="mt-1 w-full text-[11px] tabular-nums" data-testid="tuned-table">
+            <caption className="caption-bottom pt-0.5 text-left">{tunedCaption(models)}</caption>
             <thead>
               <tr className="text-left">
                 <th className="font-normal">Parameter</th>
