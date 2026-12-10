@@ -119,11 +119,11 @@ for c in ranked:
     s, theta, p = (decision.scores[f"{k}.{c}"] for k in ("s", "theta", "P"))
     name = f"**{c}**, offered" if c == taken else c
     rows.append(f"| {name} | {s:.1f} | {theta:.1f} | {p:.3f} |")
+table = "\\n".join(rows)
 display(
     Markdown(
         f"At {clock(decision.t)}, {decision.agent} was free, and Swarmshift offered "
-        f"{taken} work, task {decision.task}. Its reason: *{decision.reason}*\\n\\n"
-        + "\\n".join(rows)
+        f"{taken} work, task {decision.task}. Its reason: *{decision.reason}*\\n\\n{table}"
     )
 )"""
 
@@ -241,11 +241,8 @@ from swarmshift.grid.summary import GridSummary
 
 summary = GridSummary.model_validate_json(Path("results/summary.json").read_bytes())
 targets = "\\n".join(targets_table(summary))
-display(
-    Markdown(
-        f"{summary.label}\\n\\n{targets}\\n\\n{kpi_table(summary)}\\n\\n{hungarian_text(summary)}"
-    )
-)"""
+parts = [summary.label, targets, kpi_table(summary), hungarian_text(summary)]
+display(Markdown("\\n\\n".join(parts)))"""
 
 CELLS: list[tuple[str, str]] = [
     ("markdown", INTRO),
