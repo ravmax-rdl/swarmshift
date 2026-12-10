@@ -271,6 +271,8 @@ export interface RunParams {
     [k: string]: number;
   } | null;
   scans_missing_pct: number | null;
+  staff_pct: number | null;
+  task_time_pct: number | null;
 }
 export interface RunSpecInfo {
   policy: string;

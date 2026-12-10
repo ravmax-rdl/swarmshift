@@ -9,6 +9,8 @@ const plain: RunParams = {
   scans_missing_pct: null,
   overrides: null,
   orders_file: null,
+  task_time_pct: null,
+  staff_pct: null,
 };
 
 test("a run with the scenario's own settings adds nothing to its label", () => {
@@ -47,5 +49,11 @@ test("the agent count leaves out the absent and says how many", () => {
 test("an imported orders file is named in the label", () => {
   expect(runNotes({ ...plain, orders_file: "orders.csv#1a2b3c4d" })).toBe(
     " · orders from orders.csv",
+  );
+});
+
+test("scaled task times and staffing are named in the label", () => {
+  expect(runNotes({ ...plain, task_time_pct: 80, staff_pct: 120 })).toBe(
+    " · task times 80% · staff 120%",
   );
 });

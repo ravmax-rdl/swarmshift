@@ -44,6 +44,8 @@ def test_log_schema_command(tmp_path):
     out = tmp_path / "schema.json"
     assert main(["log", "schema", "-o", str(out)]) == 0
     assert json.loads(out.read_text())["title"] == "RunLog"
+    assert main(["log", "schema", "--summary", "-o", str(out)]) == 0
+    assert json.loads(out.read_text())["title"] == "GridSummary"
 
 
 def test_index_lists_runs(tmp_path):
@@ -109,7 +111,11 @@ def test_set_staff_absent_and_scans_missing(tmp_path):
 @pytest.mark.parametrize(
     ("item", "message"),
     [
-        ("staff=0.1", "unknown --set key 'staff'; known keys: orders, scans_missing, staff_absent"),
+        (
+            "crew=0.1",
+            "unknown --set key 'crew'; known keys: orders, scans_missing, staff, staff_absent, "
+            "task_times",
+        ),
         ("staff_absent=0.6", "staff_absent must be between 0 and 0.5, got 0.6"),
         ("scans_missing=-0.1", "scans_missing must be between 0 and 0.5, got -0.1"),
         ("orders=2.5", "orders must be between 0.5 and 2, got 2.5"),
@@ -253,3 +259,17 @@ def test_run_names_a_scenario_it_cannot_find(tmp_path, capsys, name):
     assert main(["run", "--scenario", name, "-o", str(tmp_path / "r.json.gz")]) == 2
     err = capsys.readouterr().err
     assert f"no scenario '{name}'" in err and "peak" in err
+
+
+def test_set_scales_task_times_and_staffing(tmp_path):
+    out = tmp_path / "r.json.gz"
+    args = ["run", "--scenario", "tiny", "--set", "task_times=0.8", "--set", "staff=1.2"]
+    assert main([*args, "-o", str(out)]) == 0
+    params = read_log(out).header.params
+    assert (params.task_time_pct, params.staff_pct) == (80, 120)
+
+
+def test_set_refuses_staffing_out_of_range(tmp_path, capsys):
+    args = ["run", "--scenario", "tiny", "--set", "staff=3", "-o", str(tmp_path / "r.json.gz")]
+    assert main(args) == 2
+    assert "staff must be between 0.5 and 2" in capsys.readouterr().err

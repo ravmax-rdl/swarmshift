@@ -28,6 +28,7 @@ STREAM_NAMES = (
 MIN_SEED, MAX_SEED = 0, 999
 MIN_ORDERS_PCT, MAX_ORDERS_PCT = 50, 200  # order volume a run may ask for, % of the scenario
 MAX_FAULT_PCT = 50  # the most staff absent or scans missing a run may ask for, %
+MIN_SCALE_PCT, MAX_SCALE_PCT = 50, 200  # task times and staffing a run may ask for, %
 
 
 class Streams:

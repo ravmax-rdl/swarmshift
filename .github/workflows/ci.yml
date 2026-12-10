@@ -43,12 +43,13 @@ jobs:
           enable-cache: true
       - uses: oven-sh/setup-bun@v2
       - run: uv sync --locked
-      - name: Generated log types are current
+      - name: Generated log and summary types are current
         run: |
           uv run swarmshift log schema -o src/log/schema.json
+          uv run swarmshift log schema --summary -o src/grid/schema.json
           bun install --frozen-lockfile
           bun run gen:types
-          git diff --exit-code src/log
+          git diff --exit-code src/log src/grid
       - run: bun run typecheck
       - run: bun test tests
       - run: bun run build
@@ -100,9 +101,9 @@ jobs:
         env:
           VITE_API_BASE: ${{ vars.API_BASE }}
       - name: Add precomputed runs
-        run: |
-          uv run swarmshift run --scenario data/scenarios/tiny.yaml --seed 0 -o web/dist/runs/tiny-fifo-0.json.gz
-          uv run swarmshift index --runs web/dist/runs
+        # The 240-run grid: summary.json, the 24 seed-0 logs and index.json, made by the
+        # code this deploy ships.
+        run: uv run swarmshift grid --runs web/dist/runs
       - uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}

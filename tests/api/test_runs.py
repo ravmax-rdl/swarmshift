@@ -72,6 +72,8 @@ def test_order_volume_is_part_of_the_run(runs):
         "scans_missing_pct": None,
         "overrides": None,
         "orders_file": None,
+        "task_time_pct": None,
+        "staff_pct": None,
     }
 
 
@@ -217,3 +219,11 @@ def test_api_run_ids_name_what_changed():
     other = spec.model_copy(update={"overrides": (reassign.model_copy(update={"t": "06:21"}),)})
     assert run_id_for("tiny", other) != rid
     assert run_id_for("tiny", RunSpec(scenario=tiny, seed=2)) == "tiny-fifo-2"
+
+
+def test_run_ids_name_scaled_task_times_and_staffing():
+    from swarmshift.api.jobs import run_id_for
+    from swarmshift.sim.engine import RunSpec
+
+    spec = RunSpec(scenario=Path("data/scenarios/peak.yaml"), task_time_pct=80, staff_pct=120)
+    assert run_id_for("peak", spec) == "peak-fifo-0-t80-s120"

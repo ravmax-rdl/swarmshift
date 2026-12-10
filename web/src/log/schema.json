@@ -722,6 +722,28 @@
             }
           ],
           "default": null
+        },
+        "staff_pct": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "task_time_pct": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -730,7 +752,9 @@
         "absent_pct",
         "scans_missing_pct",
         "overrides",
-        "orders_file"
+        "orders_file",
+        "task_time_pct",
+        "staff_pct"
       ],
       "title": "RunParams",
       "type": "object"

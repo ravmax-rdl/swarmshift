@@ -4,12 +4,21 @@ from __future__ import annotations
 
 import argparse
 import math
+import os
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from swarmshift import __version__
-from swarmshift.sim.rng import MAX_FAULT_PCT, MAX_ORDERS_PCT, MAX_SEED, MIN_ORDERS_PCT, MIN_SEED
+from swarmshift.sim.rng import (
+    MAX_FAULT_PCT,
+    MAX_ORDERS_PCT,
+    MAX_SCALE_PCT,
+    MAX_SEED,
+    MIN_ORDERS_PCT,
+    MIN_SCALE_PCT,
+    MIN_SEED,
+)
 
 if TYPE_CHECKING:
     from swarmshift.sim.scenario import Override
@@ -19,6 +28,8 @@ SET_KEYS = {
     "orders": (MIN_ORDERS_PCT, MAX_ORDERS_PCT),
     "scans_missing": (0, MAX_FAULT_PCT),
     "staff_absent": (0, MAX_FAULT_PCT),
+    "task_times": (MIN_SCALE_PCT, MAX_SCALE_PCT),
+    "staff": (MIN_SCALE_PCT, MAX_SCALE_PCT),
 }
 
 
@@ -86,6 +97,82 @@ def _load_overrides(path: Path) -> tuple[Override, ...]:
         raise ValueError(f"--overrides {path}: {where}: {first['msg']}") from None
 
 
+def _cmd_grid(args: argparse.Namespace) -> int:
+    from concurrent.futures.process import BrokenProcessPool
+
+    from swarmshift.grid.runner import GridError, run_grid, write_summary
+    from swarmshift.grid.suites import SUITES, grid_command, parse_seeds, suite_runs
+    from swarmshift.grid.summary import summarize
+    from swarmshift.policies.base import policy_names
+    from swarmshift.sim.scenario import load_scenario
+
+    def refuse(message: str) -> int:
+        print(f"swarmshift grid: {message}", file=sys.stderr)
+        return 2
+
+    try:
+        seeds = parse_seeds(args.seeds)
+    except ValueError as exc:
+        return refuse(str(exc))
+    if args.workers < 1:
+        return refuse("--workers must be at least 1")
+    # A name given twice runs once.
+    args.scenario = list(dict.fromkeys(args.scenario)) if args.scenario else None
+    args.policy = list(dict.fromkeys(args.policy)) if args.policy else None
+    suite = SUITES[args.suite]
+    for policy in args.policy or ():
+        if policy not in policy_names():
+            known = ", ".join(policy_names())
+            return refuse(f"unknown policy '{policy}'; known policies: {known}")
+    for name in args.scenario or suite.scenarios:
+        path = args.scenarios / f"{name}.yaml"
+        if not path.is_file():
+            known = ", ".join(sorted(p.stem for p in args.scenarios.glob("*.yaml")))
+            return refuse(f"no scenario '{name}' in {args.scenarios}; known: {known}")
+        try:
+            load_scenario(path)
+        except Exception as exc:
+            return refuse(f"scenario '{name}': {exc}")
+
+    command = grid_command(args.suite, seeds, args.scenario, args.policy, args.scenarios)
+    runs = suite_runs(args.suite, seeds, args.scenario, args.policy)
+
+    def progress(row, k: int, n: int) -> None:
+        print(f"  {k}/{n} {row.id}", file=sys.stderr, flush=True)
+
+    try:
+        rows = run_grid(runs, args.runs, args.workers, args.scenarios, on_done=progress)
+    except (GridError, BrokenProcessPool) as exc:
+        print(f"swarmshift grid: {exc}; no summary written", file=sys.stderr)
+        return 1
+    out = args.runs / suite.summary_file
+    write_summary(summarize(args.suite, command, rows), out)
+    logs = sum(r.keep_log for r in runs)
+    print(f"wrote {out}: {len(rows)} runs, {logs} logs (in simulation, synthetic data)")
+    return 0
+
+
+def _cmd_report(args: argparse.Namespace) -> int:
+    from pydantic import ValidationError
+
+    from swarmshift.grid.report import render
+    from swarmshift.grid.summary import GridSummary
+
+    if args.wage_lkr is not None and not (math.isfinite(args.wage_lkr) and args.wage_lkr > 0):
+        print("swarmshift report: --wage-lkr must be above 0", file=sys.stderr)
+        return 2
+    try:
+        summary = GridSummary.model_validate_json(args.summary.read_bytes())
+    except OSError as exc:
+        print(f"swarmshift report: {args.summary}: {exc.strerror or exc}", file=sys.stderr)
+        return 2
+    except ValidationError:
+        print(f"swarmshift report: {args.summary} is not a grid summary", file=sys.stderr)
+        return 2
+    sys.stdout.write(render(summary, args.wage_lkr))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="swarmshift", description=__doc__)
     parser.add_argument("--version", action="store_true", help="print the version and exit")
@@ -112,8 +199,8 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         metavar="KEY=VALUE",
-        help="staff_absent or scans_missing (0 to 0.5), or orders (0.5 to 2), as a share "
-        "replacing the scenario's, e.g. staff_absent=0.15 (repeatable)",
+        help="staff_absent or scans_missing (0 to 0.5), or orders, task_times or staff (0.5 to "
+        "2), as a share replacing the scenario's, e.g. staff_absent=0.15 (repeatable)",
     )
     run.add_argument(
         "--overrides", type=Path, metavar="FILE", help="a YAML list of supervisor overrides"
@@ -136,7 +223,29 @@ def build_parser() -> argparse.ArgumentParser:
     log = commands.add_parser("log", help="event-log tools")
     log_commands = log.add_subparsers(dest="log_command", required=True)
     schema = log_commands.add_parser("schema", help="write the event-log JSON Schema")
+    schema.add_argument(
+        "--summary", action="store_true", help="the grid summary's schema (summary.json) instead"
+    )
     schema.add_argument("-o", "--out", type=Path, required=True)
+
+    grid = commands.add_parser("grid", help="run a grid suite in parallel into summary.json")
+    grid.add_argument("--suite", choices=("main", "sensitivity"), default="main")
+    grid.add_argument(
+        "--runs", type=Path, default=Path("runs"), help="where logs and the summary go"
+    )
+    grid.add_argument("--seeds", default="0-9", help="a range like 0-9 or a list like 0,2,5")
+    grid.add_argument("--scenario", action="append", help="a scenario name (repeatable)")
+    grid.add_argument("--policy", action="append", help="a policy (repeatable)")
+    grid.add_argument("--scenarios", type=Path, default=Path("data/scenarios"))
+    grid.add_argument("--workers", type=int, default=os.cpu_count() or 1)
+
+    report = commands.add_parser("report", help="print a grid summary's tables as markdown")
+    report.add_argument(
+        "summary", type=Path, metavar="FILE", help="summary.json or sensitivity.json"
+    )
+    report.add_argument(
+        "--wage-lkr", type=float, metavar="X", help="price overtime at X rupees an hour"
+    )
 
     index = commands.add_parser("index", help="write index.json listing the runs in a folder")
     index.add_argument("--runs", type=Path, required=True)
@@ -196,7 +305,7 @@ def _serve(args: argparse.Namespace, open_path: str | None = None) -> int:
 def _cmd_demo(args: argparse.Namespace) -> int:
     from swarmshift.api.app import ensure_demo_runs
 
-    runs = ensure_demo_runs(args.runs)
+    runs = ensure_demo_runs(args.runs, scenarios_dir=args.scenarios)
     first = runs[0].name.removesuffix(".json.gz")
     return _serve(args, open_path=None if args.no_browser else f"/?run={first}")
 
@@ -246,6 +355,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
             policy_params=overrides,
             absent_pct=shares.get("staff_absent"),
             scans_missing_pct=shares.get("scans_missing"),
+            task_time_pct=shares.get("task_times"),
+            staff_pct=shares.get("staff"),
             overrides=scripted,
             orders_csv=args.orders,
             locations_csv=args.locations,
@@ -303,8 +414,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "log":
         from swarmshift.log.writer import export_schema
 
-        export_schema(args.out)
+        if args.summary:
+            from swarmshift.grid.summary import GridSummary
+
+            export_schema(args.out, GridSummary)
+        else:
+            export_schema(args.out)
         return 0
+    if args.command == "grid":
+        return _cmd_grid(args)
+    if args.command == "report":
+        return _cmd_report(args)
     if args.command == "index":
         from swarmshift.log.index import write_index
 

@@ -470,6 +470,14 @@ All four KPIs are measured on the true state.
 - the anomaly detector's precision and recall against the injected ground truth, and against a fixed-rule filter
 - **overtime hours:** the person-hours needed after 14:00 to clear the work due that shift, at the policy's own end-of-shift rate, priced at a labelled LKR wage assumption. This is the impact figure for scene 6 **(my call)**. It is a simulated figure and is always labelled that way. The brief forbids presenting it as a real-world saving.
 
+**How the grid measures them (my call, 6 Dec).** Every figure comes from the run's log alone (`swarmshift.grid.metrics`).
+- Lines per hour counts lines picked at their true face. A visit to a wrong record is KPI 4, not a line.
+- Travel distance is reported twice: walking (people) and driving (vehicles), in km along the layout's node positions.
+- Heavy share is heavy tasks over tasks done, per group. A group with no tasks has none.
+- Unseen-picker catches are reported, and so are the stale check-ins the driver's check cleared (§5.4).
+- Blocked share, for the Gue et al. check: blocked waits of people on foot over their time present less breaks. On foot means present and holding no reach or forklift licence. A driver's blocked waits are logged on the vehicle, so counting drivers' time would dilute a figure meant to sit beside picker blocking.
+- Overtime counts pick work only: the unpicked lines of pick lists with a truck that shift, at the last hour's lines per picker, in picker-hours. Lists after the last cut-off are the next shift's work. With lines left and no picks in the last hour there is no pace, so there is no figure. `swarmshift report --wage-lkr X` prices it, labelled an assumption, until the team's wage figure is in (§8).
+
 **Ablations (my call).** Two extra Swarmshift variants run across all six scenarios on the test seeds:
 - **untuned defaults:** the "default beside tuned" comparison in scene 5
 - **rules only, every model off:** shows what the ML adds
@@ -488,6 +496,8 @@ That is 120 more runs, reported beside the main grid.
   | Result | Swarmshift's KPIs beside FIFO's: mean and spread |
   | Metric | The KPI definitions above, measured on the true state in simulation, and their limits (assumed task times, synthetic demand) |
 - the command that reproduces each table, printed under it
+
+**How (my call, 6 Dec).** `summary.json` holds every run's figures, then for each scenario, variant and policy the mean, sample standard deviation, min, max and how many seeds measured it. Each policy is compared with FIFO in the same scenario on idle, blocked, on-time, wrong-location picks, lines per hour and overtime: the change in the mean (relative, or in points for on-time), and on how many seeds it beat FIFO's run with the same seed. A FIFO mean of 0 gives no relative change. The targets are Swarmshift against FIFO on peak, met or not on the means, with idle judged on the total. Numbers are rounded to 4 decimals and nothing in the file records when or how fast it ran, so the same code gives the same bytes. The file states that its figures are simulated on synthetic data, and says what each metric is, so the KPI board (§5.10) needs no copy of the definitions. `swarmshift report FILE` prints the tables in markdown with the reproducing command under each. `swarmshift log schema --summary` writes its JSON Schema, and CI checks the generated TypeScript types as it does the log's.
 
 ### 5.7 Machine learning
 
@@ -583,6 +593,7 @@ That is 120 more runs, reported beside the main grid.
 - **1.4.0 (5 Dec):** data quality. New `scan` events (kind, location, `missing`, and ground-truth `truth` labels `wrong_location`, `mismatch` and `duplicate`) and `override` events (applied or rejected, with a reason). `pick` gains `face` and `wrong_location`, wait reasons gain `break` and `radio`, agents gain `absent`, and `header.params` gains `absent_pct`, `scans_missing_pct` and `overrides`. KPI events and the summary carry `wrong_location_picks`, and the summary `unseen_picker_catches`.
 - **1.3.0 (5 Dec):** every task class. New events `handle`, `vehicle`, `safety_check`, `truck_arrive`, `truck_depart` and `task_cancelled`, and the gate states `truck` and `backout`. `task_created` gains node, SKU, due time and dock. The layout gains dock, staging, parking and reserve nodes and its overflow slots. Vehicles are agents with a null group. KPI events and the summary split idle time into people and vehicles, and carry orders on time and late.
 - **1.5.0 (5 Dec):** demand and scenarios. New `place` events, `header.params.orders_file`, `summary.groups` (tasks and heavy tasks done by worker group) and `safety_check.stale`.
+- **1.6.0 (6 Dec):** the sensitivity check. `header.params` gains `task_time_pct` and `staff_pct`.
 
 **Size budget**
 - About 5 MB gzipped per full-shift replay log.
@@ -613,10 +624,13 @@ That is 120 more runs, reported beside the main grid.
 - `swarmshift grid`
   - Runs all 6 × 4 × 10 = 240 runs in parallel processes and writes `summary.json`.
   - Writes full replay logs only for seed 0 of each scenario and policy pair (24 logs).
+  - **(my call, 6 Dec)** The six are normal, peak, absent15, scans20, spike and breakdown. `faults`, `large` and the size probe are demo or timing scenarios and stay out. `--suite sensitivity` runs the §5.12 check into `sensitivity.json`, with no logs. `--runs DIR` (default `runs`), `--seeds 0-9`, a repeatable `--scenario` and `--policy`, `--scenarios DIR` and `--workers N` match `run`, `serve` and `index`. Logs and `index.json` go into the runs folder only once every run has finished: a failed run stops the grid, names itself, exits 1 and leaves the folder as it was. Workers start from a fork server, because forking a process with threads (the API server, the demo) can deadlock. The worker count never changes the output.
+  - **Measured (6 Dec, 4 cores):** the 240 runs take 7 min and the 120-run sensitivity check 4 min. `summary.json` is 263 KB, `sensitivity.json` 134 KB, and the 24 seed-0 logs 14.9 MB together, the largest 728 KB. The demo's 8 runs take about 15 s.
+  - **(my call, 6 Dec)** `--set task_times=0.8` and `--set staff=1.2` (0.5 to 2) scale a run for the sensitivity check, and its id gains `-t80` or `-s120`. Task times are the mean pick time, the reach truck's and forklift's handling, the count time and the search penalty; speeds, the radio-in and the breakdown report stay, and the policies' estimator sees the scaled times. Staffing scales each cohort of one role and group to the nearest whole number, at least 1: the first by id stay, and extra people copy the cohort's members under new ids after the highest. Vehicles stay as they are. The API doesn't take these.
 - `swarmshift data fetch` and `swarmshift data build` (the demand profile, §5.3), `swarmshift train`, `swarmshift tune`, `swarmshift log schema`
 - `swarmshift serve` starts FastAPI, serving the built viewer and the API.
 - `swarmshift demo` is the reviewer path:
-  1. If there are no precomputed runs, it runs a small subset: peak and scans20, all four policies, seed 0.
+  1. If there are no precomputed runs, it runs a small subset: peak and scans20, all four policies, seed 0. **(6 Dec)** It runs them through the grid runner, so it writes their `summary.json` too, and opens `peak-fifo-0`.
   2. It serves the viewer and the API.
   3. It opens the browser.
 
@@ -646,7 +660,7 @@ That is 120 more runs, reported beside the main grid.
 3. **Hosted API.** This is the mode evaluators get from the prototype link. If the API doesn't answer, the viewer shows "waking the server", keeps playing precomputed runs, and hides the what-if and override controls until the API responds.
 
 **Hosting and deployment (GitHub Actions)**
-- **Viewer:** a static build on Cloudflare Pages, with the replay logs, a `runs/index.json` and `summary.json` as static files.
+- **Viewer:** a static build on Cloudflare Pages, with the replay logs, a `runs/index.json` and `summary.json` as static files. **(my call, 6 Dec)** The deploy job runs the 240-run grid into the build, so the hosted figures always come from the code it ships, and nothing large is committed.
   - Cloudflare instead of Vercel **(my call)**: its free plan has no non-commercial limit, which matters if the proposal's pilot goes ahead.
   - Pull requests from the repo get preview deployments.
 - **API:** a Docker Space on Hugging Face, on free CPU **(my call; check the free-tier sleep and CPU rules before relying on it)**.
@@ -854,6 +868,8 @@ Added on 5 Dec, in the full-floor plan: where the docks, staging, parking, reser
 Added on 5 Dec, in the data-quality plan: the five scan kinds and what the observed state learns from each (§5.4); wrong records as swapped pairs, routed when a list becomes visible; a count fixing both records of a pair; duplicating only SKU scans; how a breakdown goes down and is reported; break groups by id; absences drawn per seed; overrides firing first at their moment, open-floor send targets and the rejection reasons; and the `--set` keys and run ids (§5.9).
 
 Added on 5 Dec, in the demand and scenarios plan: scenario inheritance and what the params hash reads; the demand profile's filters and bins, lines per order limited to a trolley, and arrivals stretched over the shift (§5.3); slotting weights by velocity rank (§5.2); the CSV import's rules and samples; how calibration measures busy time; reading the CBSL months from the chart; the reserve pool's members and total stimulus; heavy work, SKU weights and the fairness cap; the overflow placer's load, larder slot and single risk term, and tuning that term; one-pass same-lane replenishment and split pallets feeding one replenishment each; and the driver clearing stale records (§5.5). The team decided peak's order volume (§5.3).
+
+Added on 6 Dec, in the grid plan: the grid's six scenarios and its flags; scaling task times and staffing (§5.9); how each reported figure is measured, including blocked share on foot and overtime on pick work (§5.6); what `summary.json` holds and how policies are compared with FIFO; the demo's summary; and running the grid in the deploy job.
 
 Also left to the builder: the exact pydantic field names, the internal structure of the SimPy processes, the viewer's component structure, and the visual details within the Figure 3 palette.
 

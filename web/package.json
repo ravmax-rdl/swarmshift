@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "bun test tests",
-    "gen:types": "json2ts -i src/log/schema.json -o src/log/types.ts",
+    "gen:types": "json2ts -i src/log/schema.json -o src/log/types.ts && json2ts -i src/grid/schema.json -o src/grid/types.ts",
     "e2e": "playwright test"
   },
   "dependencies": {

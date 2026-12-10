@@ -12,7 +12,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-SCHEMA_VERSION = "1.5.0"
+SCHEMA_VERSION = "1.6.0"
 
 # "vehicle" (waiting for a free vehicle) was added in 1.3.0; it is not blocked time.
 # "break" and "radio" were added in 1.4.0: a person on break, and a free person the system
@@ -82,6 +82,10 @@ class RunParams(_Model):
     overrides: list[dict[str, str]] | None = None
     # Added in 1.5.0: an imported order file, as "name#<8 hex digits of its SHA-256>".
     orders_file: str | None = None
+    # Added in 1.6.0: task times and staffing as a percentage of the scenario's (null: as
+    # the scenario has them), for the sensitivity check.
+    task_time_pct: int | None = None
+    staff_pct: int | None = None
 
 
 class RunHeader(_Model):
