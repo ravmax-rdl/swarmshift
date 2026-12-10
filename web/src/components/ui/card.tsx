@@ -1,19 +1,13 @@
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
-// shadcn/ui's Card, in the viewer's palette.
+// A raised surface: the KPI tile's and the legend's card (surface/raised, border/default,
+// radius/md).
 export function Card({ className, ...props }: ComponentProps<"div">) {
-  return <div className={cn("rounded-xl border border-border bg-card text-card-foreground", className)} {...props} />;
+  return <div className={cn("rounded-md border border-line bg-raised text-fg", className)} {...props} />;
 }
 
-export function CardHeader({ className, ...props }: ComponentProps<"div">) {
-  return <div className={cn("flex items-baseline justify-between gap-3 px-4 pt-3", className)} {...props} />;
-}
-
-export function CardTitle({ className, ...props }: ComponentProps<"h2">) {
-  return <h2 className={cn("text-xs font-medium tracking-wide text-foreground uppercase", className)} {...props} />;
-}
-
-export function CardContent({ className, ...props }: ComponentProps<"div">) {
-  return <div className={cn("px-4 pt-2 pb-3", className)} {...props} />;
+// The Round 2 panels' lighter card: override cards, run status (border/subtle, radius/sm).
+export function Tile({ className, ...props }: ComponentProps<"div">) {
+  return <div className={cn("rounded-sm border border-line-subtle bg-raised px-3 py-2.5 text-fg", className)} {...props} />;
 }

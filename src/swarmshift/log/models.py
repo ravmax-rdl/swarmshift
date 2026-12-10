@@ -12,7 +12,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-SCHEMA_VERSION = "1.6.0"
+SCHEMA_VERSION = "1.7.0"
 
 # "vehicle" (waiting for a free vehicle) was added in 1.3.0; it is not blocked time.
 # "break" and "radio" were added in 1.4.0: a person on break, and a free person the system
@@ -86,6 +86,10 @@ class RunParams(_Model):
     # the scenario has them), for the sensitivity check.
     task_time_pct: int | None = None
     staff_pct: int | None = None
+    # Added in 1.7.0: the trained models the run used (null: none), and each one's file as
+    # "name#<8 hex digits of its SHA-256>"; tuned parameters are named by their values.
+    models: list[str] | None = None
+    model_files: dict[str, str] | None = None
 
 
 class RunHeader(_Model):
@@ -307,6 +311,35 @@ class KpiEvent(_Model):
     wrong_location_picks: int | None = None  # added in 1.4.0: KPI 4
 
 
+class FlagEvent(_Model):
+    """Added in 1.7.0: a scan the anomaly detector flagged at a WMS export tick."""
+
+    type: Literal["flag"] = "flag"
+    t: int  # the export tick that scored it
+    scan_t: int  # when the scan was made
+    agent: str
+    kind: str  # the scan's kind: pick or count
+    location: str  # the face scanned
+    sku: str
+    rule: bool  # the SKU was scanned outside the aisle of its recorded face
+    model: bool  # the model's score passed its threshold
+    score: float | None = None  # the model's anomaly score, 0 to 1; null when the model is off
+    hint: str | None = None  # the face the SKU's picks now go to, when not its recorded one
+    count: str | None = None  # the count task queued for the face, if a new one was
+
+
+class ForecastEvent(_Model):
+    """Added in 1.7.0: the forecaster's arrivals for the next `horizon_ms`, per class, made
+    at `t`, beside the last hour's moving average and what then arrived (cut at shift end)."""
+
+    type: Literal["forecast"] = "forecast"
+    t: int
+    horizon_ms: int
+    predicted: dict[str, float]
+    baseline: dict[str, float]
+    actual: dict[str, int]
+
+
 Event = Annotated[
     MoveEvent
     | WaitEvent
@@ -326,7 +359,9 @@ Event = Annotated[
     | TruckArriveEvent
     | TruckDepartEvent
     | TaskCancelledEvent
-    | KpiEvent,
+    | KpiEvent
+    | FlagEvent
+    | ForecastEvent,
     Field(discriminator="type"),
 ]
 

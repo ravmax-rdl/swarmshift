@@ -100,7 +100,7 @@ test("before the first leg the agent is at its start node, after it at the last 
 test("waits and picks hold position and report their state", () => {
   const tl = buildTimeline(syntheticLog());
   expect(tl.positionAt("P1", 32_000)).toEqual({ x: 10, y: 10 });
-  expect(tl.stateAt("P1", 32_000)).toBe("waiting");
+  expect(tl.stateAt("P1", 32_000)).toBe("blocked"); // held for a slot, as KPI 2 counts it
   expect(tl.stateAt("P1", 38_000)).toBe("picking");
   expect(tl.stateAt("P1", 45_000)).toBe("idle");
 });
@@ -289,7 +289,7 @@ test("a break wait reads as break, and a radio-in as idle", () => {
   );
   const tl = buildTimeline(log);
   expect([32_000, 47_000, 53_000].map((t) => tl.stateAt("P1", t))).toEqual([
-    "waiting",
+    "blocked",
     "break",
     "idle",
   ]);
@@ -371,4 +371,23 @@ test("a 1.3.0 log still replays", async () => {
     states.has("searching") || states.has("down") || states.has("break"),
   ).toBe(false);
   expect(states.has("moving")).toBe(true);
+});
+
+test("a wait the sim counts as blocked reads as blocked; waiting for work or a vehicle as waiting", () => {
+  const log = syntheticLog();
+  const at = (reason: "gate" | "entry" | "truck" | "assignment" | "vehicle", t: number) =>
+    log.events.push({ type: "wait", t, t1: t + 1000, agent: "P1", reason, node: "c" });
+  at("gate", 60_000);
+  at("entry", 62_000);
+  at("truck", 64_000);
+  at("assignment", 66_000);
+  at("vehicle", 68_000);
+  const tl = buildTimeline(log);
+  expect([60_500, 62_500, 64_500, 66_500, 68_500].map((t) => tl.stateAt("P1", t))).toEqual([
+    "blocked",
+    "blocked",
+    "blocked",
+    "waiting",
+    "waiting",
+  ]);
 });

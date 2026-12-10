@@ -1,7 +1,9 @@
+import gzip
 import json
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -273,3 +275,19 @@ def test_set_refuses_staffing_out_of_range(tmp_path, capsys):
     args = ["run", "--scenario", "tiny", "--set", "staff=3", "-o", str(tmp_path / "r.json.gz")]
     assert main(args) == 2
     assert "staff must be between 0.5 and 2" in capsys.readouterr().err
+
+
+def test_run_with_no_models_says_so_in_the_header(tmp_path):
+    out = tmp_path / "r.json.gz"
+    args = ["run", "--scenario", "tiny", "--policy", "swarmshift", "--models", "none"]
+    assert main([*args, "-o", str(out)]) == 0
+    params = json.loads(gzip.decompress(out.read_bytes()))["header"]["params"]
+    assert params["models"] is None
+
+
+def test_run_names_a_missing_model(tmp_path, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)  # no models folder here
+    scenario = Path(__file__).parents[1] / "data/scenarios/tiny.yaml"
+    args = ["run", "--scenario", str(scenario), "--policy", "swarmshift", "--models", "anomaly"]
+    assert main([*args, "-o", str(tmp_path / "r.json.gz")]) == 2
+    assert "anomaly.npz" in capsys.readouterr().err

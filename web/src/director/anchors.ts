@@ -1,7 +1,7 @@
 // Director scenes start at moments found in the log, not at fixed times, so a scene still
 // shows its event when the simulation changes: the first aisle past the cap, the first gate
 // to close, a worker's next assignment, the driver's check catching an unseen picker, a
-// vehicle breaking down.
+// vehicle breaking down, the anomaly detector's first flag.
 import type { Focus } from "../floor/draw";
 import type { LogLayout, RunLog } from "../log/types";
 import type { FloorState } from "../replay/floorstate";
@@ -12,10 +12,16 @@ export interface Moment {
   aisle?: string;
   agent?: string;
   vehicle?: string;
+  sku?: string;
+  location?: string;
+  hint?: string | null;
+  flag?: Moment; // a second moment in the same scene: the first flag after it starts
 }
 
 export interface Callout {
   from: number; // ms of simulated time from the scene's moment (negative: before it)
+  // A time of its own (absolute ms), in place of `from`; null skips the callout.
+  at?(moment: Moment): number | null;
   text(moment: Moment): string;
 }
 
@@ -51,6 +57,12 @@ export function firstUnseenCatch(log: RunLog): Moment | null {
   return e && e.type === "safety_check" ? { t: e.t, aisle: e.aisle, agent: e.unseen[0], vehicle: e.truck } : null;
 }
 
+// The anomaly detector's first flag at or after a time.
+export function firstFlag(log: RunLog, afterMs = 0): Moment | null {
+  const e = log.events.find((e) => e.type === "flag" && e.t >= afterMs);
+  return e && e.type === "flag" ? { t: e.t, sku: e.sku, location: e.location, hint: e.hint } : null;
+}
+
 export function firstDown(log: RunLog): Moment | null {
   const e = log.events.find((e) => e.type === "vehicle" && e.state === "down");
   return e && e.type === "vehicle" ? { t: e.t, vehicle: e.vehicle } : null;
@@ -73,8 +85,17 @@ export function aisleFocus(layout: LogLayout, aisle: string, marginM = 6): Focus
 }
 
 // The latest callout due at a time, or null before the first.
-export function calloutAt(callouts: Callout[], tMs: number, momentMs: number): Callout | null {
+export function calloutAt(
+  callouts: Callout[],
+  tMs: number,
+  momentMs: number,
+  moment: Moment = { t: momentMs },
+): Callout | null {
+  const timed = callouts.flatMap((c) => {
+    const at = c.at ? c.at(moment) : momentMs + c.from;
+    return at === null ? [] : [{ c, at }];
+  });
   let shown: Callout | null = null;
-  for (const c of [...callouts].sort((a, b) => a.from - b.from)) if (momentMs + c.from <= tMs) shown = c;
+  for (const { c, at } of timed.sort((a, b) => a.at - b.at)) if (at <= tMs) shown = c;
   return shown;
 }

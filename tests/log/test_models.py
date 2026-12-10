@@ -165,7 +165,7 @@ def test_a_1_1_header_without_policy_params_still_loads():
 def test_schema_version():
     from swarmshift.log.models import SCHEMA_VERSION
 
-    assert SCHEMA_VERSION == "1.6.0"
+    assert SCHEMA_VERSION == "1.7.0"
 
 
 NEW_EVENTS = [

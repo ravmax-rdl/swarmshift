@@ -58,6 +58,33 @@ def test_the_sensitivity_suite_scales_task_times_and_staffing_on_peak():
     assert not any(r.keep_log for r in runs)
 
 
+ALL = ("anomaly", "forecaster", "task_times", "tuned")
+
+
+def test_the_ablation_suite_switches_each_model_off_in_turn(tmp_path):
+    runs = suite_runs("ablation", range(10))
+    assert len(runs) == 420
+    variants: dict[str, set] = {}
+    for r in runs:
+        variants.setdefault(r.variant, set()).add((r.policy, r.models))
+    assert variants == {
+        "base": {("fifo", ALL), ("swarmshift", ALL)},
+        "no_anomaly": {("swarmshift", ("forecaster", "task_times", "tuned"))},
+        "no_forecaster": {("swarmshift", ("anomaly", "task_times", "tuned"))},
+        "no_task_times": {("swarmshift", ("anomaly", "forecaster", "tuned"))},
+        "untuned": {("swarmshift", ("anomaly", "forecaster", "task_times"))},
+        "rules_only": {("swarmshift", ())},
+    }
+    assert not any(r.keep_log for r in runs)
+    ids = [job.id for job in runner._jobs(runs, Path("data/scenarios"), tmp_path)]
+    assert len(set(ids)) == 420
+    assert all(job.spec.models == job.run.models for job in runner._jobs(runs, Path("."), tmp_path))
+
+
+def test_the_main_suite_runs_the_kept_models():
+    assert all(r.models is None for r in suite_runs("main", range(2)))
+
+
 @pytest.mark.parametrize(
     "text, seeds", [("0-9", list(range(10))), ("3", [3]), ("0,2,5", [0, 2, 5]), ("2,0,2", [0, 2])]
 )
@@ -144,6 +171,25 @@ def test_the_pool_starts_its_workers_without_forking_this_process(tmp_path):
     finally:
         stop.set()
         busy.join()
+
+
+def test_without_a_fork_server_the_pool_spawns_its_workers(tmp_path, monkeypatch):
+    """Windows has no fork server: there the workers are spawned, with the same output."""
+    import multiprocessing
+
+    one = grid(tmp_path / "one", 1)
+    real = multiprocessing.get_context
+
+    def windows(method=None):
+        if method == "forkserver":
+            raise ValueError("cannot find context for 'forkserver'")
+        return real(method)
+
+    monkeypatch.setattr(multiprocessing, "get_context", windows)
+    monkeypatch.setattr(multiprocessing, "get_all_start_methods", lambda: ["spawn"])
+    assert grid(tmp_path / "two", 2) == one == 0
+    summary = "summary.json"
+    assert (tmp_path / "two" / summary).read_bytes() == (tmp_path / "one" / summary).read_bytes()
 
 
 def test_the_sensitivity_suite_writes_its_own_file_and_no_logs(tmp_path):

@@ -35,6 +35,11 @@ from swarmshift.log.models import (
 )
 from swarmshift.log.track import Track
 from swarmshift.log.writer import LogWriter
+from swarmshift.ml.anomaly import ScanBook
+from swarmshift.ml.flow import FlowTally
+from swarmshift.ml.forecast import ArrivalBook
+from swarmshift.ml.samples import Samples
+from swarmshift.ml.store import MODEL_NAMES, ModelSet, file_label, load_models
 from swarmshift.observe.state import PersonView
 from swarmshift.policies.base import PolicyContext, get_policy, policy_params
 from swarmshift.policies.estimate import Estimator
@@ -87,6 +92,17 @@ class RunSpec(BaseModel):
     # of the scenario's (None: as the scenario has them).
     task_time_pct: int | None = Field(default=None, ge=MIN_SCALE_PCT, le=MAX_SCALE_PCT)
     staff_pct: int | None = Field(default=None, ge=MIN_SCALE_PCT, le=MAX_SCALE_PCT)
+    # The trained models to use (spec §5.7), by name; None: the ones `swarmshift keep` kept.
+    models: tuple[str, ...] | None = None
+
+    @model_validator(mode="after")
+    def _models(self) -> RunSpec:
+        if self.models is not None:
+            unknown = sorted(set(self.models) - set(MODEL_NAMES))
+            if unknown:
+                raise ValueError(f"unknown model {', '.join(unknown)}: choose from {MODEL_NAMES}")
+            object.__setattr__(self, "models", tuple(sorted(set(self.models))))
+        return self
 
     @model_validator(mode="after")
     def _import(self) -> RunSpec:
@@ -101,11 +117,10 @@ class RunSpec(BaseModel):
 class RunResult:
     log: RunLog
     imported: Imported | None = None  # what an orders import kept and left out
+    samples: Samples | None = None  # training rows, when the run was asked to collect them
 
 
-def file_label(path: Path) -> str:
-    """A file's name and the first 8 hex digits of its SHA-256, e.g. orders.csv#1a2b3c4d."""
-    return f"{path.name}#{hashlib.sha256(path.read_bytes()).hexdigest()[:8]}"
+__all__ = ["RunResult", "RunSpec", "file_label", "params_hash", "run"]
 
 
 def _log_layout(layout: Layout) -> LogLayout:
@@ -121,10 +136,18 @@ def _log_layout(layout: Layout) -> LogLayout:
     )
 
 
-def params_hash(spec: RunSpec) -> str:
-    """Short, stable hash of what determines a run: policy, seed, params and the input files."""
+def run_params(spec: RunSpec, models: ModelSet) -> dict[str, float]:
+    """The policy parameters a run asks for: tuned values, then the run's own."""
+    return {**(models.tuned or {}), **spec.policy_params}
+
+
+def params_hash(spec: RunSpec, models: ModelSet | None = None) -> str:
+    """Short, stable hash of what determines a run: policy, seed, params, models and the
+    input files. `models` defaults to the ones the spec resolves to."""
+    if models is None:
+        models = load_models(spec.models, spec.policy, load=False)
     scenario = load_scenario(spec.scenario)
-    resolved = policy_params(spec.policy, spec.policy_params)
+    resolved = policy_params(spec.policy, run_params(spec, models))
     key: dict[str, object] = {
         "policy": spec.policy,
         "seed": spec.seed,
@@ -132,6 +155,8 @@ def params_hash(spec: RunSpec) -> str:
     }
     if resolved is not None:  # policies without parameters keep their thin-slice hashes
         key["policy_params"] = resolved
+    if models.files:  # runs without models keep their hashes
+        key["models"] = models.files
     for name in ("absent_pct", "scans_missing_pct", "task_time_pct", "staff_pct"):  # when set
         if getattr(spec, name) is not None:
             key[name] = getattr(spec, name)
@@ -196,7 +221,11 @@ def _vehicle_pool(world: World, fleet: list[tuple[str, str]]) -> VehiclePool:
     )
 
 
-def run(spec: RunSpec) -> RunResult:
+def run(spec: RunSpec, *, models: ModelSet | None = None, collect: bool = False) -> RunResult:
+    """Simulate one shift. `models` defaults to the ones the spec resolves to; `collect`
+    also returns the models' training rows."""
+    if models is None:
+        models = load_models(spec.models, spec.policy)
     scenario = load_scenario(spec.scenario)
     layout = load_layout(scenario.layout)
     scripted = run_overrides(scenario, spec.overrides, layout)
@@ -205,6 +234,7 @@ def run(spec: RunSpec) -> RunResult:
         assumptions = scale_task_times(assumptions, spec.task_time_pct)
     streams = Streams(spec.seed)
     estimator = Estimator.from_assumptions(layout, assumptions)
+    estimator.model = models.task_times
     staffed = (
         scenario.people if spec.staff_pct is None else scale_staff(scenario.people, spec.staff_pct)
     )
@@ -213,7 +243,7 @@ def run(spec: RunSpec) -> RunResult:
     absent = absent_people(people, absent_share, streams.absences)
     present = [p for p in people if p.id not in absent]
     context = PolicyContext(layout, estimator, streams.ties, roster(people, absent))
-    policy = get_policy(spec.policy, context, spec.policy_params)
+    policy = get_policy(spec.policy, context, run_params(spec, models))
     imported = None
     if spec.orders_csv is not None:  # the export's quantities are the lines' units
         codes = None
@@ -245,7 +275,7 @@ def run(spec: RunSpec) -> RunResult:
             shift_start=scenario.shift.start,
             shift_ms=shift_s * 1000,
             run=RunSpecInfo(scenario=scenario.name, policy=policy.name, seed=spec.seed),
-            params_hash=params_hash(spec),
+            params_hash=params_hash(spec, models),
             assumptions=assumptions.model_dump(),
             layout=_log_layout(layout),
             agents=[
@@ -272,6 +302,8 @@ def run(spec: RunSpec) -> RunResult:
                 orders_file=file_label(spec.orders_csv) if spec.orders_csv else None,
                 task_time_pct=spec.task_time_pct,
                 staff_pct=spec.staff_pct,
+                models=models.names() or None,
+                model_files=dict(models.files) or None,
             ),
         )
     )
@@ -283,6 +315,22 @@ def run(spec: RunSpec) -> RunResult:
     )
     world = World(env, layout, assumptions, streams, writer, kpi, policy, tasks)
     world.shift_s = shift_s
+    world.estimator = estimator
+    if collect:
+        world.samples = Samples()
+        world.flow = FlowTally(scenario.name, [a.id for a in layout.aisles])
+    swarm = policy.name == "swarmshift"  # the forecaster and detector act only under it
+    if (models.detector is not None and swarm) or collect:
+        world.scan_book = ScanBook(layout)
+        world.detector = models.detector if swarm else None
+    if (models.forecaster is not None and swarm) or collect:
+        if imported is None:
+            planned_lph = scenario.orders.lines_per_hour * spec.orders_pct / 100
+        else:
+            planned_lph = sum(len(t.lines) for t in tasks) / (shift_s / 3600)
+        start_min = -scenario.at_s("00:00") / 60  # the shift start, in minutes since midnight
+        world.arrivals = ArrivalBook(start_min, planned_lph)
+        world.forecaster = models.forecaster if swarm else None
     world.scans_missing = (
         scenario.scans_missing if spec.scans_missing_pct is None else spec.scans_missing_pct / 100
     )
@@ -354,9 +402,13 @@ def run(spec: RunSpec) -> RunResult:
             )
         mover.close(shift_s)
 
+    world.finish_forecasts(shift_s)
+    if world.flow is not None and world.samples is not None:
+        world.flow.finish(shift_s)
+        world.samples.flow.append(world.flow)
     created = sum(1 for t in world.tasks.values() if t.created_s < shift_s)
     orders_due = world.outbound.due() if world.outbound else None
     summary = kpi.summary(shift_s, created, tasks_unfinished=0, orders_due=orders_due)
     unfinished = created - summary.tasks_done - len(world.cancelled)
     summary = summary.model_copy(update={"tasks_unfinished": unfinished})
-    return RunResult(log=writer.finish(summary), imported=imported)
+    return RunResult(log=writer.finish(summary), imported=imported, samples=world.samples)

@@ -3,15 +3,16 @@ import {
   aisleFocus,
   calloutAt,
   firstDown,
+  firstFlag,
   firstGateClosed,
   firstOverCap,
   firstUnseenCatch,
   nextAssign,
 } from "../src/director/anchors";
-import { SCENES, sceneById } from "../src/director/scenes";
+import { SCENES, sceneById, sceneRefusal } from "../src/director/scenes";
 import { buildFloorState } from "../src/replay/floorstate";
 import { buildTimeline } from "../src/replay/timeline";
-import { assign, floorHeader, floorLog, move } from "./fixtures";
+import { assign, flag, floorHeader, floorLog, move } from "./fixtures";
 
 const POLICIES = new Set(["fifo", "greedy", "hungarian", "swarmshift"]);
 
@@ -29,7 +30,7 @@ test("every scene's runs are seed 0 of a scenario that ships", async () => {
 
 test("scenes are found by number, and unknown numbers aren't", () => {
   expect(sceneById(3)?.id).toBe(3);
-  expect(sceneById(5)).toBeNull(); // the forecast scene waits for a model that gains
+  expect(sceneById(5)?.title).toContain("forecast");
   expect(sceneById(99)).toBeNull();
 });
 
@@ -91,4 +92,46 @@ test("a callout shows from its time until the next one's", () => {
   expect(shown(40_000)).toBe("before");
   expect(shown(50_000)).toBe("at");
   expect(shown(90_000)).toBe("at");
+});
+
+test("a callout can be timed by its own moment, and is skipped without one", () => {
+  const callouts = [
+    { from: 0, text: () => "at" },
+    { from: 0, at: (m: { flag?: { t: number } }) => m.flag?.t ?? null, text: () => "flag" },
+  ];
+  const shown = (t: number, moment: { t: number; flag?: { t: number } }) =>
+    calloutAt(callouts, t, moment.t, moment)?.text(moment) ?? null;
+  expect(shown(60_000, { t: 50_000, flag: { t: 70_000 } })).toBe("at");
+  expect(shown(70_000, { t: 50_000, flag: { t: 70_000 } })).toBe("flag");
+  expect(shown(90_000, { t: 50_000 })).toBe("at");
+});
+
+test("the first flag after a time", () => {
+  const log = floorLog([flag(600_000, "s11.L1"), flag(900_000, "s21.R1", { sku: "SKU2" })]);
+  expect(firstFlag(log)).toMatchObject({ t: 600_000, sku: "SKU1", location: "s11.L1" });
+  expect(firstFlag(log, 600_001)).toMatchObject({ t: 900_000, sku: "SKU2" });
+  expect(firstFlag(log, 900_001)).toBeNull();
+});
+
+test("scene 4 calls out the first flag after it starts", () => {
+  const scene = sceneById(4)!;
+  if (scene.kind !== "replay") throw new Error("scene 4 is a replay");
+  const log = floorLog([
+    flag(100_000, "s11.L1"),
+    { type: "vehicle", t: 600_000, vehicle: "R1", state: "down", driver: null },
+    flag(900_000, "s21.R1", { sku: "SKU2", hint: "s21.R1" }),
+  ]);
+  const timeline = buildTimeline(log);
+  const moment = scene.moment(log, timeline, buildFloorState(log, timeline))!;
+  expect(moment.flag?.t).toBe(900_000);
+  const text = calloutAt(scene.callouts, 900_000, moment.t, moment)!.text(moment);
+  expect(text).toContain("SKU2");
+});
+
+test("scene 5 is shown only when the models keep one that gains", () => {
+  const five = sceneById(5)!;
+  expect(sceneRefusal(five, null)).toContain("no model");
+  expect(sceneRefusal(five, { kept: [] })).toContain("no model");
+  expect(sceneRefusal(five, { kept: ["forecaster"] })).toBeNull();
+  expect(sceneRefusal(sceneById(3)!, null)).toBeNull();
 });

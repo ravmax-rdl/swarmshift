@@ -2,7 +2,8 @@
 
 A job writes its log into the runs folder under a readable id: `tiny-fifo-3`, then a suffix
 for each thing the run changes, `-o130` for the order volume, `-a10` for staff absent,
-`-m5` for scans missing and `-x` with 8 hex digits of a hash for overrides. A log already
+`-m5` for scans missing, `-x` with 8 hex digits of a hash for overrides, and `-k` with the
+initials of models named outright (`-kaftp`, or `-k0` for none). A log already
 there is reused when its params hash matches the request, so asking for a precomputed run
 costs nothing, and a log left by other code or data is recomputed.
 """
@@ -24,6 +25,7 @@ from pydantic import BaseModel
 
 from swarmshift.log.index import LOG_SUFFIX
 from swarmshift.log.writer import write_log
+from swarmshift.ml.store import MODELS_DIR, load_models, models_code
 from swarmshift.sim.engine import RunResult, RunSpec, params_hash
 from swarmshift.sim.overrides import as_strings
 
@@ -59,6 +61,8 @@ def run_id_for(scenario: str, spec: RunSpec) -> str:
     if spec.overrides:
         text = json.dumps([as_strings(o) for o in spec.overrides], sort_keys=True)
         run_id += f"-x{hashlib.sha256(text.encode()).hexdigest()[:8]}"
+    if spec.models is not None:
+        run_id += models_code(spec.models)
     return run_id
 
 
@@ -71,9 +75,12 @@ def _has_run(path: Path, expected_hash: str) -> bool:
 
 
 class JobQueue:
-    def __init__(self, runs_dir: Path, run_fn: RunFn, max_pending: int) -> None:
+    def __init__(
+        self, runs_dir: Path, run_fn: RunFn, max_pending: int, models_dir: Path = MODELS_DIR
+    ) -> None:
         self._runs_dir = runs_dir
         self._run_fn = run_fn
+        self._models_dir = models_dir
         self._max_pending = max_pending
         self._lock = threading.Lock()
         self._jobs: dict[str, Job] = {}
@@ -89,7 +96,7 @@ class JobQueue:
         with self._lock:
             if run_id in self._open:
                 return self._jobs[self._open[run_id]]
-            if _has_run(path, params_hash(spec)):
+            if _has_run(path, self._hash(spec)):
                 return self._remember(Job(id=secrets.token_hex(8), run_id=run_id, status="done"))
             if len(self._open) >= self._max_pending:
                 raise QueueFull
@@ -97,6 +104,10 @@ class JobQueue:
             self._open[run_id] = job.id
         self._executor.submit(self._work, job.id, spec, path)
         return job
+
+    def _hash(self, spec: RunSpec) -> str:
+        models = load_models(spec.models, spec.policy, self._models_dir, load=False)
+        return params_hash(spec, models)
 
     def shutdown(self) -> None:
         self._executor.shutdown(wait=False, cancel_futures=True)
@@ -119,7 +130,7 @@ class JobQueue:
         self._set(job_id, status="running")
         tmp = path.with_name(path.name + ".tmp")
         try:
-            if not _has_run(path, params_hash(spec)):
+            if not _has_run(path, self._hash(spec)):
                 write_log(self._run_fn(spec).log, tmp)
                 os.replace(tmp, path)  # readers never see a half-written log
         except Exception as exc:

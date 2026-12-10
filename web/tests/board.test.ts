@@ -5,6 +5,7 @@ import {
   comparedMetrics,
   formatChange,
   formatStat,
+  seedChanges,
   seedPoints,
   variantLabel,
 } from "../src/board/model";
@@ -120,12 +121,61 @@ test("seed points carry one dot per seed and policy with a value", () => {
 });
 
 test("sensitivity variants have plain names", () => {
-  expect(["base", "task_times_80", "staff_120", "other"].map(variantLabel)).toEqual([
+  expect(["base", "task_times_80", "staff_120", "other"].map((v) => variantLabel(v))).toEqual([
     "",
     "task times 80%",
     "staffing 120%",
     "other",
   ]);
+});
+
+test("ablation variants are named for the model they switch off", () => {
+  const names = ["base", "no_anomaly", "no_forecaster", "no_task_times", "untuned", "rules_only"];
+  expect(names.map((v) => variantLabel(v, "ablation"))).toEqual([
+    "all four models",
+    "without the anomaly detector",
+    "without the forecaster",
+    "without the task-time model",
+    "untuned",
+    "rules only",
+  ]);
+});
+
+function ablation(): GridSummary {
+  const s = summary();
+  const cell = (variant: string, policy: string, idle: number) => ({
+    suite: "ablation",
+    scenario: "peak",
+    variant,
+    policy,
+    seeds: [0, 1],
+    stats: { idle_min: stats(idle), on_time_share: null },
+  });
+  return {
+    ...s,
+    suite: "ablation",
+    cells: [cell("base", "fifo", 100), cell("base", "swarmshift", 70), cell("untuned", "swarmshift", 80)],
+    comparisons: s.comparisons.map((c) => ({ ...c, suite: "ablation", scenario: "peak" })).slice(0, 1),
+    runs: [{ ...s.runs[0]!, suite: "ablation", scenario: "peak", variant: "untuned", policy: "swarmshift" }],
+    targets: [],
+  };
+}
+
+test("the ablation board shows each scenario once, a row per variant", () => {
+  const s = ablation();
+  expect(boardViews(s)).toEqual([{ scenario: "peak", variant: "*" }]);
+  expect(boardRows(s, "peak", "*").map((r) => r.label)).toEqual([
+    "fifo",
+    "swarmshift, all four models",
+    "swarmshift, untuned",
+  ]);
+  expect(seedPoints(s, "peak", "*", "idle_min").map((p) => p.policy)).toEqual(["swarmshift, untuned"]);
+});
+
+test("the main board's rows are labelled by policy", () => {
+  expect(boardRows(summary(), "peak", "base").map((r) => r.label)).toEqual(
+    boardRows(summary(), "peak", "base").map((r) => r.policy),
+  );
 });
 
 test("the summary comes from the API when it answers, else next to the viewer", async () => {
@@ -138,4 +188,24 @@ test("the summary comes from the API when it answers, else next to the viewer", 
   expect((await loadSummary("static", "", "main", fetchFn))?.suite).toBe("main");
   expect(await loadSummary("static", "", "sensitivity", fetchFn)).toBeNull();
   expect(asked).toEqual(["https://api/api/summary/main", "runs/summary.json", "runs/sensitivity.json"]);
+});
+
+test("a target's seeds: Swarmshift's change against FIFO on the same seed, and whether it is better", () => {
+  const s = summary();
+  s.runs.push(
+    { id: "peak-fifo-2", suite: "main", scenario: "peak", variant: "base", policy: "fifo", seed: 2, params_hash: "0", metrics: { idle_min: 100, on_time_share: 0.5 } },
+    { id: "peak-swarmshift-2", suite: "main", scenario: "peak", variant: "base", policy: "swarmshift", seed: 2, params_hash: "0", metrics: { idle_min: 110, on_time_share: 0.56 } },
+  );
+  s.runs[0]!.metrics.on_time_share = 0.5;
+  s.runs[2]!.metrics.on_time_share = 0.45;
+  expect(seedChanges(s, "idle_min")).toEqual([
+    { seed: 0, change: (2900 - 3600) / 3600, better: true },
+    { seed: 2, change: 0.1, better: false },
+  ]); // seed 1 has no Swarmshift value
+  const points = seedChanges(s, "on_time_share");
+  expect(points.map((p) => [p.seed, p.better])).toEqual([
+    [0, false],
+    [2, true],
+  ]);
+  expect(points[1]!.change).toBeCloseTo(6, 9); // shares change in points
 });

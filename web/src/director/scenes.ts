@@ -1,13 +1,16 @@
 // Director mode's scenes (spec §5.10, §5.14), numbered as the architecture doc numbers them.
 // Each names its runs, the moment it starts from, the camera, the speed and the callouts,
-// so every take is the same. Scene 5, the forecast strip, comes with a model that gains.
+// so every take is the same. Scene 5, the forecast strip and the models card, is shown only
+// when `swarmshift keep` kept a model (spec §5.7: no model without a measured gain).
 import type { RunLog } from "../log/types";
+import type { ModelsManifest } from "../panels/model";
 import type { Speed } from "../replay/clock";
 import type { FloorState } from "../replay/floorstate";
 import type { Timeline } from "../replay/timeline";
 import {
   type Callout,
   firstDown,
+  firstFlag,
   firstGateClosed,
   firstOverCap,
   firstUnseenCatch,
@@ -27,6 +30,8 @@ export interface ReplayScene {
   frameAisle: boolean; // frame the moment's aisle
   select: boolean; // open the reason card for the moment's worker
   callouts: Callout[];
+  aside?: "models" | "flow"; // a card beside the floor: the models card, or the flow curve
+  needsKeptModel?: boolean; // shown only when the models folder keeps a model
 }
 
 export interface BoardScene {
@@ -95,6 +100,7 @@ export const SCENES: Scene[] = [
     speed: 10,
     frameAisle: true,
     select: false,
+    aside: "flow",
     callouts: [
       { from: -20_000, text: () => "Swarmshift caps each aisle at 3 pickers checked in." },
       {
@@ -110,7 +116,11 @@ export const SCENES: Scene[] = [
     title: "A reach truck breaks down, with scans missing",
     runs: ["faults-swarmshift-0"],
     anchorRun: 0,
-    moment: (log) => firstDown(log),
+    moment: (log) => {
+      const down = firstDown(log);
+      const flag = down && firstFlag(log, down.t - 20_000);
+      return down && flag ? { ...down, flag } : down;
+    },
     leadMs: 20_000,
     speed: 10,
     frameAisle: false,
@@ -123,6 +133,39 @@ export const SCENES: Scene[] = [
       {
         from: 0,
         text: (m) => `${m.vehicle} breaks down. Its pallet moves wait for the other trucks until it is back.`,
+      },
+      {
+        from: 0,
+        at: (m) => m.flag?.t ?? null,
+        text: (m) =>
+          `The detector flags a scan of ${m.flag?.sku} at ${m.flag?.location}: a count of that face is queued` +
+          (m.flag?.hint ? `, and the next picks of ${m.flag?.sku} go to ${m.flag.hint}.` : "."),
+      },
+    ],
+  },
+  {
+    kind: "replay",
+    id: 5,
+    title: "The forecast strip and the models that earned their place",
+    runs: ["peak-swarmshift-0"],
+    anchorRun: 0,
+    moment: () => ({ t: TWO_HOURS }),
+    leadMs: 0,
+    speed: 60,
+    frameAisle: false,
+    select: false,
+    aside: "models",
+    needsKeptModel: true,
+    callouts: [
+      {
+        from: 0,
+        text: () =>
+          "Above the floor: each class's forecast arrivals for the next 30 minutes, beside the last hour's average and what then arrived.",
+      },
+      {
+        from: 600_000,
+        text: () =>
+          "Beside it: each model's offline test and whether the ablation kept it. A model stays only where it beat the rules alone.",
       },
     ],
   },
@@ -175,6 +218,13 @@ export const SCENES: Scene[] = [
 
 export function sceneById(id: number): Scene | null {
   return SCENES.find((s) => s.id === id) ?? null;
+}
+
+// Why a scene can't be shown with these models, or null when it can.
+export function sceneRefusal(scene: Scene, models: ModelsManifest | null): string | null {
+  if (scene.kind !== "replay" || !scene.needsKeptModel) return null;
+  if (models?.kept?.length) return null;
+  return `Scene ${scene.id} is shown only when a trained model measured a gain over the rules alone, and models.json keeps no model. Run swarmshift keep on the ablation to judge them.`;
 }
 
 // How to make a scene's run when the folder doesn't have it.

@@ -22,6 +22,7 @@ export type RunRequest = {
   absent_pct?: number | null;
   scans_missing_pct?: number | null;
   overrides?: Record<string, string>[]; // supervisor overrides (a branch)
+  models?: string[] | null; // trained models by name; [] for none, null for the kept ones
 };
 
 // The run on screen as a request: the form's starting values.
@@ -32,6 +33,9 @@ export function currentRun(header: RunHeader): RunRequest {
     orders_pct: params?.orders_pct ?? 100,
     absent_pct: params?.absent_pct ?? null,
     scans_missing_pct: params?.scans_missing_pct ?? null,
+    // A header without models is a run that used none (or a log from before them), so the
+    // request names none: null would ask for the kept ones, a different run.
+    models: params?.models ?? [],
   };
 }
 export type Job = {

@@ -1,6 +1,7 @@
 // Where the viewer gets its log from, in order: ?log=URL, a reachable API, the static
 // runs/index.json next to the viewer, or nothing (then the user opens a file).
 import type { GridSummary } from "./grid/types";
+import type { ModelsManifest } from "./panels/model";
 
 export type RunInfo = {
   id: string;
@@ -47,6 +48,16 @@ export async function loadSummary(
   const file = suite === "main" ? "summary.json" : `${suite}.json`;
   const url = kind === "api" ? `${apiBase}/api/summary/${encodeURIComponent(suite)}` : `runs/${file}`;
   return getJson<GridSummary>(fetchFn, url);
+}
+
+// models.json: the trained models' offline tests, tuning and verdicts, from the API or the
+// runs folder next to the viewer. null when there is none.
+export async function loadModels(
+  kind: SourceKind,
+  apiBase: string,
+  fetchFn: FetchFn = fetch,
+): Promise<ModelsManifest | null> {
+  return getJson<ModelsManifest>(fetchFn, kind === "api" ? `${apiBase}/api/models` : "runs/models.json");
 }
 
 // Where a listed run's log is: the API's route, or the file next to the viewer.

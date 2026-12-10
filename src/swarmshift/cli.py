@@ -152,6 +152,134 @@ def _cmd_grid(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_train(args: argparse.Namespace) -> int:
+    from concurrent.futures.process import BrokenProcessPool
+
+    from swarmshift.grid.runner import GridError
+    from swarmshift.grid.suites import parse_seeds
+    from swarmshift.ml.train import train_all
+
+    def refuse(message: str) -> int:
+        print(f"swarmshift train: {message}", file=sys.stderr)
+        return 2
+
+    try:
+        seeds, test_seeds = parse_seeds(args.seeds), parse_seeds(args.test_seeds)
+    except ValueError as exc:
+        return refuse(str(exc))
+    if args.workers < 1:
+        return refuse("--workers must be at least 1")
+
+    def progress(_samples, k: int, n: int) -> None:
+        print(f"  {k}/{n}", file=sys.stderr, flush=True)
+
+    try:
+        got = train_all(args.models_dir, seeds, test_seeds, args.workers, on_done=progress)
+    except ValueError as exc:
+        return refuse(str(exc))
+    except (GridError, BrokenProcessPool) as exc:
+        print(f"swarmshift train: {exc}; nothing written", file=sys.stderr)
+        return 1
+    f, t, a, k = got["forecaster"], got["task_times"], got["anomaly"], got["flow_density"]
+    verdict = {True: "passes", False: "fails"}
+    rule, both = a["test"]["rule"], a["test"]["both"]
+    print(
+        f"forecaster: MAE {f['mae']} against {f['baseline_mae']} for the moving average, "
+        f"{verdict[f['passes']]}"
+    )
+    print(
+        f"task times: MAE {t['mae_s']} s against {t['standard_mae_s']} s for standard times, "
+        f"{verdict[t['passes']]}"
+    )
+    print(
+        f"anomaly: rule plus model finds {both['found']} of {a['test']['anomalies']}, "
+        f"the rule alone {rule['found']}, {verdict[a['passes']]}"
+    )
+    print(f"flow density on {k['scenario']}: picks an hour peak at {k['k_measured']} people")
+    print(f"wrote {args.models_dir} (in simulation, synthetic data)")
+    return 0
+
+
+def _cmd_tune(args: argparse.Namespace) -> int:
+    from concurrent.futures.process import BrokenProcessPool
+
+    from swarmshift.grid.runner import GridError
+    from swarmshift.grid.suites import parse_seeds
+    from swarmshift.ml.tune import tune
+
+    def refuse(message: str) -> int:
+        print(f"swarmshift tune: {message}", file=sys.stderr)
+        return 2
+
+    try:
+        seeds, check_seeds = parse_seeds(args.seeds), parse_seeds(args.check_seeds)
+    except ValueError as exc:
+        return refuse(str(exc))
+    if args.workers < 1:
+        return refuse("--workers must be at least 1")
+    if args.trials < 1:
+        return refuse("--trials must be at least 1")
+
+    def progress(k: int, n: int, value: float, best: float) -> None:
+        print(f"  trial {k}/{n}: {value:.4f} (best {best:.4f})", file=sys.stderr, flush=True)
+
+    try:
+        got = tune(
+            args.models_dir, args.trials, seeds, check_seeds, args.workers, on_trial=progress
+        )
+    except ValueError as exc:
+        return refuse(str(exc))
+    except (GridError, BrokenProcessPool) as exc:
+        print(f"swarmshift tune: {exc}; nothing written", file=sys.stderr)
+        return 1
+    check = got["check"]
+    verdict = "passes" if got["passes"] else "fails"
+    models = ", ".join(got["models"]) or "none"
+    print(f"best of {got['trials']} trials: {got['best']:.4f}, defaults {got['default_value']:.4f}")
+    print(
+        f"on seeds {check['seeds']}: best {check['best']:.4f} against the defaults' "
+        f"{check['defaults']:.4f}, {verdict} (FIFO scores 2; models on: {models})"
+    )
+    print(f"wrote {args.models_dir} (in simulation, synthetic data)")
+    return 0
+
+
+def _cmd_keep(args: argparse.Namespace) -> int:
+    from dataclasses import asdict
+
+    from pydantic import ValidationError
+
+    from swarmshift.grid.summary import GridSummary
+    from swarmshift.ml.keep import verdicts
+    from swarmshift.ml.store import read_manifest, update_manifest
+
+    def refuse(message: str) -> int:
+        print(f"swarmshift keep: {message}", file=sys.stderr)
+        return 2
+
+    try:
+        summary = GridSummary.model_validate_json(args.summary.read_bytes())
+    except OSError as exc:
+        return refuse(f"{args.summary}: {exc.strerror or exc}")
+    except ValidationError:
+        return refuse(f"{args.summary} is not a grid summary")
+    if summary.suite != "ablation":
+        return refuse(
+            f"{args.summary} is the {summary.suite} suite's summary; keep reads the ablation's "
+            "(swarmshift grid --suite ablation)"
+        )
+    got = verdicts(summary, read_manifest(args.models_dir))
+    kept = [name for name, v in got.items() if v.kept]
+    args.models_dir.mkdir(parents=True, exist_ok=True)
+    update_manifest(args.models_dir, "verdicts", {name: asdict(v) for name, v in got.items()})
+    update_manifest(args.models_dir, "kept", kept)
+    for name, v in got.items():
+        print(f"{name}: {v.reason}")
+    print(f"kept: {', '.join(kept) or 'none'}")
+    print(f"wrote {args.models_dir} (in simulation, synthetic data)")
+    return 0
+
+
 def _cmd_report(args: argparse.Namespace) -> int:
     from pydantic import ValidationError
 
@@ -218,6 +346,16 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="CSV",
         help="the export's location master: sku, aisle, bay, side, level (bays and levels from 1)",
     )
+    run.add_argument(
+        "--models",
+        default="kept",
+        metavar="NAMES",
+        help="trained models to use: kept (those `swarmshift keep` kept), none, or a comma "
+        "list of anomaly, forecaster, task_times and tuned",
+    )
+    run.add_argument(
+        "--models-dir", type=Path, default=Path("models"), help="where the trained models are"
+    )
     run.add_argument("-o", "--out", type=Path, required=True)
 
     log = commands.add_parser("log", help="event-log tools")
@@ -238,6 +376,31 @@ def build_parser() -> argparse.ArgumentParser:
     grid.add_argument("--policy", action="append", help="a policy (repeatable)")
     grid.add_argument("--scenarios", type=Path, default=Path("data/scenarios"))
     grid.add_argument("--workers", type=int, default=os.cpu_count() or 1)
+
+    train = commands.add_parser(
+        "train", help="rebuild the models from FIFO runs, with their offline tests"
+    )
+    train.add_argument("--seeds", default="100-149", help="training seeds, never 0-9")
+    train.add_argument("--test-seeds", default="0-9", help="seeds for the offline tests")
+    train.add_argument("--workers", type=int, default=os.cpu_count() or 1)
+    train.add_argument("--models-dir", type=Path, default=Path("models"))
+
+    tune_cmd = commands.add_parser(
+        "tune", help="search Swarmshift's parameters with Optuna against FIFO"
+    )
+    tune_cmd.add_argument("--trials", type=int, default=200)
+    tune_cmd.add_argument("--seeds", default="100,101", help="tuning seeds, never 0-9")
+    tune_cmd.add_argument(
+        "--check-seeds", default="102-111", help="seeds the best trial must beat the defaults on"
+    )
+    tune_cmd.add_argument("--workers", type=int, default=os.cpu_count() or 1)
+    tune_cmd.add_argument("--models-dir", type=Path, default=Path("models"))
+
+    keep = commands.add_parser(
+        "keep", help="keep the models that passed offline and won in the ablation"
+    )
+    keep.add_argument("summary", type=Path, metavar="FILE", help="the ablation's summary")
+    keep.add_argument("--models-dir", type=Path, default=Path("models"))
 
     report = commands.add_parser("report", help="print a grid summary's tables as markdown")
     report.add_argument(
@@ -310,11 +473,21 @@ def _cmd_demo(args: argparse.Namespace) -> int:
     return _serve(args, open_path=None if args.no_browser else f"/?run={first}")
 
 
+def _models_arg(text: str) -> tuple[str, ...] | None:
+    """`kept` means the default (None); `none` means no models; else a comma list."""
+    if text == "kept":
+        return None
+    if text == "none":
+        return ()
+    return tuple(n.strip() for n in text.split(",") if n.strip())
+
+
 def _cmd_run(args: argparse.Namespace) -> int:
     from pydantic import ValidationError
 
     from swarmshift.demand.imports import CsvError
     from swarmshift.log.writer import write_log
+    from swarmshift.ml.store import ModelError, load_models
     from swarmshift.policies.base import policy_names, policy_params
     from swarmshift.sim.engine import RunSpec, run
     from swarmshift.sim.overrides import run_overrides
@@ -360,13 +533,14 @@ def _cmd_run(args: argparse.Namespace) -> int:
             overrides=scripted,
             orders_csv=args.orders,
             locations_csv=args.locations,
+            models=_models_arg(args.models),
         )
-        result = run(spec)
+        result = run(spec, models=load_models(spec.models, spec.policy, args.models_dir))
     except ValidationError as exc:
         message = exc.errors()[0]["msg"].removeprefix("Value error, ")
         print(f"swarmshift run: {message}", file=sys.stderr)
         return 2
-    except CsvError as exc:
+    except (CsvError, ModelError) as exc:
         print(f"swarmshift run: {exc}", file=sys.stderr)
         return 2
     write_log(result.log, args.out)
@@ -425,6 +599,12 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_grid(args)
     if args.command == "report":
         return _cmd_report(args)
+    if args.command == "train":
+        return _cmd_train(args)
+    if args.command == "tune":
+        return _cmd_tune(args)
+    if args.command == "keep":
+        return _cmd_keep(args)
     if args.command == "index":
         from swarmshift.log.index import write_index
 

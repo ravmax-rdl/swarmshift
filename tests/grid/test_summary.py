@@ -81,6 +81,19 @@ def test_policies_are_compared_with_fifo_relative_and_in_points():
     assert not [c for c in s.comparisons if c.policy == "fifo"]
 
 
+def test_a_variant_without_fifo_is_compared_with_the_base_variants_fifo():
+    rows = [
+        row("fifo", 0, suite="ablation", idle_min=100.0),
+        row("swarmshift", 0, suite="ablation", idle_min=70.0),
+        row("swarmshift", 0, suite="ablation", variant="untuned", idle_min=80.0),
+    ]
+    s = summarize("ablation", "c", rows)
+    found = {c.variant: c for c in s.comparisons if c.metric == "idle_min"}
+    assert found["untuned"].fifo_mean == 100.0
+    assert found["untuned"].change == pytest.approx(-0.2)
+    assert found["base"].change == pytest.approx(-0.3)
+
+
 def test_a_fifo_mean_of_zero_has_no_relative_change():
     rows = [row("fifo", 0, wrong_location_picks=0), row("greedy", 0, wrong_location_picks=3)]
     c = comparison(summarize("main", "c", rows), "greedy", "wrong_location_picks")

@@ -134,3 +134,29 @@ export const kpi = (t: number, more: Partial<Record<string, number | null>> = {}
     wrong_location_picks: null,
     ...more,
   }) as Event;
+
+export const flag = (t: number, location: string, more: Partial<Record<string, unknown>> = {}): Event =>
+  ({
+    type: "flag",
+    t,
+    scan_t: t - 60_000,
+    agent: "W01",
+    kind: "pick",
+    location,
+    sku: "SKU1",
+    rule: true,
+    model: false,
+    score: null,
+    hint: location,
+    count: "CC0001",
+    ...more,
+  }) as Event;
+
+export const forecast = (t: number, predicted: number, actual: number, baseline = 1): Event => ({
+  type: "forecast",
+  t,
+  horizon_ms: 1_800_000,
+  predicted: { pick: predicted, unload: 0 },
+  baseline: { pick: baseline, unload: 0 },
+  actual: { pick: actual, unload: 0 },
+});

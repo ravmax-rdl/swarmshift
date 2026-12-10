@@ -1,41 +1,329 @@
 @import "tailwindcss";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
 
-/* The Figure 3 palette: near-black floor, grey text, the floor's state colours as accents. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * The design system from Figma (Nexus 2.0 → Foundations). Each --ss-* property is a token of
+ * the "SS Color" collection, light here and dark under .dark; src/design/tokens.ts holds the
+ * same values for the PixiJS floor, and tests/tokens.test.ts keeps the two in step.
+ * Monochrome first: neutrals carry the interface, orange means "look here", red and green
+ * only report outcomes.
+ */
+:root {
+  color-scheme: light;
+  --ss-bg-default: #ffffff;
+  --ss-bg-subtle: #fafafa;
+  --ss-bg-muted: #f4f4f5;
+  --ss-bg-inverse: #0a0a0a;
+  --ss-surface-raised: #ffffff;
+  --ss-surface-hover: #f4f4f5;
+  --ss-surface-active: #ededed;
+  --ss-border-subtle: #ededed;
+  --ss-border-default: #e4e4e4;
+  --ss-border-strong: #d4d4d4;
+  --ss-border-focus: #ff6b00;
+  --ss-text-primary: #0a0a0a;
+  --ss-text-secondary: #6b6b6b;
+  --ss-text-tertiary: #8a8a8a;
+  --ss-text-disabled: #a3a3a3;
+  --ss-text-inverse: #ffffff;
+  --ss-text-on-accent: #0a0a0a;
+  --ss-text-accent: #c24a00;
+  --ss-text-danger: #d2272e;
+  --ss-text-success: #1f8a3f;
+  --ss-text-warn: #b87500;
+  --ss-action-primary: #0a0a0a;
+  --ss-action-primary-hover: #2e2e2e;
+  --ss-action-disabled: #f4f4f5;
+  --ss-accent-default: #ff6b00;
+  --ss-accent-hover: #e85d00;
+  --ss-accent-subtle: #fff5ed;
+  --ss-accent-border: #ffcfa8;
+  --ss-danger-default: #d2272e;
+  --ss-danger-subtle: #fdecec;
+  --ss-success-default: #1f8a3f;
+  --ss-success-subtle: #e6f6ea;
+  --ss-warn-default: #b87500;
+  --ss-warn-subtle: #fff4dc;
+  --ss-info-default: #2f6fde;
+  --ss-info-subtle: #e8f0ff;
+  --ss-viz-grid: #ededed;
+  --ss-viz-rack: #d4d4d4;
+  --ss-viz-agent: #0a0a0a;
+  --ss-viz-agent-idle: #a3a3a3;
+  --ss-viz-series-1: #ff6b00;
+  --ss-viz-series-2: #0a0a0a;
+  --ss-viz-series-3: #a3a3a3;
+  --ss-viz-heat-1: #ffe8d5;
+  --ss-viz-heat-2: #ffcfa8;
+  --ss-viz-heat-3: #ff8c3b;
+  --ss-viz-heat-4: #e85d00;
+  --ss-viz-policy-fifo: #6b6b6b;
+  --ss-viz-policy-greedy: #a3a3a3;
+  --ss-viz-policy-hungarian: #2f6fde;
+  --ss-viz-policy-swarmshift: #ff6b00;
+  --ss-viz-gate-open: #1f8a3f;
+  --ss-viz-gate-closed: #d2272e;
+  --ss-viz-gate-truck: #b87500;
+}
+
+.dark {
+  color-scheme: dark;
+  --ss-bg-default: #0a0a0a;
+  --ss-bg-subtle: #0f0f0f;
+  --ss-bg-muted: #1a1a1a;
+  --ss-bg-inverse: #ffffff;
+  --ss-surface-raised: #141414;
+  --ss-surface-hover: #1a1a1a;
+  --ss-surface-active: #232323;
+  --ss-border-subtle: #1a1a1a;
+  --ss-border-default: #2e2e2e;
+  --ss-border-strong: #4d4d4d;
+  --ss-border-focus: #ff6b00;
+  --ss-text-primary: #fafafa;
+  --ss-text-secondary: #a3a3a3;
+  --ss-text-tertiary: #6b6b6b;
+  --ss-text-disabled: #4d4d4d;
+  --ss-text-inverse: #0a0a0a;
+  --ss-text-on-accent: #0a0a0a;
+  --ss-text-accent: #ff8c3b;
+  --ss-text-danger: #ff6369;
+  --ss-text-success: #4cc26b;
+  --ss-text-warn: #ffb020;
+  --ss-action-primary: #ffffff;
+  --ss-action-primary-hover: #e4e4e4;
+  --ss-action-disabled: #1a1a1a;
+  --ss-accent-default: #ff6b00;
+  --ss-accent-hover: #ff8c3b;
+  --ss-accent-subtle: #2b1200;
+  --ss-accent-border: #5c2300;
+  --ss-danger-default: #ff6369;
+  --ss-danger-subtle: #3a1214;
+  --ss-success-default: #4cc26b;
+  --ss-success-subtle: #0e2a17;
+  --ss-warn-default: #ffb020;
+  --ss-warn-subtle: #3a2600;
+  --ss-info-default: #8ab4ff;
+  --ss-info-subtle: #0f2347;
+  --ss-viz-grid: #1a1a1a;
+  --ss-viz-rack: #2e2e2e;
+  --ss-viz-agent: #fafafa;
+  --ss-viz-agent-idle: #6b6b6b;
+  --ss-viz-series-1: #ff6b00;
+  --ss-viz-series-2: #fafafa;
+  --ss-viz-series-3: #6b6b6b;
+  --ss-viz-heat-1: #2b1200;
+  --ss-viz-heat-2: #5c2300;
+  --ss-viz-heat-3: #c24a00;
+  --ss-viz-heat-4: #ff6b00;
+  --ss-viz-policy-fifo: #a3a3a3;
+  --ss-viz-policy-greedy: #6b6b6b;
+  --ss-viz-policy-hungarian: #8ab4ff;
+  --ss-viz-policy-swarmshift: #ff6b00;
+  --ss-viz-gate-open: #4cc26b;
+  --ss-viz-gate-closed: #ff6369;
+  --ss-viz-gate-truck: #ffb020;
+}
+
+/*
+ * Tailwind names for the tokens. The utility says which property, so the names drop the
+ * token's group where it would repeat: bg/subtle is bg-subtle, text/secondary is
+ * text-fg-secondary, border/default is border-line.
+ */
+@theme inline {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-page: var(--ss-bg-default);
+  --color-subtle: var(--ss-bg-subtle);
+  --color-muted: var(--ss-bg-muted);
+  --color-inverse: var(--ss-bg-inverse);
+  --color-raised: var(--ss-surface-raised);
+  --color-hover: var(--ss-surface-hover);
+  --color-pressed: var(--ss-surface-active);
+  --color-line-subtle: var(--ss-border-subtle);
+  --color-line: var(--ss-border-default);
+  --color-line-strong: var(--ss-border-strong);
+  --color-focus: var(--ss-border-focus);
+  --color-fg: var(--ss-text-primary);
+  --color-fg-secondary: var(--ss-text-secondary);
+  --color-fg-tertiary: var(--ss-text-tertiary);
+  --color-fg-disabled: var(--ss-text-disabled);
+  --color-fg-inverse: var(--ss-text-inverse);
+  --color-fg-on-accent: var(--ss-text-on-accent);
+  --color-fg-accent: var(--ss-text-accent);
+  --color-fg-danger: var(--ss-text-danger);
+  --color-fg-success: var(--ss-text-success);
+  --color-fg-warn: var(--ss-text-warn);
+  --color-action: var(--ss-action-primary);
+  --color-action-hover: var(--ss-action-primary-hover);
+  --color-action-disabled: var(--ss-action-disabled);
+  --color-accent: var(--ss-accent-default);
+  --color-accent-hover: var(--ss-accent-hover);
+  --color-accent-subtle: var(--ss-accent-subtle);
+  --color-accent-line: var(--ss-accent-border);
+  --color-danger: var(--ss-danger-default);
+  --color-danger-subtle: var(--ss-danger-subtle);
+  --color-success: var(--ss-success-default);
+  --color-success-subtle: var(--ss-success-subtle);
+  --color-warn: var(--ss-warn-default);
+  --color-warn-subtle: var(--ss-warn-subtle);
+  --color-info: var(--ss-info-default);
+  --color-info-subtle: var(--ss-info-subtle);
+  --color-viz-grid: var(--ss-viz-grid);
+  --color-viz-rack: var(--ss-viz-rack);
+  --color-viz-agent: var(--ss-viz-agent);
+  --color-viz-agent-idle: var(--ss-viz-agent-idle);
+  --color-heat-1: var(--ss-viz-heat-1);
+  --color-heat-2: var(--ss-viz-heat-2);
+  --color-heat-3: var(--ss-viz-heat-3);
+  --color-heat-4: var(--ss-viz-heat-4);
+  --color-policy-fifo: var(--ss-viz-policy-fifo);
+  --color-policy-greedy: var(--ss-viz-policy-greedy);
+  --color-policy-hungarian: var(--ss-viz-policy-hungarian);
+  --color-policy-swarmshift: var(--ss-viz-policy-swarmshift);
+  --color-gate-open: var(--ss-viz-gate-open);
+  --color-gate-closed: var(--ss-viz-gate-closed);
+  --color-gate-truck: var(--ss-viz-gate-truck);
+}
+
+/* SS Size: radius/xs to radius/lg. The spacing scale is Tailwind's own (space/N = N × 4 px). */
 @theme {
-  --font-sans: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --color-background: #0b0b0b;
-  --color-foreground: #e6e6e6;
-  --color-card: #101010;
-  --color-card-foreground: #e6e6e6;
-  --color-muted: #1b1b1b;
-  --color-muted-foreground: #a3a3a3;
-  --color-subtle: #6e6e6e;
-  --color-border: #262626;
-  --color-input: #3e3e3e;
-  --color-ring: #8ab4ff;
-  --color-primary: #e6e6e6;
-  --color-primary-foreground: #0b0b0b;
-  --color-ok: #6be0a0;
-  --color-warn: #ffb020;
-  --color-bad: #ff5a4f;
-  --color-info: #8ab4ff;
-  --color-violet: #c08cff;
-  --color-search: #ff6a1a;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --shadow-elevation-1: 0 1px 2px rgb(0 0 0 / 0.04);
+  --shadow-elevation-2: 0 2px 4px rgb(0 0 0 / 0.04), 0 8px 16px -4px rgb(0 0 0 / 0.06);
+  --shadow-elevation-3: 0 4px 8px rgb(0 0 0 / 0.06), 0 24px 48px -12px rgb(0 0 0 / 0.1);
+  --shadow-focus: 0 0 0 3px rgb(255 107 0 / 0.35);
+  --animate-indeterminate: ss-indeterminate 1.4s ease-in-out infinite;
+
+  @keyframes ss-indeterminate {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(300%);
+    }
+  }
+}
+
+/* The SS/ text styles. */
+@utility type-display-48 {
+  font-family: var(--font-sans);
+  font-size: 48px;
+  line-height: 52px;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+}
+@utility type-heading-24 {
+  font-family: var(--font-sans);
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+@utility type-heading-20 {
+  font-family: var(--font-sans);
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+@utility type-heading-16 {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+@utility type-heading-14 {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+@utility type-body-14 {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+}
+@utility type-body-13 {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+}
+@utility type-label-13 {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 500;
+}
+@utility type-label-12 {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+}
+@utility type-eyebrow-11 {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+@utility type-mono-13 {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+}
+@utility type-mono-12 {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+}
+@utility type-data-40 {
+  font-family: var(--font-mono);
+  font-size: 40px;
+  line-height: 44px;
+  font-weight: 500;
+  letter-spacing: -0.04em;
+}
+@utility type-data-24 {
+  font-family: var(--font-mono);
+  font-size: 24px;
+  line-height: 28px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+@utility type-data-16 {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  line-height: 20px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
 }
 
 @layer base {
-  :root {
-    color-scheme: dark;
+  html,
+  body,
+  #root {
+    height: 100%;
   }
   body {
-    @apply bg-background font-sans text-sm text-muted-foreground;
+    @apply bg-page font-sans text-fg antialiased type-body-13;
+    font-variant-numeric: tabular-nums;
   }
-  select,
-  input:not([type="range"]):not([type="file"]) {
-    @apply h-7 rounded-md border border-input bg-background px-2 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring;
-  }
-  input[type="range"] {
-    @apply accent-foreground;
+  ::selection {
+    @apply bg-accent-subtle text-fg;
   }
 }

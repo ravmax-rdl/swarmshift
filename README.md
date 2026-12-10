@@ -114,9 +114,12 @@ Each run writes a self-contained event log: the layout, every move, wait, pick a
 
 | Command | What it does |
 | --- | --- |
-| `swarmshift run --scenario peak --policy fifo --seed N [--orders-pct 130] [--param k_star=2] [--set staff_absent=0.15] [--overrides o.yaml] -o out.json.gz` | Simulate one shift under `fifo`, `greedy`, `hungarian` or `swarmshift` and write its log (`--scenario` takes a name in `data/scenarios` or a file; seeds 0–999, order volume 50–200%; `--param` overrides one of the policy's parameters; `--set` replaces the scenario's `staff_absent` or `scans_missing` share, 0 to 0.5, or its `orders`, `task_times` or `staff`, 0.5 to 2; `--overrides` adds a YAML list of supervisor overrides; `--orders o.csv [--locations l.csv]` replaces the generated orders with a WMS export, see [Data](#data)) |
+| `swarmshift run --scenario peak --policy fifo --seed N [--orders-pct 130] [--param k_star=2] [--set staff_absent=0.15] [--overrides o.yaml] -o out.json.gz` | Simulate one shift under `fifo`, `greedy`, `hungarian` or `swarmshift` and write its log (`--scenario` takes a name in `data/scenarios` or a file; seeds 0 to 999, order volume 50 to 200%; `--param` overrides one of the policy's parameters; `--set` replaces the scenario's `staff_absent` or `scans_missing` share, 0 to 0.5, or its `orders`, `task_times` or `staff`, 0.5 to 2; `--overrides` adds a YAML list of supervisor overrides; `--orders o.csv [--locations l.csv]` replaces the generated orders with a WMS export, see [Data](#data); `--models` picks the trained models: `kept` (the default), `none`, or a comma list of `forecaster`, `task_times`, `anomaly` and `tuned`) |
 | `swarmshift serve [--runs runs] [--static web/dist] [--scenarios data/scenarios]` | Serve logs at `/api/runs`, new runs at `POST /api/runs`, and the viewer at `/` |
-| `swarmshift grid [--suite main\|sensitivity] [--runs runs] [--seeds 0-9] [--workers N]` | Run the 240-run grid (six scenarios, four policies, seeds 0–9) in parallel into `summary.json`, with the 24 seed-0 logs and `index.json`; `--suite sensitivity` runs the 120-run sensitivity check into `sensitivity.json`; `--scenario` and `--policy` narrow it |
+| `swarmshift grid [--suite main\|sensitivity\|ablation] [--runs runs] [--seeds 0-9] [--workers N]` | Run the 240-run grid (six scenarios, four policies, seeds 0 to 9) in parallel into `summary.json`, with the 24 seed-0 logs and `index.json`; `--suite sensitivity` runs the 120-run sensitivity check into `sensitivity.json`, and `--suite ablation` the 420-run ablation into `ablation.json` (Swarmshift with all four models, with each switched off in turn, and with none); `--scenario` and `--policy` narrow it |
+| `swarmshift train [--seeds 100-149] [--workers N]` | Rebuild the forecaster, the task-time model and the anomaly detector from FIFO runs on the training seeds, test each against its simpler alternative on seeds 0 to 9, measure flow against density on `peak`, and write it all to `models/` |
+| `swarmshift tune [--trials 200] [--seeds 100,101] [--check-seeds 102-111]` | Search Swarmshift's parameters with Optuna against FIFO, with the defaults as the first trial, and check the best on seeds the search never saw |
+| `swarmshift keep runs/ablation.json` | Keep each model that passed its offline test and won on 8 of 10 test seeds in the ablation, and write the verdicts to `models/models.json` |
 | `swarmshift report summary.json [--wage-lkr X]` | Print a grid's tables in markdown: mean ± sd (min to max) over seeds, each policy against FIFO, the targets, and the command that reproduces each table; `--wage-lkr` prices overtime as a labelled assumption |
 | `swarmshift log schema [--summary] -o schema.json` | Write the log's JSON Schema, or with `--summary` the grid summary's; the viewer's types are generated from them |
 | `swarmshift index --runs DIR` | List the runs in a folder as `index.json` |
@@ -129,14 +132,15 @@ The viewer can also open a log file you drop on the page, or `?log=<url>`.
 - **Two runs on one clock:** `?run=peak-fifo-0&vs=peak-swarmshift-0`, or "Compare with" above the floor.
 - **Try another call:** with the run server up, pause, then drag a waiting task onto a worker, or a vehicle onto a dock. The server simulates the rest of the shift with that override, and the branch plays beside the original.
 - **KPI board** (`?view=board`): every scenario and policy from `summary.json`, against FIFO on the same seeds, labelled "in simulation, synthetic data".
-- **Director mode** (`?scene=N`) plays the video's scenes the same way every time: 1 FIFO at the peak, 2 FIFO beside Swarmshift with a reason card, 3 the aisle cap closing a gate, 4 a reach-truck breakdown with scans missing, 6 the KPI board, 7 the driver's check catching a picker the scans missed, 8 the 40-aisle floor. Scenes 4 and 8 need runs outside the grid, and say how to make them.
+- **Models:** a run with the forecaster shows its forecast for each class of work above the floor, beside the last hour's average and what arrived. A run with the anomaly detector lists its flagged scans and rings each flagged face on the floor. The models card gives each model's offline test and whether it was kept.
+- **Director mode** (`?scene=N`) plays the video's scenes the same way every time: 1 FIFO at the peak, 2 FIFO beside Swarmshift with a reason card, 3 the aisle cap closing a gate, with the measured flow against density, 4 a reach-truck breakdown with scans missing and the first flagged scan, 5 the forecast strip and the models card (shown only if a model was kept), 6 the KPI board, 7 the driver's check catching a picker the scans missed, 8 the 40-aisle floor. Scenes 4 and 8 need runs outside the grid, and say how to make them.
 
 ## Status
 
 | Part | State |
 | --- | --- |
-| Floor geometry, single-file lanes, FIFO policy, event log (schema v1.6.0), KPI counters, CLI | Working, covered by tests and three golden logs |
-| Replay viewer (React and PixiJS): floor with occupancy, tasks and trucks, playback, KPI strip, reason card, override cards, KPI board, two runs on one clock, branching, director scenes | Working, with unit and end-to-end browser tests |
+| Floor geometry, single-file lanes, FIFO policy, event log (schema v1.7.0), KPI counters, CLI | Working, covered by tests and three golden logs |
+| Replay viewer (React and PixiJS): floor with occupancy, tasks and trucks, playback, KPI tiles, dispatcher, reason card, override cards, KPI board, two runs on one clock, branching, director scenes, light and dark themes, phone layout | Working, with unit and end-to-end browser tests |
 | Local API, `serve` and `demo` | Working |
 | CI on Linux and Windows; deploys to Cloudflare Pages and a Hugging Face Space | Written; deploys switch on once the accounts are set up |
 | Greedy and Hungarian baselines; Swarmshift's aisle cap and dispatcher, with due times | Working, covered by tests; the viewer shows each aisle's gate |
@@ -146,7 +150,7 @@ The viewer can also open a log file you drop on the page, or `?log=<url>`.
 | Orders shaped by UCI Online Retail II, volume calibration, all eight scenarios and the CSV order import; Swarmshift's reserve pool, fairness limits and overflow placer | Working, covered by tests |
 | The grid runner, `summary.json`, the report and the sensitivity check | Working, covered by tests; the deploy runs the grid for the hosted viewer |
 | Running a new scenario from the viewer (`POST /api/runs`, a run form, order volume) | Working locally, with API and browser tests; hosted once the deploys are on |
-| Forecaster, task-time model, scan anomaly detector, Optuna tuning; each kept only if a test shows a gain | 5–8 Dec |
+| Forecaster, task-time model, scan anomaly detector, Optuna tuning; each kept only if a test shows a gain | Working, committed in `models/`. All three trained models pass their offline tests (forecaster error 2.2 against 9.1 for the moving average; task times 73 s against 92 s for standard times; rule plus detector find 97% of injected scan errors, the rule alone 76%) |
 | Test results for a normal and a stress scenario against FIFO | 8 Dec |
 
 The full design is in [`docs/superpowers/specs`](docs/superpowers/specs/2026-11-29-swarmshift-prototype-design.md).
@@ -156,6 +160,7 @@ The full design is in [`docs/superpowers/specs`](docs/superpowers/specs/2026-11-
 ```
 src/swarmshift/   Python package: floor, sim, observe, policies, kpi, log, cli
 data/             layouts, scenarios and labelled assumptions (assumptions.yaml)
+models/           the trained models and models.json (their tests, tuning and verdicts)
 web/              replay viewer (bun, Vite, React, TypeScript, PixiJS)
 tests/            pytest suite, including golden logs in tests/golden/
 docs/             design spec, implementation plans, the figures in this README, and the logo in docs/brand/

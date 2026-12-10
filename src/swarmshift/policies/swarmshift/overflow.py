@@ -6,6 +6,8 @@ staging, which the baselines use. Its risk is the congestion it adds: `congestio
 each person, truck and waiting pick list in its aisle. When the risk is larger, the pallet
 is split across two free slots in different aisles, the quietest first, so no one aisle
 carries its replenishments. With free slots in one aisle only, it stays whole in the larder.
+With the forecaster on, an aisle's load also counts the pick lists forecast for the next 30
+minutes, times the share of the shift's lists that visit it.
 
 The recorded face is the layout's slotting, as the WMS had it at shift start: a policy does
 not see the records a count corrects during the shift.
@@ -25,9 +27,12 @@ class OverflowPlacer:
         self.est = estimator
         self.congestion_s = congestion_s
 
-    def load(self, state: ObservedState, aisle: str) -> int:
+    def load(self, state: ObservedState, aisle: str) -> float:
         lists = sum(1 for t in state.waiting if t.cls == "pick" and aisle in t.aisles)
-        return state.occupancy.get(aisle, 0) + state.trucks.get(aisle, 0) + lists
+        load = state.occupancy.get(aisle, 0) + state.trucks.get(aisle, 0) + lists
+        if state.forecast:
+            load += state.forecast.get("pick", 0.0) * state.aisle_share.get(aisle, 0.0)
+        return load
 
     def place(self, state: ObservedState, sku: str, origin: str) -> Placement | None:
         free = state.free_overflow
@@ -53,6 +58,6 @@ class OverflowPlacer:
         return Placement(
             (a, b),
             "scatter",
-            f"scatter: {aisle_of(larder)} is busy (load {busy}, risk {risk:.0f} s > "
+            f"scatter: {aisle_of(larder)} is busy (load {busy:g}, risk {risk:.0f} s > "
             f"{saved:.0f} s saved) · {aisle_of(a)} and {aisle_of(b)}",
         )

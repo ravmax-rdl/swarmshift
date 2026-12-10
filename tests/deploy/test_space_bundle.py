@@ -18,6 +18,10 @@ def test_bundle_has_what_the_space_needs(tmp_path):
         "src/swarmshift/__init__.py",
         "data/scenarios/tiny.yaml",
         "data/assumptions.yaml",
+        "models/models.json",
+        "models/forecaster.txt",
+        "models/task_times.txt",
+        "models/anomaly.npz",
     ]:
         assert (out / rel).is_file(), rel
     front = (out / "README.md").read_text().split("---")[1]

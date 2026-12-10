@@ -102,10 +102,14 @@ jobs:
           VITE_API_BASE: ${{ vars.API_BASE }}
       - name: Add precomputed runs
         # The 240-run grid: summary.json, the 24 seed-0 logs and index.json, made by the
-        # code this deploy ships. Then the demo-only runs director scenes 4 and 8 play,
-        # which are not part of the grid, and the index again to list them.
+        # code this deploy ships; the sensitivity and ablation suites' summaries for the
+        # board, and models.json for the models card. Then the demo-only runs director
+        # scenes 4 and 8 play, which are not part of the grid, and the index again to list them.
         run: |
           uv run swarmshift grid --runs web/dist/runs
+          uv run swarmshift grid --suite sensitivity --runs web/dist/runs
+          uv run swarmshift grid --suite ablation --runs web/dist/runs
+          cp models/models.json web/dist/runs/models.json
           uv run swarmshift run --scenario faults --policy fifo -o web/dist/runs/faults-fifo-0.json.gz
           uv run swarmshift run --scenario faults --policy swarmshift -o web/dist/runs/faults-swarmshift-0.json.gz
           uv run swarmshift run --scenario large --policy swarmshift -o web/dist/runs/large-swarmshift-0.json.gz

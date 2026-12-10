@@ -1,0 +1,99 @@
+{
+  "anomaly": {
+    "contamination": 0.0546,
+    "file": "anomaly.npz#8b3ee584",
+    "passes": true,
+    "test": {
+      "anomalies": 12472,
+      "both": {
+        "flagged": 14659,
+        "found": 12081,
+        "precision": 0.8241,
+        "recall": 0.9686
+      },
+      "model": {
+        "flagged": 12799,
+        "found": 10221,
+        "precision": 0.7986,
+        "recall": 0.8195
+      },
+      "rule": {
+        "flagged": 9467,
+        "found": 9467,
+        "precision": 1.0,
+        "recall": 0.7591
+      },
+      "scans": 230034
+    },
+    "threshold": 0.6203
+  },
+  "flow_density": {
+    "aisle_hours": [
+      4524.6986,
+      2249.3325,
+      811.9147,
+      276.7315,
+      94.3859,
+      30.1572,
+      8.9686,
+      2.6282
+    ],
+    "k_measured": 6,
+    "levels": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "picks_per_hour": [
+      0.0,
+      47.5203,
+      76.2445,
+      89.2381,
+      96.4021,
+      105.8455,
+      121.0889,
+      119.092
+    ],
+    "scenario": "peak"
+  },
+  "forecaster": {
+    "baseline_mae": 9.1071,
+    "file": "forecaster.txt#3a7ebe5c",
+    "mae": 2.1962,
+    "passes": true
+  },
+  "task_times": {
+    "file": "task_times.txt#8b9949cc",
+    "mae_s": 73.4369,
+    "passes": true,
+    "standard_mae_s": 91.9294
+  },
+  "training": {
+    "policy": "fifo",
+    "rows": {
+      "forecast": 136500,
+      "scans": 1146066,
+      "tasks": 349347
+    },
+    "scenarios": [
+      "normal",
+      "peak",
+      "absent15",
+      "scans20",
+      "spike",
+      "breakdown"
+    ],
+    "seeds": "100-149",
+    "test_rows": {
+      "forecast": 27300,
+      "scans": 230034,
+      "tasks": 70164
+    },
+    "test_seeds": "0-9"
+  }
+}

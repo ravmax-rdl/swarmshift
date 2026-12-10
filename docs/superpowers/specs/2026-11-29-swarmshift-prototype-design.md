@@ -399,7 +399,7 @@ On the normal day the two states are almost identical.
 
 **Swarmshift**
 - **Dispatcher**
-  - Stimulus for task class j: s_j = a·(queue length) + b·(oldest age) + c·(deadline urgency) + d·(forecast arrivals in the next 30 minutes). The forecast term is 0 when the forecaster is off.
+  - Stimulus for task class j: s_j = a·(queue length) + b·(oldest age) + c·(deadline urgency) + d·(forecast arrivals in the next 30 minutes). The forecast term is 0 when the forecaster is off. d starts at 0.2 **(my call, 6 Dec)**.
   - Deadline urgency sums max(0, 1 − slack / 30 min) over the class's waiting tasks with a due time. Slack is the time to the due time less the task's standard time, so a task adds 0 with half an hour to spare and 1 with none. c starts at 1 **(my call, 5 Dec)**.
   - Threshold θ_ij for person i and class j:
     - It starts from licences and primary skill.
@@ -410,7 +410,7 @@ On the normal day the two states are almost identical.
   - For pick work, it skips pick lists whose first aisle is at its cap. A free picker then takes another list instead of joining the queue, which is what scene 3 shows **(my call)**. If every waiting list starts at a capped aisle, it offers the oldest anyway, and the gate re-sequences or holds the picker; idling while work waits would raise KPI 1 **(my call, 3 Dec)**.
   - **Reserve pool:** R multi-licensed people do cycle counts while total stimulus is below a peak level Ŝ. They are released to urgent work above Ŝ and go back below 0.8·Ŝ.
     - **How (my call, 5 Dec).** The pool is the first R present people (`reserve_size`, default 2) who hold the count licence and at least one other, by most licences, then id. Total stimulus is the sum of every class's stimulus over the observed waiting work. The pool starts out counting, is released when the total rises above Ŝ (`reserve_release`, default 40, untuned) and goes back when it falls below 0.8·Ŝ.
-    - While counting, a pool member is offered only count tasks, if one waits. The reason line reads `Cycle count · reserve pool · total stimulus 12 below 40`. Flags from the anomaly detector will put their locations first (the ML plan).
+    - While counting, a pool member is offered only count tasks, if one waits. The reason line reads `Cycle count · reserve pool · total stimulus 12 below 40`. **(6 Dec)** A count queued by an anomaly flag comes first, then the oldest.
     - A pool that can't fill (R above the qualifying people, a member absent, no count work) leaves the dispatcher working as before, so it never waits for count work that won't come.
     - On `peak` at seed 0 the pool took 37 counts this way.
   - **Fairness:** at most 3 heavy tasks in a row, with breaks respected. "Heavy" means pallet tasks, plus pick lists over a weight threshold, where weight classes are assigned synthetically to SKUs.
@@ -434,13 +434,14 @@ On the normal day the two states are almost identical.
   - Candidate slots are scored by forecast zone demand and crowding.
   - The baselines put overflow in the nearest free slot to the dock, measured from its staging lane to the slot's aisle entry.
   - **How (my call, 5 Dec).** An aisle's load is the pickers seen inside, the trucks there and the waiting pick lists that visit it. The larder slot is the free overflow slot nearest the SKU's recorded face, by reach-truck travel from the slot's aisle to the face's, then lower load. The travel saved is the travel to the face from the baselines' slot, less the travel from the larder slot.
-  - Congestion and stock-out risk are one term, `overflow_congestion_s` (30 s, untuned) × the larder aisle's load: a busy aisle makes the truck wait for pickers to clear, and the face can run out meanwhile. Zone demand is the waiting pick lists for now; the forecaster's 30-minute demand joins it in the ML plan.
+  - Congestion and stock-out risk are one term, `overflow_congestion_s` (30 s, untuned) × the larder aisle's load: a busy aisle makes the truck wait for pickers to clear, and the face can run out meanwhile. Zone demand is the waiting pick lists, and **(6 Dec)** with the forecaster on, the pick lists it forecasts for the next 30 minutes times the share of the shift's visible lists that visit the aisle.
   - If the saved travel is at least the risk, the pallet goes to the larder slot. If not, it is split between the two free slots, in different aisles, with the lowest load, then travel. With one free slot, or every free slot in one aisle, it takes the larder slot. The putaway lifts once and lowers at each slot, and each part feeds one replenishment.
   - A `place` event records the slots, the rule (`nearest`, `larder` or `scatter`) and the reason, such as `larder by A02: saves 2 s a replenishment, risk 0 s`.
   - The larder aims at the faces recorded at shift start, because the observed state carries no records. After a count fixes a swapped pair, it still aims at the old face for those SKUs.
   - A replenishment whose overflow pallet sits before its face in the same lane is one pass down the lane, under every policy.
   - **Measured (seed 0).** With the untuned 30 s, Swarmshift scattered all 40 overflow pallets on `peak` and 37 of 43 on `normal`. Waiting lists give every aisle a load, and the risk outweighs the few seconds a larder slot saves. Optuna tunes this cost too (§5.7).
 - **Location hint.** For SKUs the anomaly detector has flagged, the pick goes to the last-scanned location instead of the recorded face. The baselines always use the recorded face.
+  - **How (my call, 6 Dec).** A flag sets the hint only when the scan's location is not the SKU's face in the records at the tick, and a later scan of the SKU moves the hint with it. A flag also queues one count of the scanned face, unless one is already queued or a count has fixed the record since the scan.
 
 ### 5.6 KPIs
 
@@ -484,6 +485,8 @@ All four KPIs are measured on the true state.
 
 That is 120 more runs, reported beside the main grid.
 
+**How (my call, 6 Dec).** `swarmshift grid --suite ablation` writes `ablation.json`. It runs FIFO and Swarmshift with all four models, then Swarmshift with each model switched off in turn (switching tuning off is the untuned variant) and with none (rules only), across the six scenarios on the test seeds: 420 runs. One variant per model, not the two named above, so each model's effect on the KPIs is measured alone. A variant without FIFO of its own is compared with the all-models variant's FIFO.
+
 **How results are reported:**
 - mean, standard deviation and min to max over test seeds 0 to 9, for each scenario and policy
 - the targets, judged against FIFO on the peak day: −20%, −30%, +5 percentage points, −50%
@@ -519,6 +522,14 @@ That is 120 more runs, reported beside the main grid.
   - Scores scans, never people.
 - **Optuna tuner.** Tunes θ base, ξ, φ, a, b, c, d, λ, k\*, T, T_hold, R and Ŝ, and since 5 Dec the overflow congestion cost (§5.5).
 
+**How (my call, 6 Dec)**
+- **Switching models.** A run names any of `forecaster`, `task_times`, `anomaly` and `tuned` (`swarmshift run --models`, and `models` in an API request), or by default uses the ones `swarmshift keep` kept. The forecaster, the detector and the tuned values act only under Swarmshift; the task-time model serves every policy's estimates. A run asked for explicit models gets a run id suffix `-k` and their initials (`-kaftp`, or `-k0` for none). The log header lists the models and their file hashes.
+- **Forecaster.** One LightGBM model with a Poisson objective over five classes: pick, replenish, putaway, unload and load. Counts are left out, because the sweep releases them as they are taken, so there is nothing to forecast. An arrival is a task becoming visible. It predicts at each WMS export tick (every 5 minutes) from: the class, minutes since midnight, the day's planned lines per hour (the scenario's rate times the order volume, or an imported file's lines over the shift), the class's arrivals in the last 15, 30 and 60 minutes, pick arrivals in the last 60, and the open pick-list backlog. The baseline is the last hour's arrivals halved, and early in the shift the arrivals so far scaled to 30 minutes.
+- **Task-time model.** LightGBM predicts the time a task takes beyond its standard time, from assignment to done, so it learns congestion, searches and fetching a vehicle. The log's start of a task is its assignment, so the target also holds travel to the start beyond the standard travel. Features: class, lines, aisles visited, standard time, path metres, the people checked in at its first aisle (up to 6), that aisle's place on the floor (0 to 1), the mean velocity rank of its SKUs, and heavy. An estimate is never below 1 s.
+- **Anomaly detector.** At each export tick it scores the SKU scans that arrived since, in time order. Features: metres from the scanned slot to the SKU's slot in the records as they stood when it was scanned, log1p of seconds since that SKU's last arrived scan, copies of the same scan in the last 5 s, and the units a count is off the stock book. The book holds the true units, because picks and refills are recorded as they happen, so only an injected count error puts a count off it. The rule fires when the scan's aisle is not the recorded face's aisle. IsolationForest has 100 trees of 256 samples, `random_state=0`, and a contamination equal to the share of labelled scans in training. The fitted trees are copied to numpy arrays, which score a scan in microseconds; tests pin them to scikit-learn's scores.
+- **Tuning.** Optuna's TPE sampler with seed 0 runs 200 trials, with the defaults as trial 0, on training seeds 100 and 101 across the six scenarios, with the models that passed their offline tests switched on. Each scenario's figures are its seeds' means, and each FIFO denominator is at least 1 minute, so FIFO scores 2. Ranges: θ primary 1 to 15, θ other 5 to 30, ξ 0 to 3, φ 0 to 2, a 0 to 3, b 0 to 2, c 0 to 5, d 0 to 1, λ 0 to 2, k\* 1 to 5, T_hold 0 to 180 s, T 30 to 300 s, R 0 to 4, Ŝ 5 to 150 and the overflow congestion cost 0 to 120 s. The offline test: the best trial beats the defaults on check seeds 102 to 111, which the search never saw.
+- **Keep or drop.** `swarmshift keep ablation.json` keeps a model that passed its offline test and with which Swarmshift beats Swarmshift without it, seed by seed on the test seeds, on at least 8 of 10 seeds on one headline KPI (idle total, blocked, on-time share, wrong-location picks, each pooled over the six scenarios: minutes and picks add up, on-time shares average) while losing on 8 of 10 on none. It writes the verdicts and the kept list to `models/models.json`, which the API serves at `GET /api/models` and the deploy copies to `runs/models.json`.
+
 **Data split**
 - Training and tuning use seeds 100 to 149. Test seeds 0 to 9 are never used for either.
 - The forecaster and the task-time model train on FIFO runs from the training seeds, across all six scenarios.
@@ -527,7 +538,7 @@ That is 120 more runs, reported beside the main grid.
 - The mean over the six scenarios of (idle ÷ FIFO idle) + (blocked ÷ FIFO blocked) − (cut-off share − FIFO cut-off share) ÷ 5 percentage points **(my call)**.
 - Budget of about 200 trials **(my call)**.
 
-**Measured k\*.** Throughput against occupancy is measured for each aisle in FIFO runs. That measured flow-density curve is plotted in the notebook and in scene 3, next to the k\* that Optuna picked.
+**Measured k\*.** Throughput against occupancy is measured for each aisle in FIFO runs. That measured flow-density curve is plotted in the notebook and in scene 3, next to the k\* that Optuna picked. **(6 Dec)** `swarmshift train` measures it on the `peak` training runs: the time each aisle spends at each number of people on foot, and the picks made at it. The peak is taken over levels seen for at least one aisle-hour.
 
 **Packaging**
 - Model files go in `models/`. `swarmshift train` and `swarmshift tune` rebuild them reproducibly.
@@ -541,6 +552,12 @@ That is 120 more runs, reported beside the main grid.
 - It must also move a KPI in the rules-only ablation (§5.6).
 - A model that fails either test is dropped from the demo, and the report says so in one line. It is never claimed as a benefit.
 - Scene 5 (the forecast strip and tuned values) is recorded only if a model shows a measured gain.
+
+**Measured (6 Dec)** (`uv run swarmshift train`, FIFO runs on seeds 100 to 149, tested on seeds 0 to 9; in simulation, on synthetic data):
+- forecaster: mean absolute error 2.20 arrivals in 30 minutes, against 9.11 for the moving average. Passes.
+- task-time model: mean absolute error 73.4 s, against 91.9 s for standard times. Passes.
+- anomaly detector: rule plus model find 12,081 of 12,472 injected errors (recall 0.97, precision 0.82); the rule alone finds 9,467 (recall 0.76, precision 1.0). Passes.
+- flow density on `peak`: picks an hour in an aisle rise from 48 with one person on foot to 121 with six. Seven or more were seen for under 3 aisle-hours.
 
 ### 5.8 Event log: the contract between the simulation and the viewer
 
@@ -567,7 +584,7 @@ That is 120 more runs, reported beside the main grid.
 | `task_start`, `task_done` | task, agent |
 | `pick` | agent, sku, face, wrong_location |
 | `scan` | agent, kind, location, missing (true scans are logged even when the system never sees them) |
-| `flag` | scan, score, rule or model |
+| `flag` | scan, score, rule or model, hint, count |
 | `gate` | aisle, state: `open` / `closed` / `truck` / `backout` |
 | `safety_check` | aisle, truck, pickers the observed state missed (Swarmshift's driver check), and stale records it cleared |
 | `override` | spec, applied or rejected |
@@ -577,7 +594,7 @@ That is 120 more runs, reported beside the main grid.
 | `truck_depart` | dock, cut-off, orders on time, orders late |
 | `task_cancelled` | task, reason (a truck left, or no free space) |
 | `place` | task, SKU, slots, rule: `nearest` / `larder` / `scatter`, reason |
-| `forecast` | every 5 minutes: predicted and actual arrivals per class |
+| `forecast` | every 5 minutes: predicted, baseline and actual arrivals per class |
 | `kpi` | every 60 s: running totals of all KPIs |
 
 **One source of truth**
@@ -594,6 +611,7 @@ That is 120 more runs, reported beside the main grid.
 - **1.3.0 (5 Dec):** every task class. New events `handle`, `vehicle`, `safety_check`, `truck_arrive`, `truck_depart` and `task_cancelled`, and the gate states `truck` and `backout`. `task_created` gains node, SKU, due time and dock. The layout gains dock, staging, parking and reserve nodes and its overflow slots. Vehicles are agents with a null group. KPI events and the summary split idle time into people and vehicles, and carry orders on time and late.
 - **1.5.0 (5 Dec):** demand and scenarios. New `place` events, `header.params.orders_file`, `summary.groups` (tasks and heavy tasks done by worker group) and `safety_check.stale`.
 - **1.6.0 (6 Dec):** the sensitivity check. `header.params` gains `task_time_pct` and `staff_pct`.
+- **1.7.0 (6 Dec):** the models. New `flag` events (the scan's time, agent, kind, location and SKU, whether the rule and the model fired, the model's score, the hint and the count queued) and `forecast` events (each export tick: predicted, baseline and actual arrivals per class over the horizon). `header.params` gains `models` and `model_files`, the names and file hashes of the models a run used.
 
 **Size budget**
 - About 5 MB gzipped per full-shift replay log.
@@ -610,6 +628,7 @@ That is 120 more runs, reported beside the main grid.
 - **How it's kept:**
   - times are written to the log rounded to milliseconds
   - LightGBM inference runs single-threaded with `deterministic=True`
+  - **(7 Dec)** a scan's anomaly flag is decided on its summed tree depth, additions in a fixed order, never on the score: NumPy computes the score's power with different code on CPUs with and without AVX-512, and scans with the same features score exactly at the threshold, so a flag decided on the score differed between machines. A test runs a seed with such a scan with NumPy's AVX-512 code on and off.
   - the Python hash seed is fixed
   - no decision iterates over an unordered set
 - **Branching never mixes machines.** The server that computes a branch also computes its base run (or has it cached), and the viewer switches to that pair.
@@ -698,6 +717,11 @@ That is 120 more runs, reported beside the main grid.
 - override cards (scene 7)
 - **KPI board** across all 240 runs, from `summary.json` (scene 6)
 - **(6 Dec)** The forecast strip and the anomaly panel draw the models' output, which the ML plan adds to the log, so they come with it. The reason card shows each class Swarmshift weighed (its logged P, s and θ) with its curve P = s²/(s²+θ²) on a shared stimulus scale, and other policies' logged scores as rows; clicking a vehicle explains its driver. The KPI strip shows each KPI so far with a sparkline on the whole shift's scale. The KPI board reads `summary.json` from `GET /api/summary/{suite}`, or `runs/summary.json` next to the viewer in logs-only mode. It shows the targets, each policy's mean against FIFO with the seeds it beat FIFO on, a dot per seed for the chosen KPI, and the command that reproduces it; with no summary it says to run `swarmshift grid`.
+- **How (my call, 6 Dec, ML plan).** With `forecast` events the replay shows a forecast strip: one small chart per class over the shift, each on its own scale, with the forecast, the last hour's average and what arrived (shown once its 30 minutes have passed), and now as a rule. With `flag` events it lists the flags so far (time, SKU, location, rule or model with its score, the hint, the count) and rings each flagged face on the floor for 5 minutes. A run that used models shows the models card: each model's offline figures and verdict, and tuned values beside the defaults. A 1.6.0 log shows none of these. The board gains an Ablation tab with one view per scenario and a row per variant, and the run form a Models choice: kept, or off.
+
+- **(8 Dec) The design system.** The viewer takes its tokens (colours in light and dark, type, radii, shadows), icons, logo and components from the team's Figma file (Nexus 2.0, Components page), and its layout from the Prototype screens. The KPI strip became four KPI tiles, one per Round 2 target, each with its sparkline, its change against FIFO on the same seed (base runs only) and its goal. The panels sit in an inspector with tabs: Live (KPI tiles, aisle capacity, events), Models (forecast, flagged scans, models), Branch (Overrides when the run can't be branched) and New run. The dispatcher lists the policy's latest calls and the tasks waiting. The reason card shows the policy's logged reason line, Swarmshift's s, θ and P for the chosen class and the worker's other classes, and can follow the worker. The timeline marks calls (overflow placements, overrides) in orange, alerts (flags, breakdowns, safety catches) in red and routine events in grey, and skips between them. A blocked agent (held at a slot, an aisle entry, a truck or a gate, the waits KPI 2 counts) has its own colour. Where the data differs from the Prototype screens (the speeds, the reason card's rows, the tiles), the Figma file was changed to match.
+- **(8 Dec) Screen sizes.** From 1280 px: dispatcher, floor, inspector. From 768 px: the dispatcher becomes the inspector's Queue tab. Under 768 px (phones): the floor fills the screen and the panels open as a sheet over it from a Floor | Panels switch; picking a worker in the queue goes back to the floor with their reason card; the run's pickers move to a second row, the timeline's track to its own line, split panes stack, and the board's models drop below its figures. The Prototype page's phone section shows these.
+- **(10 Dec) The floor's scale and the reason card, checked against Figma.** The floor is a schematic, as in the Prototype screens: each axis fills its side of the map, one stretched at most twice the other, so peak's 20 deep aisles fill the map's width rather than under 60% of it. A lane is a third of the aisle pitch on screen and each rack 22/72 of it (Figma's 24 and 22 px of 72), agent dots follow the lane, and every aisle is labelled where there's room. Figma draws 9 aisles; the viewer draws the run's own. Figma anchored the reason card beside the worker, but a replayed worker keeps moving, so the card stays docked under the map toolbar, on the half of the floor away from the worker when they are picked. Figma was changed to match, and its aisle labels now read A01 like the logs'.
 
 **Split screen.** Two logs with the same seed, on one shared clock (scene 2). **(6 Dec)** `?run=a&vs=b`, or "Compare with" in the replay's header. Without `?run` the viewer opens `peak-fifo-0` when it is there; a run asked for that isn't there is named.
 
@@ -709,8 +733,9 @@ That is 120 more runs, reported beside the main grid.
 | --- | --- | --- |
 | 1 | `peak-fifo-0` | the first aisle with more people than the cap, framed |
 | 2 | `peak-fifo-0` beside `peak-swarmshift-0` | Swarmshift's first assignment after 08:00 that weighed two classes, with that worker's reason card open |
-| 3 | `peak-swarmshift-0` | the first gate to close, framed |
-| 4 | `faults-swarmshift-0` | the first vehicle down |
+| 3 | `peak-swarmshift-0` | the first gate to close, framed, with the measured flow-density card |
+| 4 | `faults-swarmshift-0` | the first vehicle down, with a callout on the first flag from then on |
+| 5 | `peak-swarmshift-0` | 08:00, with the forecast strip and the models card; shown only when `models.json` keeps a model |
 | 6 | the KPI board | peak, idle while work waits |
 | 7 | `scans20-swarmshift-0` | the first unseen picker the driver's check caught, framed |
 | 8 | `large-swarmshift-0` | 08:00 on the 40-aisle floor |
@@ -890,6 +915,8 @@ Added on 5 Dec, in the demand and scenarios plan: scenario inheritance and what 
 Added on 6 Dec, in the grid plan: the grid's six scenarios and its flags; scaling task times and staffing (§5.9); how each reported figure is measured, including blocked share on foot and overtime on pick work (§5.6); what `summary.json` holds and how policies are compared with FIFO; the demo's summary; and running the grid in the deploy job.
 
 Added on 6 Dec, in the viewer plan: binary search in place of keyframes; the occupancy colour counting the truth; which tasks show as markers and how long trucks stand at docks; opening `peak-fifo-0` by default; the override's minute, which runs can be branched, and the API dropping repeated scenario overrides; each scene's run and moment; and the demo-only runs in the deploy (§5.10).
+
+Added on 6 Dec, in the ML plan: how runs switch models and name them; the forecaster's classes, features and baseline, and d's default; the task-time model's target and features; the detector's features, the stock book, scoring against the record at scan time, when a flag hints and counts, and the reserve pool counting flagged faces first; the tuner's sampler, ranges, seeds and check; one ablation variant per model; the keep rule's pooling and its 8 of 10 seeds; where flow density is measured; and the viewer's forecast strip, anomaly panel, models and flow cards, and scenes 4 and 5 (§5.5 to §5.10).
 
 Also left to the builder: the exact pydantic field names, the internal structure of the SimPy processes, the viewer's component structure, and the visual details within the Figure 3 palette.
 

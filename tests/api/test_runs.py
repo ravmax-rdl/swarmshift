@@ -60,7 +60,7 @@ def test_a_new_run_is_computed_and_served(runs):
 
 
 def test_order_volume_is_part_of_the_run(runs):
-    client = TestClient(create_app(runs))
+    client = TestClient(create_app(runs, models_dir=runs / "no-models"))
     r = client.post("/api/runs", json={"scenario": "tiny", "seed": 0, "orders_pct": 130})
     job = wait_for(client, r.json()["id"])
     assert job["run_id"] == "tiny-fifo-0-o130"
@@ -74,6 +74,8 @@ def test_order_volume_is_part_of_the_run(runs):
         "orders_file": None,
         "task_time_pct": None,
         "staff_pct": None,
+        "models": None,
+        "model_files": None,
     }
 
 

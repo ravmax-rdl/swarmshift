@@ -7,18 +7,30 @@ import { formatValue, type SeedPoint } from "./model";
 
 const H = 240;
 const M = { top: 12, right: 16, bottom: 28, left: 72 };
-const INK = { axis: "#3e3e3e", text: "#a3a3a3", dot: "#6e6e6e", focus: "#8ab4ff", mean: "#e6e6e6", surface: "#101010" };
+// Design tokens, so the plot follows the theme: grey seeds, the focus policy in orange.
+const INK = {
+  axis: "var(--ss-border-default)",
+  text: "var(--ss-text-tertiary)",
+  dot: "var(--ss-viz-series-3)",
+  focus: "var(--ss-accent-default)",
+  mean: "var(--ss-text-primary)",
+  surface: "var(--ss-bg-default)",
+  tip: "var(--ss-bg-inverse)",
+  tipText: "var(--ss-text-inverse)",
+};
+const MONO = "Geist Mono Variable, ui-monospace, monospace";
 
 interface Props {
   points: SeedPoint[];
   policies: string[];
   info: MetricInfo;
   focus?: string; // the policy drawn in the accent colour
+  tickLabel?(policy: string): string; // its name on the axis, when shorter than the policy's
 }
 
 // One dot per seed for each policy, seeds side by side in order, with a bar at the mean.
 // Hovering a dot names its seed and value.
-export function DotPlot({ points, policies, info, focus = "swarmshift" }: Props) {
+export function DotPlot({ points, policies, info, focus = "swarmshift", tickLabel }: Props) {
   const [hover, setHover] = useState<SeedPoint | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const [W, setW] = useState(640);
@@ -50,14 +62,15 @@ export function DotPlot({ points, policies, info, focus = "swarmshift" }: Props)
           stroke={INK.axis}
           tickStroke={INK.axis}
           tickFormat={tick}
-          tickLabelProps={{ fill: INK.text, fontSize: 10, fontFamily: "monospace" }}
+          tickLabelProps={{ fill: INK.text, fontSize: 11, fontFamily: MONO }}
         />
         <AxisBottom
           scale={x}
           top={H - M.bottom}
+          tickFormat={tickLabel}
           stroke={INK.axis}
           tickStroke={INK.axis}
-          tickLabelProps={{ fill: INK.text, fontSize: 11, fontFamily: "monospace" }}
+          tickLabelProps={{ fill: INK.text, fontSize: 12, fontFamily: MONO }}
         />
         {policies.map((policy) => {
           const mine = points.filter((p) => p.policy === policy);
@@ -98,8 +111,8 @@ export function DotPlot({ points, policies, info, focus = "swarmshift" }: Props)
             transform={`translate(${Math.min(cx(hover) + 8, W - 150)},${Math.max(y(hover.value) - 30, 4)})`}
             pointerEvents="none"
           >
-            <rect width={142} height={24} rx={4} fill="#1b1b1b" stroke={INK.axis} />
-            <text x={8} y={16} fill={INK.mean} fontSize={11} fontFamily="monospace">
+            <rect width={142} height={24} rx={6} fill={INK.tip} />
+            <text x={8} y={16} fill={INK.tipText} fontSize={12} fontFamily={MONO}>
               seed {hover.seed}: {formatValue(hover.value, info)}
             </text>
           </g>

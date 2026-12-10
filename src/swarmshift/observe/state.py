@@ -41,6 +41,8 @@ class TaskView:
     due_ms: int | None = None  # the departure the work must make, if any
     vehicle: str | None = None  # the vehicle kind the task needs, if any
     heavy: bool = False  # pallet work, or a pick list over the weight threshold
+    sku_rank: float = -1.0  # mean velocity rank of its SKUs, 0 (fastest) to 1; -1: none
+    flagged: bool = False  # a count of a face the anomaly detector flagged
 
 
 @dataclass(frozen=True)
@@ -68,3 +70,7 @@ class ObservedState:
     free_reserve: int = 0  # free bulk reserve positions
     free_overflow: tuple[str, ...] = ()  # free overflow slots
     shift_end_ms: int | None = None  # when the shift ends, if the run has one
+    # The forecaster's arrivals in the next 30 minutes per class, and the share of the
+    # shift's pick lists that visit each aisle; empty with the forecaster off (spec §5.7).
+    forecast: Mapping[str, float] = field(default_factory=dict)
+    aisle_share: Mapping[str, float] = field(default_factory=dict)
