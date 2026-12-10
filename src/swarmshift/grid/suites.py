@@ -49,6 +49,10 @@ class Suite:
     log_seed: int | None  # the seed whose runs keep their logs, if any
 
 
+# The brief's two test scenarios (spec §5.3), each with its heading. The stress case is the
+# brief's first example, "30% more orders", chosen by that mapping and not by any results.
+BRIEF_SCENARIOS = (("normal", "Normal conditions"), ("spike", "Stress: an order surge"))
+
 ALL_MODELS = ("anomaly", "forecaster", "task_times", "tuned")
 # The ablation variant that switches each model off.
 WITHOUT = {

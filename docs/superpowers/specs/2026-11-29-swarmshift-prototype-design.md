@@ -331,6 +331,7 @@ A seventh scenario, `faults`, is for the demo only: the peak day with the breakd
 **The brief's two test scenarios.** The report and the video lead with two scenarios against FIFO, and the full grid follows in a short extra table (decided 2 Dec):
 - **Normal conditions:** `normal`.
 - **Stress or exception:** one of `spike`, `scans20` or `breakdown`, chosen once the grid has run. The choice is made before anyone looks at which one flatters Swarmshift, and the other two stay in the extra table.
+- **(6 Dec) The stress case is `spike`.** The brief's first example is "30% more orders", and the table below maps it to `spike`. The choice follows that mapping, not any scenario's results. The report heads it "an order surge", because +60% for an hour is about 7.5% more orders over the shift, and its input row gives the surge exactly. `scans20` and `breakdown` stay in the full table.
 
 How the brief's stress examples map to what the simulation has:
 
@@ -501,6 +502,11 @@ That is 120 more runs, reported beside the main grid.
 - the command that reproduces each table, printed under it
 
 **How (my call, 6 Dec).** `summary.json` holds every run's figures, then for each scenario, variant and policy the mean, sample standard deviation, min, max and how many seeds measured it. Each policy is compared with FIFO in the same scenario on idle, blocked, on-time, wrong-location picks, lines per hour and overtime: the change in the mean (relative, or in points for on-time), and on how many seeds it beat FIFO's run with the same seed. A FIFO mean of 0 gives no relative change. The targets are Swarmshift against FIFO on peak, met or not on the means, with idle judged on the total. Numbers are rounded to 4 decimals and nothing in the file records when or how fast it ran, so the same code gives the same bytes. The file states that its figures are simulated on synthetic data, and says what each metric is, so the KPI board (§5.10) needs no copy of the definitions. `swarmshift report FILE` prints the tables in markdown with the reproducing command under each. `swarmshift log schema --summary` writes its JSON Schema, and CI checks the generated TypeScript types as it does the log's.
+
+**How (my call, 6 Dec), in the report and the README.**
+- `swarmshift report` prints the main suite's brief section first: the four fields for each of the two scenarios, the input read from the scenario file. For the ablation it prints what each model adds: every headline KPI with the model against without it, pooled over the scenarios as `swarmshift keep` pools them, with the seeds better and worse and the verdict from `models.json`.
+- The three summaries are committed in `results/`. They are a few hundred kB with no replay logs, so the rule that nothing large is committed (§5.9) still holds. `swarmshift report --readme results` prints the README's Results section from them.
+- Tests hold the README to that output, and check each committed run's params hash against what the current data, parameters and models give it. A changed input therefore fails until the grid is rerun. A code change that alters behaviour shows in the golden logs instead, and regenerating them is the cue to rerun the results.
 
 ### 5.7 Machine learning
 
@@ -759,6 +765,13 @@ A scene whose run isn't in the folder says which run it needs and the command th
 
 It runs from committed artifacts only and takes less than a minute.
 
+**How (6 Dec).**
+- `scripts/make_notebook.py` holds the cells and runs them into the notebook, which is committed with its outputs so it reads on GitHub. A test checks that the two match.
+- The notebook runs `peak` under Swarmshift at seed 0 with the kept models, in memory, and reads `models/models.json` and `results/summary.json`.
+- The dispatch decision is the first assignment after 08:00 that weighed two classes, the moment of scene 2. It shows each class's s, θ and P from the log, and the P curve for each.
+- The aisle-cap decision runs Swarmshift's aisle controller on Fig 3's case at the run's k\*, because the log records gates and waits but not why a route changed. It then counts the run's gate closes and gate waits.
+- A slow test runs it and checks it takes less than a minute.
+
 ### 5.12 Testing
 
 **Tests first for the rules,** each on tiny hand-built floors where the right answer is obvious:
@@ -919,6 +932,8 @@ Added on 6 Dec, in the grid plan: the grid's six scenarios and its flags; scalin
 Added on 6 Dec, in the viewer plan: binary search in place of keyframes; the occupancy colour counting the truth; which tasks show as markers and how long trucks stand at docks; opening `peak-fifo-0` by default; the override's minute, which runs can be branched, and the API dropping repeated scenario overrides; each scene's run and moment; and the demo-only runs in the deploy (§5.10).
 
 Added on 6 Dec, in the ML plan: how runs switch models and name them; the forecaster's classes, features and baseline, and d's default; the task-time model's target and features; the detector's features, the stock book, scoring against the record at scan time, when a flag hints and counts, and the reserve pool counting flagged faces first; the tuner's sampler, ranges, seeds and check; one ablation variant per model; the keep rule's pooling and its 8 of 10 seeds; where flow density is measured; and the viewer's forecast strip, anomaly panel, models and flow cards, and scenes 4 and 5 (§5.5 to §5.10).
+
+Added on 6 Dec, in the results plan: the stress scenario; the brief's four fields and the table of what each model adds, in the report; the committed summaries and the README's generated Results section; and how the notebook is built (§5.3, §5.6, §5.11).
 
 Also left to the builder: the exact pydantic field names, the internal structure of the SimPy processes, the viewer's component structure, and the visual details within the Figure 3 palette.
 

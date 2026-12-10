@@ -148,17 +148,22 @@ def _work(job: _Job) -> RunRow:
     )
 
 
+def spec_for(run: GridRun, scenarios_dir: Path = SCENARIOS) -> RunSpec:
+    """The run spec a grid run makes, its scenario found by name in `scenarios_dir`."""
+    return RunSpec(
+        scenario=Path(scenarios_dir) / f"{run.scenario}.yaml",
+        policy=run.policy,
+        seed=run.seed,
+        task_time_pct=run.task_time_pct,
+        staff_pct=run.staff_pct,
+        models=run.models,
+    )
+
+
 def _jobs(runs: list[GridRun], scenarios_dir: Path, scratch: Path) -> list[_Job]:
     jobs = []
     for r in runs:
-        spec = RunSpec(
-            scenario=scenarios_dir / f"{r.scenario}.yaml",
-            policy=r.policy,
-            seed=r.seed,
-            task_time_pct=r.task_time_pct,
-            staff_pct=r.staff_pct,
-            models=r.models,
-        )
+        spec = spec_for(r, scenarios_dir)
         run_id = run_id_for(r.scenario, spec)
         jobs.append(
             _Job(r, run_id, spec, scratch / f"{run_id}{LOG_SUFFIX}" if r.keep_log else None)
