@@ -8,7 +8,7 @@ import { useTheme } from "./design/theme";
 import { POLICY_NAME } from "./design/tokens";
 import { useLayout } from "./design/viewport";
 import { Segmented } from "@/components/ui/segmented";
-import type { DragItem, Focus } from "./floor/draw";
+import { type DragItem, type Focus, farSide } from "./floor/draw";
 import { FloorView } from "./floor/FloorView";
 import { Legend } from "./floor/Legend";
 import { type MapMode, MapToolbar, PaneLabel, PaneStats, SimBadge } from "./floor/MapChrome";
@@ -148,6 +148,14 @@ export function ReplayView({
   const [selected, setSelected] = useState(first);
   useEffect(() => setSelected(first), [first]);
   const [follow, setFollow] = useState<string | null>(null);
+  // The reason card docks on the half of the map away from the worker, chosen when they are
+  // picked, so it doesn't hide them or their way to the task, nor jump about as they move.
+  const cardSide = useMemo(() => {
+    const run = selected ? built[selected.pane] : undefined;
+    if (!selected || !run) return "right" as const;
+    const at = run.timeline.positionAt(run.timeline.ridingAt(selected.agent, clock.tMs) ?? selected.agent, clock.tMs);
+    return farSide(run.log.header.layout, at.x);
+  }, [selected, built, clock]);
   const [view, setView] = useState({ tMs: clock.tMs, playing: clock.playing });
   const sync = useCallback(() => setView({ tMs: clock.tMs, playing: clock.playing }), [clock]);
   useEffect(() => {
@@ -310,7 +318,10 @@ export function ReplayView({
         onClose={() => pick(pane)(null)}
         onFollow={() => setFollow(follow === agent ? null : agent)}
         onOpenTask={openTask}
-        className="absolute top-14 right-3 left-3 z-10 max-h-[calc(100%-4.5rem)] w-auto overflow-y-auto sm:left-auto sm:w-80 md:right-4"
+        className={cn(
+          "absolute top-14 right-3 left-3 z-10 max-h-[calc(100%-4.5rem)] w-auto overflow-y-auto sm:w-80",
+          cardSide === "right" ? "sm:left-auto md:right-4" : "sm:right-auto md:left-4",
+        )}
       />
     );
   };

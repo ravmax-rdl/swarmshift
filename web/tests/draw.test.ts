@@ -70,6 +70,14 @@ test("aisles take Figma's proportions of their pitch: a lane a third, racks 22/7
   expect(aisleBox(one).half).toBeCloseTo(Math.max(2, one.scale * 0.6), 6);
 });
 
+test("the reason card docks on the half of the floor away from the worker", async () => {
+  const { farSide } = await import("../src/floor/draw");
+  const floor = aisles(4, 3, 20); // x 0 to 9
+  expect(farSide(floor, 1)).toBe("right");
+  expect(farSide(floor, 8)).toBe("left");
+  expect(farSide(floor, 4.5)).toBe("right");
+});
+
 test("every agent state has a look in both themes, from the design tokens", async () => {
   const { floorPalette } = await import("../src/floor/draw");
   const light = floorPalette("light");

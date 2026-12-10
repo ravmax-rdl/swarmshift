@@ -225,6 +225,12 @@ export function aisleBox(fit: Fit): { half: number; rack: number } {
   return { half: Math.max(2, fit.pitch / 6), rack: Math.max(2, (fit.pitch * 22) / 72) };
 }
 
+// The half of the floor away from a point (world x), where a docked card hides nothing near it.
+export function farSide(layout: LogLayout, x: number): "left" | "right" {
+  const xs = layout.nodes.map((n) => n.x);
+  return x <= (Math.min(...xs) + Math.max(...xs)) / 2 ? "right" : "left";
+}
+
 // A dashed line, since PixiJS strokes are solid.
 function dashed(g: Graphics, a: Point, b: Point, color: number, width = 1, dash = 3, gap = 2): void {
   const length = Math.hypot(b.x - a.x, b.y - a.y);
