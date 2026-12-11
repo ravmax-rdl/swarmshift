@@ -12,31 +12,42 @@ from swarmshift.ml.tune import SPACE, objective, sample, tune
 from swarmshift.policies.swarmshift.params import SwarmshiftParams
 
 
-def figures(idle=60.0, blocked=30.0, on_time=0.8) -> dict:
-    return {"idle_min": idle, "blocked_min": blocked, "on_time_share": on_time}
+def figures(idle=60.0, blocked=30.0, on_time=0.8, wrong=20.0) -> dict:
+    return {
+        "idle_min": idle,
+        "blocked_min": blocked,
+        "on_time_share": on_time,
+        "wrong_location_picks": wrong,
+    }
 
 
-def test_fifo_against_itself_scores_two():
-    fifo = {"peak": [figures()], "normal": [figures(10, 5, 0.9)]}
-    assert objective(fifo, fifo) == pytest.approx(2.0)
+def test_fifo_against_itself_scores_three():
+    fifo = {"peak": [figures()], "normal": [figures(10, 5, 0.9, 4)]}
+    assert objective(fifo, fifo) == pytest.approx(3.0)
 
 
 def test_ten_points_more_on_time_lowers_the_objective_by_two():
     fifo = {"peak": [figures(on_time=0.7)]}
     better = {"peak": [figures(on_time=0.8)]}
-    assert objective(better, fifo) == pytest.approx(2.0 - 2.0)
+    assert objective(better, fifo) == pytest.approx(3.0 - 2.0)
 
 
-def test_a_fifo_denominator_of_zero_counts_as_one_minute():
-    fifo = {"peak": [figures(idle=0.0, blocked=0.5)]}
-    got = objective({"peak": [figures(idle=3.0, blocked=2.0)]}, fifo)
-    assert got == pytest.approx(3.0 + 2.0)
+def test_half_the_wrong_location_picks_lowers_the_objective_by_a_half():
+    fifo = {"peak": [figures(wrong=20)]}
+    assert objective({"peak": [figures(wrong=10)]}, fifo) == pytest.approx(3.0 - 0.5)
+    assert objective({"peak": [figures(wrong=30)]}, fifo) == pytest.approx(3.0 + 0.5)
+
+
+def test_a_fifo_denominator_of_zero_counts_as_one():
+    fifo = {"peak": [figures(idle=0.0, blocked=0.5, wrong=0)]}
+    got = objective({"peak": [figures(idle=3.0, blocked=2.0, wrong=2)]}, fifo)
+    assert got == pytest.approx(3.0 + 2.0 + 2.0)
 
 
 def test_each_scenario_is_its_seeds_mean_and_scenarios_weigh_the_same():
     fifo = {"a": [figures(idle=10), figures(idle=30)], "b": [figures(idle=10)]}
     rows = {"a": [figures(idle=0), figures(idle=40)], "b": [figures(idle=20)]}
-    assert objective(rows, fifo) == pytest.approx(((1.0 + 1) + (2.0 + 1)) / 2)
+    assert objective(rows, fifo) == pytest.approx(((1.0 + 2) + (2.0 + 2)) / 2)
 
 
 def test_every_sampled_trial_is_a_valid_parameter_set():

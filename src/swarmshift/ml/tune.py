@@ -2,9 +2,10 @@
 
 A trial runs Swarmshift with its parameters on every scenario and tuning seed, with the
 models that passed their offline tests switched on. Its value, lower is better, is the mean
-over the scenarios of (idle / FIFO idle) + (blocked / FIFO blocked) - (on-time share - FIFO
-on-time share) / 5 points, each scenario taken as its seeds' mean and each FIFO denominator
-at least 1 minute. FIFO itself scores 2. The sampler is TPE with seed 0 and the defaults are
+over the scenarios of (idle / FIFO idle) + (blocked / FIFO blocked) + (wrong-location picks
+/ FIFO's) - (on-time share - FIFO on-time share) / 5 points, each scenario taken as its
+seeds' mean and each FIFO denominator at least 1 minute or 1 pick. FIFO itself scores 3.
+Wrong-location picks joined on 11 Dec: without them the search traded them away (spec §5.7). The sampler is TPE with seed 0 and the defaults are
 trial 0, so the search is the same every time and starts from where the rules stand.
 
 The offline test: the best trial must beat the defaults on the check seeds, which the search
@@ -36,7 +37,8 @@ TRIALS = 200
 TUNE_SEEDS = "120-127"  # 8 seeds: on 2, the search fitted their noise (spec §5.7)
 CHECK_SEEDS = "102-111"
 ON_TIME_POINTS = 0.05  # 5 percentage points of on-time share weigh as much as FIFO's idle
-MIN_FIFO_MIN = 1.0  # a FIFO figure below 1 minute divides as 1 minute
+MIN_FIFO_MIN = 1.0  # a FIFO figure below 1 minute, or 1 pick, divides as 1
+RELATIVE = ("idle_min", "blocked_min", "wrong_location_picks")  # each against FIFO's
 
 # Decision 7's ranges. Integer bounds make an integer parameter.
 SPACE: dict[str, tuple[float, float]] = {
@@ -89,7 +91,7 @@ def objective(
     for scenario, runs in rows.items():
         base = fifo[scenario]
         value = 0.0
-        for key in ("idle_min", "blocked_min"):
+        for key in RELATIVE:
             value += (_mean(runs, key) or 0.0) / max(_mean(base, key) or 0.0, MIN_FIFO_MIN)
         on_time, fifo_on_time = _mean(runs, "on_time_share"), _mean(base, "on_time_share")
         if on_time is not None and fifo_on_time is not None:
@@ -122,7 +124,7 @@ def _measure(job: _Job) -> dict[str, float | None]:
         metrics = run_metrics(log)
     except Exception as exc:
         raise failure(f"{job.scenario} seed {job.seed} ({job.policy})", exc) from None
-    return {k: metrics[k] for k in ("idle_min", "blocked_min", "on_time_share")}
+    return {k: metrics[k] for k in (*RELATIVE, "on_time_share")}
 
 
 def passed_models(models_dir: Path) -> tuple[str, ...]:
