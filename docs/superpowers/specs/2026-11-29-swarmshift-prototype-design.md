@@ -446,6 +446,9 @@ On the normal day the two states are almost identical.
   - **Measured (seed 0).** With the untuned 30 s, Swarmshift scattered all 40 overflow pallets on `peak` and 37 of 43 on `normal`. Waiting lists give every aisle a load, and the risk outweighs the few seconds a larder slot saves. Optuna tunes this cost too (§5.7).
 - **Location hint.** For SKUs the anomaly detector has flagged, the pick goes to the last-scanned location instead of the recorded face. The baselines always use the recorded face.
   - **How (my call, 6 Dec).** A flag sets the hint only when the scan's location is not the SKU's face in the records at the tick, and a later scan of the SKU moves the hint with it. A flag also queues one count of the scanned face, unless one is already queued or a count has fixed the record since the scan.
+  - **The displaced SKU (my call, 11 Dec).** A flag that hints SKU X to face G also hints the SKU the records place at G to X's recorded face, unless it has a hint of its own: it can't be at G too, and the likeliest place for it is the face X left. Every wrong record in the simulation is a swapped pair (§5.3), so there the inference is always right; on a real floor it holds only for swaps, and a wrong guess costs the search the picker would make anyway.
+  - **Live lists (my call, 11 Dec).** Under Swarmshift, a list out on the floor is a handheld list, not a printout. Each time the picker sets off for an aisle, every line still owed goes to the face the system knows for it now: the hint, else the record, which a count may have fixed since the list was printed. A line that moves joins its new aisle's lines, or that aisle joins the end of the list. A line the picker found by searching stays where they found it. The baselines pick from the list as printed.
+  - **Measured (11 Dec).** Of Swarmshift's wrong-location picks on `peak` (seeds 0 and 120), 65 to 77 a shift were first picks of a SKU no scan had yet shown to be misplaced, 11 to 12 first picks of a SKU whose swap partner was already flagged, and 14 to 16 picks from lists routed before their SKU's hint. On training seeds 128 to 143, the two rules took wrong-location picks against FIFO from −39.5% to −57.4%, and blocked time from −27.7% to −37.7%, because each wrong pick is a 3-minute search standing in a lane. The first picks need counts that get there first; a list stays visible a median of 30 minutes before such a pick, but two counters make about 180 counts a shift.
 
 ### 5.6 KPIs
 
@@ -939,7 +942,7 @@ Added on 6 Dec, in the ML plan: how runs switch models and name them; the foreca
 
 Added on 6 Dec, in the results plan: the stress scenario; the brief's four fields and the table of what each model adds, in the report; the committed summaries and the README's generated Results section; and how the notebook is built (§5.3, §5.6, §5.11).
 
-Added on 11 Dec, in the targets plan: `swarmshift refresh` (§5.6); detours at a held gate, and k\* 2 with no hold as the defaults (§5.5).
+Added on 11 Dec, in the targets plan: `swarmshift refresh` (§5.6); detours at a held gate, and k\* 2 with no hold as the defaults; live lists and the displaced SKU's hint (§5.5).
 
 Also left to the builder: the exact pydantic field names, the internal structure of the SimPy processes, the viewer's component structure, and the visual details within the Figure 3 palette.
 
