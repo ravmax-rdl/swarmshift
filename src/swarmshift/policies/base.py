@@ -94,6 +94,13 @@ class Policy(Protocol):
         """Milliseconds to keep holding the person at the entry; 0 means go in now."""
         ...
 
+    def detour(
+        self, state: ObservedState, person: PersonView, aisle: str, remaining: tuple[str, ...]
+    ) -> Route | None:
+        """A picker held at `aisle`'s entry: another aisle on its list to visit first, or
+        None to keep waiting."""
+        ...
+
     def gate(self, state: ObservedState, aisle: str) -> GateState | None:
         """The aisle's gate as this policy sees it, or None if the policy has no gates."""
         ...
@@ -136,6 +143,11 @@ class PolicyBase:
 
     def admit(self, state: ObservedState, person: PersonView, aisle: str, held_ms: int) -> int:
         return 0
+
+    def detour(
+        self, state: ObservedState, person: PersonView, aisle: str, remaining: tuple[str, ...]
+    ) -> Route | None:
+        return None
 
     def admit_truck(self, state: ObservedState, aisle: str, held_ms: int) -> int:
         return 0
