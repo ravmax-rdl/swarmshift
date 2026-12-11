@@ -17,7 +17,7 @@ import type { Timeline } from "./timeline";
 
 // Swarmshift's default soft cap on people in an aisle (SwarmshiftParams.k_star), used for
 // runs whose policy has none. tests/test_viewer_constants.py keeps the two in step.
-export const DEFAULT_K_STAR = 3;
+export const DEFAULT_K_STAR = 2;
 // How long an overflow placement stays marked on the floor, in simulated time.
 export const PLACE_SHOWN_MS = 5 * 60_000;
 // How long a flagged face stays outlined on the floor.

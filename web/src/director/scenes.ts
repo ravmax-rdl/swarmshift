@@ -5,7 +5,7 @@
 import type { RunLog } from "../log/types";
 import type { ModelsManifest } from "../panels/model";
 import type { Speed } from "../replay/clock";
-import type { FloorState } from "../replay/floorstate";
+import { DEFAULT_K_STAR, type FloorState } from "../replay/floorstate";
 import type { Timeline } from "../replay/timeline";
 import {
   type Callout,
@@ -65,7 +65,7 @@ export const SCENES: Scene[] = [
       },
       {
         from: 0,
-        text: (m) => `${m.aisle} now holds more pickers than the cap of 3. They queue single file while work waits.`,
+        text: (m) => `${m.aisle} now holds more pickers than the cap of ${DEFAULT_K_STAR}. They queue single file while work waits.`,
       },
     ],
   },
