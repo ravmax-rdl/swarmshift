@@ -122,6 +122,7 @@ Each run writes a self-contained event log: the layout, every move, wait, pick a
 | `swarmshift keep runs/ablation.json` | Keep each model that passed its offline test and won on 8 of 10 test seeds in the ablation, and write the verdicts to `models/models.json` |
 | `swarmshift report FILE [--wage-lkr X]` | Print a grid summary's tables in markdown: mean ± sd (min to max) over seeds, each policy against FIFO, the targets, and the command that reproduces each table. The main suite's report opens with the brief's two test scenarios and their four fields; the ablation's, with what each model adds and its verdict. `--wage-lkr` prices overtime as a labelled assumption |
 | `swarmshift report --readme results` | Print this README's [Results](#results) section from the three summaries in `results/` |
+| `swarmshift refresh [--tune] [--workers N] [--check]` | Rerun the results in one go: the ablation, `keep`, the main and sensitivity grids, the summaries copied into `results/`, this README's Results section and the notebook, then check them all against the current inputs; `--tune` retunes first (hours), and `--check` only checks |
 | `swarmshift log schema [--summary] -o schema.json` | Write the log's JSON Schema, or with `--summary` the grid summary's; the viewer's types are generated from them |
 | `swarmshift index --runs DIR` | List the runs in a folder as `index.json` |
 | `swarmshift data fetch`, then `swarmshift data build` | Download UCI Online Retail II and rebuild the demand profile from it |
@@ -293,17 +294,15 @@ bunx playwright install chromium-headless-shell && bun run build && bun run e2e 
 
 If you change the simulation on purpose, regenerate the golden logs with `UPDATE_GOLDEN=1 uv run pytest tests/test_golden.py` and say why in the commit. Commits follow `type(scope): description`.
 
-Then refresh the results. The ablation goes first, because `keep` picks the models the other two suites run with:
+Then refresh the results with one command (about 30 minutes on 4 cores; add `--tune` to retune first, which takes hours):
 
 ```sh
-uv run swarmshift grid --suite ablation --runs runs && uv run swarmshift keep runs/ablation.json
-uv run swarmshift grid --suite main --runs runs && uv run swarmshift grid --suite sensitivity --runs runs
-cp runs/summary.json runs/sensitivity.json runs/ablation.json results/
-uv run swarmshift report --readme results   # paste between the results markers in this README
-uv run python scripts/make_notebook.py
+uv run swarmshift refresh
 ```
 
-Commit `models/models.json`, `results/`, this README and the notebook together. A test fails while `results/` is stale against the data, parameters or models, and another while the README's Results section differs from what `report --readme` prints.
+It runs the ablation first, because `keep` picks the models the other two suites run with, then the main and sensitivity grids. It copies the three summaries into `results/`, replaces the Results section between this README's markers, rebuilds the notebook, and ends with the check the tests make. On a second machine, copy back `models/models.json`, `results/`, this README and the notebook, then run `uv run swarmshift refresh --check` here.
+
+Commit those four together. A test fails while `results/` is stale against the data, parameters or models, and another while the README's Results section differs from what `report --readme` prints.
 
 The figures are built with one script each in `docs/figures/`: `node docs/figures/aisle.mjs`, then `dispatcher.mjs`, `aisle-cap.mjs`, `reported.mjs` and `driver-check.mjs`. Each writes a dark and a light SVG with the rounded corners built in. Figs 3–5 also take `--audit`, which checks the paint order from the geometry and that every part rests on another, and `--check <dir>`, which writes pages for anatomy's line check (`scripts/lines.mjs`).
 

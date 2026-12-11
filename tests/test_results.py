@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "results"
 FILES = {"main": "summary.json", "sensitivity": "sensitivity.json", "ablation": "ablation.json"}
 START, END = "<!-- results:start -->", "<!-- results:end -->"
-REFRESH = "see Development in the README: run the grids and copy the summaries into results/"
+REFRESH = "run `uv run swarmshift refresh` (Development in the README)"
 
 
 def load(suite):
