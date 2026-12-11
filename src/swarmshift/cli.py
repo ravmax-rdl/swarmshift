@@ -326,6 +326,79 @@ def _cmd_report(args: argparse.Namespace) -> int:
 README_FILES = ("summary.json", "sensitivity.json", "ablation.json")
 
 
+def _cmd_refresh(args: argparse.Namespace) -> int:
+    import shutil
+    import subprocess
+
+    from swarmshift.grid.readme import render_readme
+    from swarmshift.grid.refresh import RESULT_FILES, load_results, paste_readme, problems
+    from swarmshift.ml.store import read_manifest
+
+    def refuse(message: str) -> int:
+        print(f"swarmshift refresh: {message}", file=sys.stderr)
+        return 2
+
+    if args.workers < 1:
+        return refuse("--workers must be at least 1")
+    if not args.readme.is_file():
+        return refuse(f"no README at {args.readme}")
+
+    def check() -> int:
+        print("== check: results/ and the README against the current inputs", file=sys.stderr)
+        found = problems(args.results, args.readme, args.models_dir)
+        for line in found:
+            print(f"stale: {line}", file=sys.stderr)
+        if found:
+            return 1
+        print(f"{args.results} and {args.readme} are current (in simulation, synthetic data)")
+        return 0
+
+    if args.check:
+        return check()
+
+    workers, runs, models = str(args.workers), str(args.runs), str(args.models_dir)
+    steps: list[tuple[str, list[str]]] = []
+    if args.tune:
+        steps.append(("tune", ["tune", "--workers", workers, "--models-dir", models]))
+    steps.append(("ablation grid", ["grid", "--suite", "ablation", "--runs", runs]))
+    steps.append(("keep", ["keep", str(args.runs / RESULT_FILES["ablation"])]))
+    steps.append(("main grid", ["grid", "--suite", "main", "--runs", runs]))
+    steps.append(("sensitivity grid", ["grid", "--suite", "sensitivity", "--runs", runs]))
+    for k, (name, argv) in enumerate(steps, 1):
+        print(f"== {k}/{len(steps)} {name}: swarmshift {' '.join(argv)}", file=sys.stderr)
+        if argv[0] == "grid":
+            argv += ["--workers", workers, "--scenarios", str(args.scenarios)]
+        if argv[0] == "keep":
+            argv += ["--models-dir", models]
+        if code := main(argv):
+            return refuse(f"{name} failed (exit {code}); results/ and the README are unchanged")
+
+    args.results.mkdir(parents=True, exist_ok=True)
+    for name in RESULT_FILES.values():
+        shutil.copyfile(args.runs / name, args.results / name)
+    print(f"== copied the three summaries into {args.results}", file=sys.stderr)
+    loaded = load_results(args.results)
+    verdicts = read_manifest(args.models_dir).get("verdicts")
+    block = render_readme(
+        loaded["main"], loaded["sensitivity"], loaded["ablation"], verdicts=verdicts
+    )
+    changed = paste_readme(args.readme, block)
+    print(
+        f"== {args.readme}: Results block {'replaced' if changed else 'unchanged'}", file=sys.stderr
+    )
+
+    script = Path("scripts/make_notebook.py")
+    if args.no_notebook:
+        print("== notebook: skipped (--no-notebook)", file=sys.stderr)
+    elif not script.is_file():
+        print(f"== notebook: skipped, no {script} here", file=sys.stderr)
+    else:
+        print(f"== notebook: python {script}", file=sys.stderr)
+        if subprocess.run([sys.executable, str(script)], check=False).returncode:
+            return refuse(f"{script} failed; the results and README are refreshed")
+    return check()
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="swarmshift", description=__doc__)
     parser.add_argument("--version", action="store_true", help="print the version and exit")
@@ -450,6 +523,25 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path("models"),
         help="where models.json is, for the ablation's verdicts",
     )
+
+    refresh = commands.add_parser(
+        "refresh",
+        help="rerun the results: ablation, keep, main and sensitivity grids, the README's "
+        "Results block and the notebook, then check them",
+    )
+    refresh.add_argument(
+        "--tune", action="store_true", help="retune first (200 trials; takes hours)"
+    )
+    refresh.add_argument(
+        "--check", action="store_true", help="only check that results/ and the README are current"
+    )
+    refresh.add_argument("--no-notebook", action="store_true", help="leave the notebook as it is")
+    refresh.add_argument("--runs", type=Path, default=Path("runs"))
+    refresh.add_argument("--results", type=Path, default=Path("results"))
+    refresh.add_argument("--readme", type=Path, default=Path("README.md"))
+    refresh.add_argument("--models-dir", type=Path, default=Path("models"))
+    refresh.add_argument("--scenarios", type=Path, default=Path("data/scenarios"))
+    refresh.add_argument("--workers", type=int, default=os.cpu_count() or 1)
 
     index = commands.add_parser("index", help="write index.json listing the runs in a folder")
     index.add_argument("--runs", type=Path, required=True)
@@ -646,6 +738,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_tune(args)
     if args.command == "keep":
         return _cmd_keep(args)
+    if args.command == "refresh":
+        return _cmd_refresh(args)
     if args.command == "index":
         from swarmshift.log.index import write_index
 
