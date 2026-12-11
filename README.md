@@ -152,7 +152,7 @@ Swarmshift against FIFO on the same seeds, mean ± standard deviation. In simula
 | --- | --- |
 | Input | `normal`: the 20-aisle scenario warehouse, 06:00 for 8 hours; 16 pickers, 2 counters, 6 reach-truck drivers and 4 forklift drivers; orders shaped on UCI's Online Retail II data at 334 order lines an hour; 18 pallets on each inbound truck, every 60 minutes from 06:30 to 12:30; 5% of SKUs recorded at the wrong face; seeds 0 to 9. Every speed, time and rate is in `data/assumptions.yaml`, labelled with its source or as an assumption. |
 | Baseline | FIFO, today's practice (a fixed role per person, the oldest task first), run on the same scenario and the same seeds. |
-| Result | Idle while work waits (KPI 1): 3034.4 ± 165.8 min against FIFO's 3462.9 ± 143.3 min, -12.4%, better on 10 of 10 seeds<br>Blocked in aisles (KPI 2): 374.5 ± 36.6 min against FIFO's 417.6 ± 34.6 min, -10.3%, better on 8 of 10 seeds<br>Orders on their truck (KPI 3): 100.0 ± 0.0% against FIFO's 98.6 ± 2.6%, +1.4 pts, better on 5 of 10 seeds<br>Wrong-location picks (KPI 4): 70.4 ± 8.4 against FIFO's 119.8 ± 17.2, -41.2%, better on 10 of 10 seeds |
+| Result | Idle while work waits (KPI 1): 3028.0 ± 153.8 min against FIFO's 3462.9 ± 143.3 min, -12.6%, better on 10 of 10 seeds<br>Blocked in aisles (KPI 2): 299.9 ± 36.5 min against FIFO's 417.6 ± 34.6 min, -28.2%, better on 10 of 10 seeds<br>Orders on their truck (KPI 3): 100.0 ± 0.0% against FIFO's 98.6 ± 2.6%, +1.4 pts, better on 5 of 10 seeds<br>Wrong-location picks (KPI 4): 70.2 ± 8.4 against FIFO's 119.8 ± 17.2, -41.4%, better on 10 of 10 seeds |
 | Metric | The proposal's four KPIs, measured on the true state in simulation, not on what the WMS saw. Idle while work waits: minutes people and vehicles sat free while work they could do waited. Blocked: minutes movers wanted to move along their route and could not, gate holds included. On their truck: the share of the shift's orders loaded before their truck left. Wrong-location picks: pick visits to a face the SKU is not at. Each is the mean ± standard deviation over the seeds, with how many seeds Swarmshift beat FIFO's run on the same seed. Limits: task times and speeds are assumed, demand is synthetic though shaped on real orders, and it is one 8-hour shift on a modelled floor, so no figure is a real-world saving. |
 
 #### Stress: an order surge, `spike`
@@ -161,7 +161,7 @@ Swarmshift against FIFO on the same seeds, mean ± standard deviation. In simula
 | --- | --- |
 | Input | `spike`: the 20-aisle scenario warehouse, 06:00 for 8 hours; 22 pickers, 2 counters, 6 reach-truck drivers and 4 forklift drivers; orders shaped on UCI's Online Retail II data at 912 order lines an hour, +60% for 60 minutes from 10:30; 20 pallets on each inbound truck, every 60 minutes from 06:30 to 12:30; 5% of SKUs recorded at the wrong face; seeds 0 to 9. Every speed, time and rate is in `data/assumptions.yaml`, labelled with its source or as an assumption. |
 | Baseline | FIFO, today's practice (a fixed role per person, the oldest task first), run on the same scenario and the same seeds. |
-| Result | Idle while work waits (KPI 1): 2890.6 ± 174.2 min against FIFO's 3623.1 ± 143.1 min, -20.2%, better on 10 of 10 seeds<br>Blocked in aisles (KPI 2): 833.6 ± 40.1 min against FIFO's 885.0 ± 66.6 min, -5.8%, better on 7 of 10 seeds<br>Orders on their truck (KPI 3): 56.2 ± 3.3% against FIFO's 49.5 ± 3.8%, +6.7 pts, better on 10 of 10 seeds<br>Wrong-location picks (KPI 4): 116.7 ± 12.7 against FIFO's 183.9 ± 19.8, -36.5%, better on 10 of 10 seeds |
+| Result | Idle while work waits (KPI 1): 2950.4 ± 161.6 min against FIFO's 3623.1 ± 143.1 min, -18.6%, better on 10 of 10 seeds<br>Blocked in aisles (KPI 2): 637.1 ± 34.0 min against FIFO's 885.0 ± 66.6 min, -28.0%, better on 10 of 10 seeds<br>Orders on their truck (KPI 3): 55.3 ± 3.3% against FIFO's 49.5 ± 3.8%, +5.8 pts, better on 10 of 10 seeds<br>Wrong-location picks (KPI 4): 116.0 ± 11.8 against FIFO's 183.9 ± 19.8, -36.9%, better on 10 of 10 seeds |
 | Metric | The proposal's four KPIs, measured on the true state in simulation, not on what the WMS saw. Idle while work waits: minutes people and vehicles sat free while work they could do waited. Blocked: minutes movers wanted to move along their route and could not, gate holds included. On their truck: the share of the shift's orders loaded before their truck left. Wrong-location picks: pick visits to a face the SKU is not at. Each is the mean ± standard deviation over the seeds, with how many seeds Swarmshift beat FIFO's run on the same seed. Limits: task times and speeds are assumed, demand is synthetic though shaped on real orders, and it is one 8-hour shift on a modelled floor, so no figure is a real-world saving. |
 
 Reproduce: `swarmshift grid --suite main --seeds 0-9`
@@ -170,10 +170,10 @@ Reproduce: `swarmshift grid --suite main --seeds 0-9`
 
 | KPI | Goal | Measured | Seeds better | Met |
 | --- | --- | --- | --- | --- |
-| Idle while work waits (KPI 1) | -20% | -19.0% | 10 of 10 | no |
-| Blocked in aisles (KPI 2) | -30% | -6.7% | 8 of 10 | no |
-| Orders on their truck (KPI 3) | +5 pts | +7.6 pts | 10 of 10 | yes |
-| Wrong-location picks (KPI 4) | -50% | -36.5% | 10 of 10 | no |
+| Idle while work waits (KPI 1) | -20% | -18.5% | 10 of 10 | no |
+| Blocked in aisles (KPI 2) | -30% | -28.1% | 10 of 10 | no |
+| Orders on their truck (KPI 3) | +5 pts | +6.3 pts | 10 of 10 | yes |
+| Wrong-location picks (KPI 4) | -50% | -37.1% | 10 of 10 | no |
 
 FIFO's blocked share of time on foot on peak is 7.4% (mean over 10 seeds, 6.7% to 8.6%). Gue, Meller and Skufca (2006) report 2 to 11% for pickers in narrow aisles; this is inside that range.
 
@@ -186,29 +186,29 @@ Reproduce: `swarmshift grid --suite main --seeds 0-9`
 | normal | fifo | 3462.9 ± 143.3 | 417.6 ± 34.6 | 98.6 ± 2.6 | 119.8 ± 17.2 |
 | normal | greedy | 3139.7 ± 205.8 | 385.2 ± 41.7 | 99.6 ± 1.2 | 121.3 ± 17.2 |
 | normal | hungarian | 3136.2 ± 183.5 | 391.6 ± 40.7 | 99.4 ± 1.1 | 121.1 ± 17.3 |
-| normal | swarmshift | 3034.4 ± 165.8 | 374.5 ± 36.6 | 100.0 ± 0.0 | 70.4 ± 8.4 |
+| normal | swarmshift | 3028.0 ± 153.8 | 299.9 ± 36.5 | 100.0 ± 0.0 | 70.2 ± 8.4 |
 | peak | fifo | 3623.1 ± 143.1 | 885.0 ± 66.6 | 55.4 ± 4.4 | 183.9 ± 19.8 |
 | peak | greedy | 2963.6 ± 188.1 | 942.5 ± 68.7 | 61.6 ± 3.2 | 214.2 ± 20.7 |
 | peak | hungarian | 3135.2 ± 153.2 | 844.2 ± 79.9 | 73.2 ± 2.8 | 189.4 ± 20.8 |
-| peak | swarmshift | 2934.0 ± 176.4 | 825.8 ± 32.5 | 63.0 ± 3.7 | 116.7 ± 13.1 |
+| peak | swarmshift | 2952.8 ± 150.8 | 636.2 ± 39.5 | 61.7 ± 4.1 | 115.6 ± 11.7 |
 | absent15 | fifo | 3293.2 ± 173.3 | 611.0 ± 79.2 | 46.0 ± 6.7 | 163.9 ± 20.4 |
 | absent15 | greedy | 2784.2 ± 222.3 | 672.1 ± 63.3 | 54.9 ± 4.0 | 186.1 ± 15.9 |
 | absent15 | hungarian | 2950.3 ± 144.5 | 601.8 ± 92.3 | 67.7 ± 3.3 | 161.0 ± 16.0 |
-| absent15 | swarmshift | 2785.7 ± 157.5 | 641.7 ± 86.2 | 52.8 ± 6.7 | 114.6 ± 9.8 |
+| absent15 | swarmshift | 2750.9 ± 157.4 | 477.6 ± 50.8 | 52.5 ± 7.0 | 114.4 ± 10.7 |
 | scans20 | fifo | 3869.3 ± 159.2 | 797.6 ± 87.3 | 53.2 ± 4.9 | 182.6 ± 18.2 |
 | scans20 | greedy | 3194.7 ± 177.5 | 926.9 ± 95.8 | 60.1 ± 3.0 | 211.5 ± 20.8 |
 | scans20 | hungarian | 3573.1 ± 170.3 | 758.7 ± 67.3 | 71.5 ± 2.8 | 182.7 ± 19.3 |
-| scans20 | swarmshift | 3193.8 ± 163.7 | 848.1 ± 48.0 | 60.0 ± 4.0 | 125.4 ± 15.2 |
+| scans20 | swarmshift | 3214.4 ± 176.5 | 657.4 ± 55.7 | 59.1 ± 3.7 | 126.2 ± 10.6 |
 | spike | fifo | 3623.1 ± 143.1 | 885.0 ± 66.6 | 49.5 ± 3.8 | 183.9 ± 19.8 |
 | spike | greedy | 2970.8 ± 166.9 | 951.1 ± 88.0 | 56.4 ± 3.3 | 213.9 ± 20.6 |
 | spike | hungarian | 3173.7 ± 181.6 | 819.2 ± 68.7 | 69.4 ± 3.2 | 187.7 ± 18.3 |
-| spike | swarmshift | 2890.6 ± 174.2 | 833.6 ± 40.1 | 56.2 ± 3.3 | 116.7 ± 12.7 |
+| spike | swarmshift | 2950.4 ± 161.6 | 637.1 ± 34.0 | 55.3 ± 3.3 | 116.0 ± 11.8 |
 | breakdown | fifo | 3526.7 ± 138.5 | 889.0 ± 64.5 | 55.4 ± 4.2 | 183.9 ± 19.8 |
 | breakdown | greedy | 2827.1 ± 173.4 | 945.8 ± 89.4 | 61.7 ± 3.3 | 214.3 ± 19.6 |
 | breakdown | hungarian | 3037.6 ± 212.9 | 846.6 ± 97.1 | 73.2 ± 3.0 | 189.0 ± 20.9 |
-| breakdown | swarmshift | 2814.8 ± 176.5 | 825.8 ± 32.5 | 63.0 ± 3.7 | 116.7 ± 13.1 |
+| breakdown | swarmshift | 2833.2 ± 150.9 | 636.2 ± 39.5 | 61.7 ± 4.1 | 115.6 ± 11.7 |
 
-Hungarian assignment beats Swarmshift's mean on blocked in aisles (KPI 2) in absent15, scans20 and spike. Hungarian assignment beats Swarmshift's mean on orders on their truck (KPI 3) in peak, absent15, scans20, spike and breakdown.
+Hungarian assignment beats Swarmshift's mean on orders on their truck (KPI 3) in peak, absent15, scans20, spike and breakdown.
 
 Reproduce: `swarmshift grid --suite main --seeds 0-9`
 
@@ -220,16 +220,16 @@ Peak with the assumed task times, and then the staffing, at 80% and 120%: does t
 | --- | --- | --- | --- | --- | --- |
 | task times 80% | fifo | 3965.3 ± 132.1 | 714.2 ± 33.2 | 59.3 ± 3.8 | 192.9 ± 19.6 |
 | task times 80% | hungarian | 3353.9 ± 123.8 | 648.6 ± 33.3 | 75.2 ± 2.8 | 203.9 ± 23.1 |
-| task times 80% | swarmshift | 3110.4 ± 145.2 | 729.3 ± 54.1 | 66.5 ± 3.0 | 116.3 ± 10.6 |
+| task times 80% | swarmshift | 3133.1 ± 118.9 | 516.7 ± 25.4 | 65.6 ± 3.0 | 116.3 ± 11.5 |
 | task times 120% | fifo | 3461.7 ± 154.5 | 1058.1 ± 70.2 | 50.6 ± 4.5 | 173.7 ± 18.0 |
 | task times 120% | hungarian | 3007.0 ± 156.1 | 1071.8 ± 120.3 | 70.8 ± 2.7 | 174.5 ± 19.9 |
-| task times 120% | swarmshift | 2702.2 ± 165.6 | 1003.5 ± 57.9 | 59.2 ± 4.0 | 116.6 ± 11.7 |
+| task times 120% | swarmshift | 2722.4 ± 168.2 | 761.9 ± 38.1 | 58.8 ± 4.2 | 116.0 ± 11.9 |
 | staffing 80% | fifo | 3230.2 ± 92.6 | 638.1 ± 44.2 | 43.1 ± 5.0 | 157.0 ± 16.7 |
 | staffing 80% | hungarian | 2820.9 ± 128.7 | 601.8 ± 52.1 | 67.3 ± 2.7 | 157.5 ± 17.7 |
-| staffing 80% | swarmshift | 2594.0 ± 122.3 | 672.6 ± 35.1 | 51.0 ± 5.2 | 110.6 ± 11.1 |
+| staffing 80% | swarmshift | 2581.3 ± 123.9 | 515.7 ± 37.7 | 50.5 ± 5.0 | 109.4 ± 11.2 |
 | staffing 120% | fifo | 4519.2 ± 183.8 | 1098.3 ± 94.7 | 65.6 ± 3.5 | 210.3 ± 20.5 |
 | staffing 120% | hungarian | 3511.2 ± 229.9 | 1233.2 ± 75.6 | 79.8 ± 3.0 | 228.6 ± 24.8 |
-| staffing 120% | swarmshift | 3209.3 ± 288.0 | 1116.4 ± 50.2 | 74.8 ± 3.3 | 122.2 ± 11.9 |
+| staffing 120% | swarmshift | 3210.6 ± 283.1 | 841.0 ± 53.5 | 73.7 ± 3.3 | 122.6 ± 12.7 |
 
 Reproduce: `swarmshift grid --suite sensitivity --seeds 0-9`
 
@@ -239,11 +239,11 @@ Swarmshift with every model against Swarmshift with one switched off, each KPI p
 
 | Model | Idle while work waits (KPI 1) | Blocked in aisles (KPI 2) | Orders on their truck (KPI 3) | Wrong-location picks (KPI 4) | Verdict |
 | --- | --- | --- | --- | --- | --- |
-| Task-arrival forecaster | +1.4% (1 of 10 seeds better, 9 worse) | -3.4% (8 of 10 seeds better, 2 worse) | +2.7 pts (10 of 10 seeds better, 0 worse) | +5.2% (0 of 10 seeds better, 10 worse) | dropped: more idle time on 9 of 10 seeds |
-| Task-time model | +0.1% (4 of 10 seeds better, 6 worse) | -0.3% (6 of 10 seeds better, 4 worse) | +0.0 pts (3 of 10 seeds better, 1 worse) | -0.1% (6 of 10 seeds better, 3 worse) | dropped: no headline KPI better on 8 of 10 seeds |
-| Scan anomaly detector | +0.3% (6 of 10 seeds better, 4 worse) | -19.8% (10 of 10 seeds better, 0 worse) | +3.2 pts (10 of 10 seeds better, 0 worse) | -37.7% (10 of 10 seeds better, 0 worse) | kept: less blocked time on 10 of 10 seeds, more orders on time on 10 of 10 seeds, fewer wrong-location picks on 10 of 10 seeds |
-| Tuned parameters | +0.4% (3 of 10 seeds better, 7 worse) | -1.1% (6 of 10 seeds better, 4 worse) | +4.1 pts (10 of 10 seeds better, 0 worse) | +7.4% (0 of 10 seeds better, 10 worse) | dropped: more wrong-location picks on 10 of 10 seeds |
-| Every model, against rules only | +0.8% (2 of 10 seeds better, 8 worse) | -18.3% (10 of 10 seeds better, 0 worse) | +5.2 pts (10 of 10 seeds better, 0 worse) | -35.5% (10 of 10 seeds better, 0 worse) |  |
+| Task-arrival forecaster | -0.5% (6 of 10 seeds better, 4 worse) | -1.6% (6 of 10 seeds better, 4 worse) | +3.0 pts (10 of 10 seeds better, 0 worse) | +6.5% (0 of 10 seeds better, 10 worse) | dropped: more wrong-location picks on 10 of 10 seeds |
+| Task-time model | +0.2% (1 of 10 seeds better, 9 worse) | -0.2% (5 of 10 seeds better, 5 worse) | -0.0 pts (1 of 10 seeds better, 2 worse) | -0.2% (7 of 10 seeds better, 3 worse) | dropped: more idle time on 9 of 10 seeds |
+| Scan anomaly detector | -0.6% (5 of 10 seeds better, 5 worse) | -22.4% (10 of 10 seeds better, 0 worse) | +3.5 pts (10 of 10 seeds better, 0 worse) | -37.3% (10 of 10 seeds better, 0 worse) | kept: less blocked time on 10 of 10 seeds, more orders on time on 10 of 10 seeds, fewer wrong-location picks on 10 of 10 seeds |
+| Tuned parameters | -2.4% (8 of 10 seeds better, 2 worse) | +15.2% (0 of 10 seeds better, 10 worse) | +4.7 pts (10 of 10 seeds better, 0 worse) | +8.5% (0 of 10 seeds better, 10 worse) | dropped: more blocked time on 10 of 10 seeds |
+| Every model, against rules only | -0.4% (4 of 10 seeds better, 6 worse) | -8.4% (9 of 10 seeds better, 1 worse) | +5.8 pts (10 of 10 seeds better, 0 worse) | -35.0% (10 of 10 seeds better, 0 worse) |  |
 
 Reproduce: `swarmshift grid --suite ablation --seeds 0-9`
 <!-- results:end -->

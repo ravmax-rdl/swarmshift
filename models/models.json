@@ -365,7 +365,7 @@
       "kept": true,
       "losses": {
         "blocked_min": 0,
-        "idle_min": 4,
+        "idle_min": 5,
         "on_time_share": 0,
         "wrong_location_picks": 0
       },
@@ -374,7 +374,7 @@
       "seeds": 10,
       "wins": {
         "blocked_min": 10,
-        "idle_min": 6,
+        "idle_min": 5,
         "on_time_share": 10,
         "wrong_location_picks": 10
       }
@@ -382,44 +382,8 @@
     "forecaster": {
       "kept": false,
       "losses": {
-        "blocked_min": 2,
-        "idle_min": 9,
-        "on_time_share": 0,
-        "wrong_location_picks": 10
-      },
-      "offline": true,
-      "reason": "dropped: more idle time on 9 of 10 seeds",
-      "seeds": 10,
-      "wins": {
-        "blocked_min": 8,
-        "idle_min": 1,
-        "on_time_share": 10,
-        "wrong_location_picks": 0
-      }
-    },
-    "task_times": {
-      "kept": false,
-      "losses": {
         "blocked_min": 4,
-        "idle_min": 6,
-        "on_time_share": 1,
-        "wrong_location_picks": 3
-      },
-      "offline": true,
-      "reason": "dropped: no headline KPI better on 8 of 10 seeds",
-      "seeds": 10,
-      "wins": {
-        "blocked_min": 6,
         "idle_min": 4,
-        "on_time_share": 3,
-        "wrong_location_picks": 6
-      }
-    },
-    "tuned": {
-      "kept": false,
-      "losses": {
-        "blocked_min": 4,
-        "idle_min": 7,
         "on_time_share": 0,
         "wrong_location_picks": 10
       },
@@ -428,7 +392,43 @@
       "seeds": 10,
       "wins": {
         "blocked_min": 6,
-        "idle_min": 3,
+        "idle_min": 6,
+        "on_time_share": 10,
+        "wrong_location_picks": 0
+      }
+    },
+    "task_times": {
+      "kept": false,
+      "losses": {
+        "blocked_min": 5,
+        "idle_min": 9,
+        "on_time_share": 2,
+        "wrong_location_picks": 3
+      },
+      "offline": true,
+      "reason": "dropped: more idle time on 9 of 10 seeds",
+      "seeds": 10,
+      "wins": {
+        "blocked_min": 5,
+        "idle_min": 1,
+        "on_time_share": 1,
+        "wrong_location_picks": 7
+      }
+    },
+    "tuned": {
+      "kept": false,
+      "losses": {
+        "blocked_min": 10,
+        "idle_min": 2,
+        "on_time_share": 0,
+        "wrong_location_picks": 10
+      },
+      "offline": true,
+      "reason": "dropped: more blocked time on 10 of 10 seeds",
+      "seeds": 10,
+      "wins": {
+        "blocked_min": 0,
+        "idle_min": 8,
         "on_time_share": 10,
         "wrong_location_picks": 0
       }
