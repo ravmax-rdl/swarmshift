@@ -30,6 +30,7 @@ class Records:
             self._true[b] = replace(layout.faces[a], sku=b)
             self._partner[a], self._partner[b] = b, a
         self._at = {face.id: sku for sku, face in self._true.items()}
+        self._recorded_at = {face.id: sku for sku, face in self._recorded.items()}
 
     @staticmethod
     def pairs(skus: list[str], k: int, rng: np.random.Generator | None) -> list[tuple[str, str]]:
@@ -47,6 +48,10 @@ class Records:
     def is_wrong(self, sku: str) -> bool:
         return self._recorded[sku].id != self._true[sku].id
 
+    def recorded_at(self, face_id: str) -> str | None:
+        """The SKU the records place at a face."""
+        return self._recorded_at.get(face_id)
+
     def sku_at(self, face_id: str) -> str:
         """The SKU truly at a face."""
         return self._at[face_id]
@@ -63,4 +68,5 @@ class Records:
         del self._partner[other]
         for s in (sku, other):
             self._recorded[s] = self._true[s]
+            self._recorded_at[self._true[s].id] = s
         return tuple(sorted((sku, other)))
