@@ -43,6 +43,11 @@ class SwarmshiftPolicy(PolicyBase):
     ) -> Route:
         return self.aisles.next_aisle(state, remaining)
 
+    def detour(
+        self, state: ObservedState, person: PersonView, aisle: str, remaining: tuple[str, ...]
+    ) -> Route | None:
+        return self.aisles.detour(state, aisle, remaining)
+
     def admit(self, state: ObservedState, person: PersonView, aisle: str, held_ms: int) -> int:
         return self.aisles.admit(state, aisle, held_ms)
 

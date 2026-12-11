@@ -12,7 +12,9 @@ Gates, highest priority first:
 A picker whose next aisle is not open visits the first open aisle on its list instead.
 With none open, it heads for the first and waits at the entry: at a closed gate for up to
 T_hold before going in anyway, so a full floor never deadlocks, and at a truck or back-out
-gate until it opens.
+gate until it opens. A picker held at an entry, because the gate closed on the way or a
+truck came, is sent on to the first aisle on its list that is open by then (spec §5.5); a
+list does that at most once per aisle.
 """
 
 from __future__ import annotations
@@ -52,6 +54,16 @@ class AisleController:
         if all(self.gate(state, a) == "closed" for a in remaining):
             return Route(first, f"all aisles at cap → wait at {first}")
         return Route(first, f"no aisle open → wait at {first}")
+
+    def detour(self, state: ObservedState, aisle: str, remaining: tuple[str, ...]) -> Route | None:
+        """A picker held at `aisle`'s entry: the first open aisle left on its list, which
+        it visits first, or None to keep waiting."""
+        if self.gate(state, aisle) == "open":
+            return None
+        for other in remaining:
+            if other != aisle and self.gate(state, other) == "open":
+                return Route(other, f"{self._why(state, aisle)} → {other} first")
+        return None
 
     def admit(self, state: ObservedState, aisle: str, held_ms: int) -> int:
         gate = self.gate(state, aisle)
