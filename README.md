@@ -57,7 +57,7 @@ The simulation now has every class of work in these figures: picks, replenishmen
   </picture>
 </p>
 
-**The aisle cap is a gate with a dial.** The dial at each aisle's entry counts the pickers checked in, and the boom drops when the count reaches the cap k\* (3 in Fig 3). A picker whose next aisle is closed has their list re-sequenced so that aisle comes later. In Fig 3, W12 was headed for A03, which is full, so W12 visits A05 first. If no other aisle is left, the picker waits at the entry for up to T_hold and is then let in.
+**The aisle cap is a gate with a dial.** The dial at each aisle's entry counts the pickers checked in, and the boom drops when the count reaches the cap k\* (3 in Fig 3). A picker whose next aisle is closed has their list re-sequenced so that aisle comes later. In Fig 3, W12 was headed for A03, which is full, so W12 visits A05 first. If no other aisle is left, the picker waits at the entry for up to T_hold and is then let in. A picker held at an entry, because a truck came or the gate closed on the way, goes on to an open aisle left on its list first.
 
 <p align="center">
   <picture>
@@ -130,7 +130,7 @@ Each run writes a self-contained event log: the layout, every move, wait, pick a
 The viewer can also open a log file you drop on the page, or `?log=<url>`.
 
 **What the viewer shows.**
-- **Replay:** the floor from above. Aisles turn amber at Swarmshift's cap of 3 people and red past it, gates show green, red or amber, and waiting tasks, trucks at the docks and overflow placements are marked. Above the floor, the KPIs so far. Click a worker, or pick one, for the reason card: why they got their task, from the scores the policy logged, with Swarmshift's threshold curves. The override cards list the supervisor's overrides, applied or rejected with the reason.
+- **Replay:** the floor from above. Aisles turn amber at Swarmshift's cap (2 people unless tuned) and red past it, gates show green, red or amber, and waiting tasks, trucks at the docks and overflow placements are marked. Above the floor, the KPIs so far. Click a worker, or pick one, for the reason card: why they got their task, from the scores the policy logged, with Swarmshift's threshold curves. The override cards list the supervisor's overrides, applied or rejected with the reason.
 - **Two runs on one clock:** `?run=peak-fifo-0&vs=peak-swarmshift-0`, or "Compare with" above the floor.
 - **Try another call:** with the run server up, pause, then drag a waiting task onto a worker, or a vehicle onto a dock. The server simulates the rest of the shift with that override, and the branch plays beside the original.
 - **KPI board** (`?view=board`): every scenario and policy from `summary.json`, against FIFO on the same seeds, labelled "in simulation, synthetic data".
