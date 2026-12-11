@@ -17,6 +17,7 @@ class SwarmshiftPolicy(PolicyBase):
     name = "swarmshift"
     params_model = SwarmshiftParams
     separates_trucks = True
+    live_lists = True  # handheld lists follow the latest records and hints (spec §5.5)
 
     def __init__(self, ctx: PolicyContext, config: BaseModel | None = None) -> None:
         super().__init__(ctx, config)
