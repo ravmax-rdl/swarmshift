@@ -506,6 +506,7 @@ That is 120 more runs, reported beside the main grid.
 **How (my call, 6 Dec), in the report and the README.**
 - `swarmshift report` prints the main suite's brief section first: the four fields for each of the two scenarios, the input read from the scenario file. For the ablation it prints what each model adds: every headline KPI with the model against without it, pooled over the scenarios as `swarmshift keep` pools them, with the seeds better and worse and the verdict from `models.json`.
 - The three summaries are committed in `results/`. They are a few hundred kB with no replay logs, so the rule that nothing large is committed (§5.9) still holds. `swarmshift report --readme results` prints the README's Results section from them.
+- **(11 Dec)** `swarmshift refresh` reruns them in one command, in the order the results depend on each other: the ablation, `swarmshift keep`, the main and sensitivity grids, the copy into `results/`, the README block (replaced between its markers), the notebook, and last the check the tests make. `--tune` retunes first; `--check` runs the check alone, for results made on another machine and copied back.
 - Tests hold the README to that output, and check each committed run's params hash against what the current data, parameters and models give it. A changed input therefore fails until the grid is rerun. A code change that alters behaviour shows in the golden logs instead, and regenerating them is the cue to rerun the results.
 
 ### 5.7 Machine learning
