@@ -16,7 +16,7 @@ import simpy
 
 from swarmshift.assumptions import Assumptions
 from swarmshift.demand.orders import velocity_order
-from swarmshift.floor.layout import Layout
+from swarmshift.floor.layout import Face, Layout
 from swarmshift.kpi.counters import KpiCounters
 from swarmshift.log.models import (
     FlagEvent,
@@ -223,11 +223,16 @@ class World:
                     ForecastRow(tuple(float(x) for x in row), actual[cls], baseline[cls])
                 )
 
+    def face_for(self, sku: str) -> Face:
+        """Where a pick of a SKU is sent now: a flagged SKU to where it was last scanned,
+        any other to its face in the records."""
+        hint = self.hints.get(sku)
+        return self._face[hint] if hint else self.records.recorded(sku)
+
     def route(self, task: PickTask) -> None:
         lines = []
-        for ln in task.lines:  # a flagged SKU goes to where it was last scanned
-            hint = self.hints.get(ln.sku)
-            face = self._face[hint] if hint else self.records.recorded(ln.sku)
+        for ln in task.lines:
+            face = self.face_for(ln.sku)
             lines.append(replace(ln, slot=face.slot, aisle=face.aisle, face=face.id))
         groups = group_by_aisle(s_shape_order(lines, self.layout))
         self.stops_by_aisle[task.id] = dict(groups)
@@ -578,11 +583,19 @@ class World:
     def _flag(self, scan: Scan, rule: bool, model: bool, score: float, tick_s: float) -> None:
         """A flagged scan: hint the SKU's picks to where it was scanned, if its record says
         otherwise, and queue one count of the face, unless one is queued for it already or
-        a count has fixed the record since the scan."""
+        a count has fixed the record since the scan.
+
+        The SKU the records place at the scanned face can't be there too, and the likeliest
+        place for it is the face the flagged SKU should have been at: wrong records are
+        most often two SKUs swapped. So that SKU is hinted there, unless it has a hint of
+        its own (spec §5.5)."""
         now = self.records.recorded(scan.sku).id
         hint = scan.location if scan.location != now else None
         if hint is not None:
             self.hints[scan.sku] = hint
+            displaced = self.records.recorded_at(scan.location)
+            if displaced is not None and displaced != scan.sku and displaced not in self.hints:
+                self.hints[displaced] = now
         fixed = scan.recorded != scan.location and now == scan.location
         count = None
         queued = self._count_of.get(scan.location)
