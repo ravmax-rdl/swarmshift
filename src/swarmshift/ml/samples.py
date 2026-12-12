@@ -20,12 +20,6 @@ class Samples:
     scans: list[Any] = field(default_factory=list)  # one row per SKU scan that arrived
     flow: list[Any] = field(default_factory=list)  # aisle occupancy and picks, per run
 
-    def extend(self, other: Samples) -> None:
-        self.forecast += other.forecast
-        self.tasks += other.tasks
-        self.scans += other.scans
-        self.flow += other.flow
-
 
 @dataclass(frozen=True)
 class Table:

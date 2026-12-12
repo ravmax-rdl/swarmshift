@@ -113,6 +113,28 @@ test("the first flag after a time", () => {
   expect(firstFlag(log, 900_001)).toBeNull();
 });
 
+test("scene 3 names the cap its run used", () => {
+  const scene = sceneById(3)!;
+  if (scene.kind !== "replay") throw new Error("scene 3 is a replay");
+  const params = {
+    orders_pct: 100,
+    policy: { k_star: 4 },
+    absent_pct: null,
+    scans_missing_pct: null,
+    overrides: null,
+    orders_file: null,
+    task_time_pct: null,
+    staff_pct: null,
+    models: null,
+    model_files: null,
+  };
+  const log = floorLog([{ type: "gate", t: 60_000, aisle: "A1", state: "closed" }], { params });
+  const timeline = buildTimeline(log);
+  const moment = scene.moment(log, timeline, buildFloorState(log, timeline))!;
+  expect(moment).toEqual({ t: 60_000, aisle: "A1", kStar: 4 });
+  expect(scene.callouts[0]!.text(moment)).toBe("Swarmshift caps each aisle at 4 pickers checked in.");
+});
+
 test("scene 4 calls out the first flag after it starts", () => {
   const scene = sceneById(4)!;
   if (scene.kind !== "replay") throw new Error("scene 4 is a replay");

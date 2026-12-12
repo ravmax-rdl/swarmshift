@@ -155,8 +155,10 @@ AISLE_RULE = """\
 
 Each aisle has a gate at its entry. It closes when the WMS sees k\\* pickers checked in, \
 and opens below that. A picker whose next aisle is closed has their list re-sequenced to \
-visit the first open aisle on it instead. With none open, they wait at the first for up \
-to T_hold and then go in anyway, so a full floor never deadlocks. First the rule on its \
+visit the first open aisle on it instead. A picker held at an entry, because the gate \
+closed on the way or a truck is in the aisle, goes on to an open aisle on their list \
+first. With none open, they wait at a closed gate for up to T_hold and then go in anyway, \
+so a full floor never deadlocks. First the rule on its \
 own, as in Fig 3 of the README, with the k\\* and T_hold this run used; then what it did \
 over the shift."""
 
