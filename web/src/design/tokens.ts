@@ -73,14 +73,6 @@ export function tokenColor(token: ColorToken, theme: Theme): number {
   return Number.parseInt(tokenHex(token, theme).slice(1), 16);
 }
 
-// The policies' colours, the same in every chart and pane label.
-export const POLICY_TOKEN: Record<string, ColorToken> = {
-  fifo: "viz-policy-fifo",
-  greedy: "viz-policy-greedy",
-  hungarian: "viz-policy-hungarian",
-  swarmshift: "viz-policy-swarmshift",
-};
-
 export const POLICY_NAME: Record<string, string> = {
   fifo: "FIFO",
   greedy: "Greedy",
