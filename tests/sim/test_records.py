@@ -47,3 +47,13 @@ def test_the_draw_depends_on_the_seed():
         return Records(load_layout(FLOOR), 0.05, np.random.default_rng(seed)).wrong()
 
     assert draw(0) == draw(0) and draw(0) != draw(1)
+
+
+def test_the_records_know_which_sku_they_place_at_a_face():
+    r = Records(docks_layout(), 0.3, np.random.default_rng(1))
+    a = r.wrong()[0]
+    b = r.sku_at(r.recorded(a).id)
+    assert r.recorded_at(r.recorded(a).id) == a  # a's record names b's true face
+    r.fix_at(r.recorded(a).id)
+    assert r.recorded_at(r.true(a).id) == a and r.recorded_at(r.true(b).id) == b
+    assert r.recorded_at("nowhere") is None

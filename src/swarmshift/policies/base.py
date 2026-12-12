@@ -111,6 +111,7 @@ class Policy(Protocol):
 
     # Trucks and pickers kept apart, and back-out (spec §5.5).
     separates_trucks: bool  # whether drivers look down the aisle before going in
+    live_lists: bool  # whether a list out on the floor follows the latest records and hints
     backout_after_s: float | None  # a picker blocked in an aisle this long backs out
 
     def admit_truck(self, state: ObservedState, aisle: str, held_ms: int) -> int:
@@ -124,6 +125,7 @@ class PolicyBase:
     name: ClassVar[str]
     params_model: ClassVar[type[BaseModel] | None] = None
     separates_trucks: ClassVar[bool] = False
+    live_lists: ClassVar[bool] = False  # a pick list stays as it was printed
     backout_after_s: float | None = None
 
     def __init__(self, ctx: PolicyContext, config: BaseModel | None = None) -> None:

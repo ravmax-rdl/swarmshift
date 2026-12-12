@@ -236,3 +236,53 @@ def test_every_model_on_twice_gives_the_same_bytes(tmp_path, policy):
     spec = RunSpec(scenario=all_wrong(tmp_path), policy=policy)
     first = run(spec, models=models).log.model_dump_json()
     assert run(spec, models=models).log.model_dump_json() == first
+
+
+def flag_at(world, sku: str, location: str) -> None:
+    """A rule flag on a pick scan of `sku` at `location`."""
+    recorded = world.records.recorded(sku).id
+    scan = Scan(0, "W01", "pick", location, sku, recorded, None, None, ())
+    world._flag(scan, True, False, 1.0, 0.0)
+
+
+def test_a_flag_also_hints_the_sku_it_displaced_to_the_vacated_face():
+    from support import bare_world
+
+    from swarmshift.sim.records import Records
+
+    world = bare_world(policy="swarmshift")
+    world.records = Records(world.layout, 0.3, np.random.default_rng(1))
+    x = world.records.wrong()[0]
+    g = world.records.true(x).id  # where x truly is: y's recorded face
+    y = world.records.recorded_at(g)
+    f = world.records.recorded(x).id  # x's recorded face, where y truly is
+    flag_at(world, x, g)
+    assert world.hints == {x: g, y: f}
+    assert world.face_for(y).id == world.records.true(y).id
+
+
+def test_the_displaced_hint_never_overrides_a_hint_of_its_own():
+    from support import bare_world
+
+    from swarmshift.sim.records import Records
+
+    world = bare_world(policy="swarmshift")
+    world.records = Records(world.layout, 0.3, np.random.default_rng(1))
+    x = world.records.wrong()[0]
+    g = world.records.true(x).id
+    y = world.records.recorded_at(g)
+    world.hints[y] = "A01.s00.L1"
+    flag_at(world, x, g)
+    assert world.hints[y] == "A01.s00.L1"
+
+
+def test_live_lists_save_wrong_location_picks(tmp_path, monkeypatch):
+    from swarmshift.policies.swarmshift import SwarmshiftPolicy
+
+    def wrong_picks() -> int:
+        spec = RunSpec(scenario=all_wrong(tmp_path), policy="swarmshift")
+        return run(spec, models=detecting()).log.summary.wrong_location_picks
+
+    live = wrong_picks()
+    monkeypatch.setattr(SwarmshiftPolicy, "live_lists", False)
+    assert live < wrong_picks()

@@ -360,6 +360,31 @@ def count_face(
         world.records.fix_at(face_id)
 
 
+def relocate(
+    world: World, owed: dict[str, list[PickLine]], remaining: list[str], searched: set[str]
+) -> None:
+    """Send each line still owed to the face the system knows for its SKU now, as a
+    handheld list would: a line whose SKU was flagged or recounted since the list was
+    printed joins its new aisle's lines, or that aisle joins the end of the list. An aisle
+    left with no lines drops off it. A line the picker has already found by searching
+    stays where they found it."""
+    for a in list(remaining):
+        keep = []
+        for ln in owed[a]:
+            face = world.face_for(ln.sku)
+            if face.id == ln.face or ln.sku in searched:
+                keep.append(ln)
+                continue
+            moved = replace(ln, slot=face.slot, aisle=face.aisle, face=face.id)
+            if face.aisle in remaining:
+                owed[face.aisle].append(moved)
+            else:
+                owed[face.aisle] = [moved]
+                remaining.append(face.aisle)
+        owed[a] = keep
+    remaining[:] = [a for a in remaining if owed[a]]
+
+
 def do_pick_task(world: World, person: PersonSpec, mover: Mover, task: PickTask) -> SimGen:
     """Walk the pick list aisle by aisle, in the order the policy routes it, then take the
     order to its staging lane, or back to the depot when there is no outbound."""
@@ -377,7 +402,10 @@ def do_pick_task(world: World, person: PersonSpec, mover: Mover, task: PickTask)
     remaining = list(world.aisle_order[task.id])
     owed = {a: list(world.stops_by_aisle[task.id][a]) for a in remaining}
     skipped: set[str] = set()  # aisles this list has detoured from, once each
+    searched: set[str] = set()  # SKUs this picker found by searching, where they found them
     while remaining:
+        if policy.live_lists:
+            relocate(world, owed, remaining, searched)
         route = policy.next_aisle(world.observed_state(), view(), tuple(remaining))
         if route.aisle not in remaining:
             raise ValueError(
@@ -450,6 +478,7 @@ def do_pick_task(world: World, person: PersonSpec, mover: Mover, task: PickTask)
         if left:  # backed out: the lines still owed here go to the end of the list
             owed[aisle.id] = [ln for ln in lines if ln.slot in left]
             remaining.append(aisle.id)
+        searched.update(ln.sku for ln in found)
         for ln in found:  # each joins its true aisle's owed lines, or that aisle joins the list
             if ln.aisle in remaining:
                 owed[ln.aisle].append(ln)
