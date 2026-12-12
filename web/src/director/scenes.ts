@@ -95,18 +95,24 @@ export const SCENES: Scene[] = [
     title: "The aisle cap holds entry to a full aisle",
     runs: ["peak-swarmshift-0"],
     anchorRun: 0,
-    moment: (log) => firstGateClosed(log),
+    moment: (log, _timeline, floor) => {
+      const closed = firstGateClosed(log);
+      return closed && { ...closed, kStar: floor.kStar };
+    },
     leadMs: 20_000,
     speed: 10,
     frameAisle: true,
     select: false,
     aside: "flow",
     callouts: [
-      { from: -20_000, text: () => "Swarmshift caps each aisle at 3 pickers checked in." },
+      {
+        from: -20_000,
+        text: (m) => `Swarmshift caps each aisle at ${m.kStar ?? DEFAULT_K_STAR} pickers checked in.`,
+      },
       {
         from: 0,
         text: (m) =>
-          `${m.aisle} reaches the cap and its gate closes: the next picker waits at the gate or takes other work.`,
+          `${m.aisle} reaches the cap and its gate closes: the next picker headed there visits another aisle on their list first.`,
       },
     ],
   },

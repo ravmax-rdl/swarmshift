@@ -17,6 +17,7 @@ export interface Moment {
   hint?: string | null;
   flag?: Moment; // a second moment in the same scene: the first flag after it starts
   forecasts?: boolean; // the run logged forecasts, so the replay shows the forecast strip
+  kStar?: number; // the cap the run used
 }
 
 export interface Callout {
