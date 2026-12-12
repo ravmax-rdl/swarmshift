@@ -239,7 +239,7 @@ def _cmd_tune(args: argparse.Namespace) -> int:
     print(f"best of {got['trials']} trials: {got['best']:.4f}, defaults {got['default_value']:.4f}")
     print(
         f"on seeds {check['seeds']}: best {check['best']:.4f} against the defaults' "
-        f"{check['defaults']:.4f}, {verdict} (FIFO scores 2; models on: {models})"
+        f"{check['defaults']:.4f}, {verdict} (FIFO scores 3; models on: {models})"
     )
     print(f"wrote {args.models_dir} (in simulation, synthetic data)")
     return 0
