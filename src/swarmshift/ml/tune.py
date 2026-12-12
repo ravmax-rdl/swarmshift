@@ -5,8 +5,9 @@ models that passed their offline tests switched on. Its value, lower is better, 
 over the scenarios of (idle / FIFO idle) + (blocked / FIFO blocked) + (wrong-location picks
 / FIFO's) - (on-time share - FIFO on-time share) / 5 points, each scenario taken as its
 seeds' mean and each FIFO denominator at least 1 minute or 1 pick. FIFO itself scores 3.
-Wrong-location picks joined on 11 Dec: without them the search traded them away (spec §5.7). The sampler is TPE with seed 0 and the defaults are
-trial 0, so the search is the same every time and starts from where the rules stand.
+Wrong-location picks joined on 11 Dec: without them the search traded them away (spec §5.7).
+The sampler is TPE with seed 0 and the defaults are trial 0, so the search is the same
+every time and starts from where the rules stand.
 
 The offline test: the best trial must beat the defaults on the check seeds, which the search
 never saw. The manifest's `tuned` section records both values and whether it passed.
