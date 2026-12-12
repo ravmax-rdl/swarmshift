@@ -44,7 +44,7 @@ Machine-learning models forecast the next 30 minutes of work, predict task times
 
 ## How it works
 
-The simulation now has every class of work in these figures: picks, replenishment, putaway, unloading, loading and cycle counts. Fig 5's driver's check works today, and so do the missed scans it exists for: on `scans20`, where 20% of scans go missing, it caught 15 pickers the data missed (seed 0). The [Status](#status) table says which parts work today.
+The simulation now has every class of work in these figures: picks, replenishment, putaway, unloading, loading and cycle counts. Fig 5's driver's check works today, and so do the missed scans it exists for: on `scans20`, where 20% of scans go missing, it caught 12 pickers the data missed (seed 0). The [Status](#status) table says which parts work today.
 
 **Aisles are single file.** Each aisle is a one-way lane of slots, one per bay, and a picker stopped at a face blocks everyone behind them (Fig 1). Blocking isn't a formula we chose. It comes out of the simulation, so the throughput curve and the best cap are results we measure.
 
@@ -57,7 +57,7 @@ The simulation now has every class of work in these figures: picks, replenishmen
   </picture>
 </p>
 
-**The aisle cap is a gate with a dial.** The dial at each aisle's entry counts the pickers checked in, and the boom drops when the count reaches the cap k\* (3 in Fig 3). A picker whose next aisle is closed has their list re-sequenced so that aisle comes later. In Fig 3, W12 was headed for A03, which is full, so W12 visits A05 first. If no other aisle is left, the picker waits at the entry for up to T_hold and is then let in. A picker held at an entry, because a truck came or the gate closed on the way, goes on to an open aisle left on its list first.
+**The aisle cap is a gate with a dial.** The dial at each aisle's entry counts the pickers checked in, and the boom drops when the count reaches the cap k\* (3 in Fig 3; runs use 2 unless the tuning is kept). A picker whose next aisle is closed has their list re-sequenced so that aisle comes later. In Fig 3, W12 was headed for A03, which is full, so W12 visits A05 first. A picker held at an entry, because the gate closed on the way or a truck is working the aisle, goes on to an open aisle left on their list and comes back later, at most once per aisle. With no other aisle left, a picker at a closed gate waits for up to T_hold (none by default) and goes in, and a picker at a truck waits until it leaves.
 
 <p align="center">
   <picture>
@@ -86,6 +86,8 @@ In Fig 4, the bench is the real floor and the table behind it is the reported pi
   </picture>
 </p>
 
+**Pick lists follow what the scans show.** Some SKUs are not where the records say. When a scan shows one at another face, Swarmshift notes the face as a hint and queues a count there. It also hints the SKU the records placed at that face to the face the first one left, since in this simulation wrong records are swapped pairs; on a real floor that guess holds only for swaps. A picker's list is a handheld list, not a printout: each time they set off for an aisle, every line still owed goes to the face the system knows now. The baselines pick from the list as printed.
+
 **Honest baselines.** Swarmshift runs against three other policies on the same seeds:
 - FIFO: today's practice, with a fixed role per person and the oldest task first;
 - greedy nearest-task;
@@ -106,7 +108,7 @@ uv sync
 uv run swarmshift demo
 ```
 
-If `runs/` is empty, `demo` first runs the peak day and the 20%-missing-scans day under all four policies at seed 0 (8 runs, about 15 s on 4 cores), with their `summary.json`. It then serves the replay viewer at http://127.0.0.1:8000 and opens it. A later release will ship the viewer already built, so reviewers won't need bun. Without the viewer, `demo` serves the API only and says so.
+If `runs/` is empty, `demo` first runs the peak day and the 20%-missing-scans day under all four policies at seed 0 (8 runs, about 25 s on 4 cores), with their `summary.json`. It then serves the replay viewer at http://127.0.0.1:8000 and opens it. A later release will ship the viewer already built, so reviewers won't need bun. Without the viewer, `demo` serves the API only and says so.
 
 **Run your own scenario.** Under the replay, a form runs a new shift: choose a scenario, policy, seed and order volume (50–200% of the scenario's, so "30% more orders" is 130). The server simulates it, usually in a few seconds, and the viewer opens the new run. The hosted link has the same form.
 
@@ -119,7 +121,7 @@ Each run writes a self-contained event log: the layout, every move, wait, pick a
 | `swarmshift grid [--suite main\|sensitivity\|ablation] [--runs runs] [--seeds 0-9] [--workers N]` | Run the 240-run grid (six scenarios, four policies, seeds 0 to 9) in parallel into `summary.json`, with the 24 seed-0 logs and `index.json`; `--suite sensitivity` runs the 120-run sensitivity check into `sensitivity.json`, and `--suite ablation` the 420-run ablation into `ablation.json` (Swarmshift with all four models, with each switched off in turn, and with none); `--scenario` and `--policy` narrow it |
 | `swarmshift train [--seeds 100-149] [--workers N]` | Rebuild the forecaster, the task-time model and the anomaly detector from FIFO runs on the training seeds, test each against its simpler alternative on seeds 0 to 9, measure flow against density on `peak`, and write it all to `models/` |
 | `swarmshift tune [--trials 200] [--seeds 120-127] [--check-seeds 102-111]` | Search Swarmshift's parameters with Optuna against FIFO, with the defaults as the first trial, and check the best on seeds the search never saw |
-| `swarmshift keep runs/ablation.json` | Keep each model that passed its offline test and won on 8 of 10 test seeds in the ablation, and write the verdicts to `models/models.json` |
+| `swarmshift keep runs/ablation.json` | Keep each model that passed its offline test, won on 8 of 10 test seeds on one KPI in the ablation and lost on 8 of 10 on none, and write the verdicts to `models/models.json` |
 | `swarmshift report FILE [--wage-lkr X]` | Print a grid summary's tables in markdown: mean ± sd (min to max) over seeds, each policy against FIFO, the targets, and the command that reproduces each table. The main suite's report opens with the brief's two test scenarios and their four fields; the ablation's, with what each model adds and its verdict. `--wage-lkr` prices overtime as a labelled assumption |
 | `swarmshift report --readme results` | Print this README's [Results](#results) section from the three summaries in `results/` |
 | `swarmshift refresh [--tune] [--workers N] [--check]` | Rerun the results in one go: the ablation, `keep`, the main and sensitivity grids, the summaries copied into `results/`, this README's Results section and the notebook, then check them all against the current inputs; `--tune` retunes first (hours), and `--check` only checks |
@@ -256,14 +258,14 @@ Reproduce: `swarmshift grid --suite ablation --seeds 0-9`
 | Replay viewer (React and PixiJS): floor with occupancy, tasks and trucks, playback, KPI tiles, dispatcher, reason card, override cards, KPI board, two runs on one clock, branching, director scenes, light and dark themes, phone layout | Working, with unit and end-to-end browser tests |
 | Local API, `serve` and `demo` | Working |
 | CI on Linux and Windows; deploys to Cloudflare Pages and a Hugging Face Space | Written; deploys switch on once the accounts are set up |
-| Greedy and Hungarian baselines; Swarmshift's aisle cap and dispatcher, with due times | Working, covered by tests; the viewer shows each aisle's gate |
+| Greedy and Hungarian baselines; Swarmshift's aisle cap with detours at a held gate, and its dispatcher, with due times | Working, covered by tests; the viewer shows each aisle's gate |
 | Docks, bulk reserve, overflow slots and the vehicle pool; replenishment, inbound unloading and putaway, outbound loading with truck cut-offs, the cycle-count sweep | Working on the `tiny-full` and `peak` scenarios; the viewer draws vehicles and riders |
 | Time separation, the driver's check and back-out (Swarmshift only) | Working; tests check that trucks and pickers never share an aisle under Swarmshift |
-| Scans and what the system learns from them, wrong stock records and the counts that fix them, duplicate scans and count mismatches, breakdowns, absences, breaks, temporary staff and supervisor overrides | Working, with every fault at its bound tested under each policy; the viewer shows breaks, searches, down vehicles and absences |
+| Scans and what the system learns from them, wrong stock records and the counts that fix them, Swarmshift's pick lists following the latest records and hints, duplicate scans and count mismatches, breakdowns, absences, breaks, temporary staff and supervisor overrides | Working, with every fault at its bound tested under each policy; the viewer shows breaks, searches, down vehicles and absences |
 | Orders shaped by UCI Online Retail II, volume calibration, all eight scenarios and the CSV order import; Swarmshift's reserve pool, fairness limits and overflow placer | Working, covered by tests |
 | The grid runner, `summary.json`, the report and the sensitivity check | Working, covered by tests; the deploy runs the grid for the hosted viewer |
 | Running a new scenario from the viewer (`POST /api/runs`, a run form, order volume) | Working locally, with API and browser tests; hosted once the deploys are on |
-| Forecaster, task-time model, scan anomaly detector, Optuna tuning; each kept only if a test shows a gain | Working, committed in `models/`. All three trained models pass their offline tests (forecaster error 2.2 against 9.1 for the moving average; task times 73 s against 92 s for standard times; rule plus detector find 97% of injected scan errors, the rule alone 76%). Tuning passes its own: its best trial beats the defaults on unseen seeds. The ablation keeps the anomaly detector alone (less blocked time, more orders on time and fewer wrong-location picks on 10 of 10 test seeds). The tuned parameters add on-time orders but more wrong-location picks, on 10 of 10 seeds each; the forecaster adds idle time and the task-time model shows no gain on 8 of 10. Runs leave those off |
+| Forecaster, task-time model, scan anomaly detector, Optuna tuning; each kept only if a test shows a gain | Working, committed in `models/`. All three trained models pass their offline tests (forecaster error 2.2 against 9.1 for the moving average; task times 73 s against 92 s for standard times; rule plus detector find 97% of injected scan errors, the rule alone 76%). Tuning passes its own: its best trial beats the defaults on unseen seeds. The ablation keeps the anomaly detector (less blocked time, more orders on time and fewer wrong-location picks on 10 of 10 test seeds) and the forecaster (less blocked time and more orders on time on 10 of 10). The tuned parameters cut idle and blocked time and add on-time orders, but add wrong-location picks on 9 of 10 seeds, and the task-time model shows no gain on 8 of 10. Runs leave those two off |
 | Test results for a normal and a stress scenario against FIFO, the full grid, the sensitivity check and the ablation; the step-by-step notebook | Working: see [Results](#results), from the summaries in `results/`, and `notebooks/rules_step_by_step.ipynb` |
 
 The full design is in [`docs/superpowers/specs`](docs/superpowers/specs/2026-11-29-swarmshift-prototype-design.md).
@@ -294,7 +296,7 @@ bunx playwright install chromium-headless-shell && bun run build && bun run e2e 
 
 If you change the simulation on purpose, regenerate the golden logs with `UPDATE_GOLDEN=1 uv run pytest tests/test_golden.py` and say why in the commit. Commits follow `type(scope): description`.
 
-Then refresh the results with one command (about 30 minutes on 4 cores; add `--tune` to retune first, which takes hours):
+Then refresh the results with one command (about 30 minutes on 4 cores; add `--tune` to retune first, about 8.5 hours more):
 
 ```sh
 uv run swarmshift refresh
@@ -334,8 +336,8 @@ Peak's order volume is a stress setting, not a measured season. The seasonality 
 
 | Scenario | What it is |
 | --- | --- |
-| `normal` | 18 pickers at normal volume |
-| `peak` | 24 pickers (6 of them temporary), 6 reach-truck and 4 forklift drivers, peak volume |
+| `normal` | 16 pickers and 2 counters at normal volume, with peak's drivers |
+| `peak` | 22 pickers (6 of them temporary), 2 counters, 6 reach-truck and 4 forklift drivers, peak volume |
 | `absent15` | peak with 15% of people absent, drawn per seed |
 | `scans20` | peak with 20% of scans missing |
 | `spike` | peak with orders at +60% for an hour from 10:30 |
