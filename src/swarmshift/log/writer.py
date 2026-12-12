@@ -66,4 +66,4 @@ def export_schema(path: Path, model: type[BaseModel] = RunLog) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     schema = model.model_json_schema(mode="serialization")
     _strip_property_titles(schema)
-    path.write_text(json.dumps(schema, indent=2, sort_keys=True) + "\n")
+    path.write_text(json.dumps(schema, indent=2, sort_keys=True) + "\n", encoding="utf-8")

@@ -82,7 +82,7 @@ def describe_input(name: str, seeds: list[int], scenarios_dir: Path = SCENARIOS)
     parts.append(_and(staff))
     orders = f"{spec.orders.lines_per_hour:g} order lines an hour"
     if spec.orders.demand is not None:
-        source = json.loads(Path(spec.orders.demand).read_text())["source"]
+        source = json.loads(Path(spec.orders.demand).read_text(encoding="utf-8"))["source"]
         orders = f"orders shaped on UCI's {source['dataset']} data at {orders}"
     for surge in spec.orders.surges:
         orders += (

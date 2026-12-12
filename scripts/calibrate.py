@@ -52,7 +52,7 @@ def measure(base: Path, lines_per_hour: float, pallets: int | None = None) -> fl
         if pallets is not None:
             child["inbound"] = {"pallets": pallets}
         path = Path(tmp) / f"{base.stem}-probe.yaml"
-        path.write_text(yaml.safe_dump(child))
+        path.write_text(yaml.safe_dump(child), encoding="utf-8")
         with ProcessPoolExecutor(max_workers=os.cpu_count()) as pool:
             shares = list(pool.map(_one, [(str(path), s, pickers) for s in SEEDS]))
     return sum(shares) / len(shares)
@@ -83,7 +83,7 @@ def main() -> int:
         if not OUT.exists():
             print("calibrate normal first", file=sys.stderr)
             return 1
-        normal = json.loads(OUT.read_text())["normal"]["lines_per_hour"]
+        normal = json.loads(OUT.read_text(encoding="utf-8"))["normal"]["lines_per_hour"]
         busy = measure(PEAK, normal * args.factor, round(pallets * args.factor))
         print(f"peak at {args.factor}x normal: {normal * args.factor:.0f} lines/h, {busy:.1%} busy")
         return 0
@@ -101,7 +101,7 @@ def main() -> int:
         "peak": None,
     }
     if not PORT.exists():
-        OUT.write_text(json.dumps(result, indent=1) + "\n")
+        OUT.write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")
         print(f"{PORT} is missing: type the CBSL port table into it, then run this again")
         return 0
     factor = peak_factor(PORT)
@@ -116,7 +116,7 @@ def main() -> int:
         "busy": round(peak_busy, 4),
         "bisection": peak_tried,
     }
-    OUT.write_text(json.dumps(result, indent=1) + "\n")
+    OUT.write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")
     print(
         f"normal {lines} lines/h ({busy:.1%} busy); peak {peak_lines} lines/h, "
         f"{peak_lines / lines:.2f}x normal ({peak_busy:.1%} busy), inbound {peak_pallets} "

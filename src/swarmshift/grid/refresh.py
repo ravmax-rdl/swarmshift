@@ -44,14 +44,14 @@ def readme_block(text: str) -> str:
 
 def paste_readme(readme: Path, block: str) -> bool:
     """Put `block` between the README's results markers. True when the README changed."""
-    text = readme.read_text()
+    text = readme.read_text(encoding="utf-8")
     readme_block(text)  # the markers are there, once each
     head, rest = text.split(START)
     _, tail = rest.split(END)
     new = f"{head}{START}\n{block.strip(chr(10))}\n{END}{tail}"
     if new == text:
         return False
-    readme.write_text(new)
+    readme.write_text(new, encoding="utf-8")
     return True
 
 
@@ -94,7 +94,7 @@ def problems(results: Path, readme: Path, models_dir: Path) -> list[str]:
         loaded["main"], loaded["sensitivity"], loaded["ablation"], verdicts=verdicts
     )
     try:
-        current = readme_block(readme.read_text()) == expected
+        current = readme_block(readme.read_text(encoding="utf-8")) == expected
     except (OSError, ValueError) as exc:
         found.append(f"{readme}: {exc}")
     else:

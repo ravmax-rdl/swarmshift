@@ -56,7 +56,7 @@ def models_code(names: Iterable[str]) -> str:
 
 def read_manifest(models_dir: Path = MODELS_DIR) -> dict:
     path = Path(models_dir) / MANIFEST
-    return json.loads(path.read_text()) if path.is_file() else {}
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
 
 
 def rounded(value: Any) -> Any:
@@ -76,7 +76,7 @@ def update_manifest(models_dir: Path, section: str, value: Any) -> None:
     manifest = read_manifest(models_dir)
     manifest[section] = rounded(value)
     text = json.dumps(manifest, indent=2, sort_keys=True) + "\n"
-    (models_dir / MANIFEST).write_text(text)
+    (models_dir / MANIFEST).write_text(text, encoding="utf-8")
 
 
 def _tuned_params(models_dir: Path) -> dict[str, float] | None:

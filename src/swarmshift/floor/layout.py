@@ -243,5 +243,5 @@ def _add_areas(spec: LayoutSpec, layout: Layout, back_y: float) -> list[tuple[st
 
 
 def load_layout(path: Path) -> Layout:
-    spec = LayoutSpec.model_validate(yaml.safe_load(Path(path).read_text()))
+    spec = LayoutSpec.model_validate(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
     return build_layout(spec)

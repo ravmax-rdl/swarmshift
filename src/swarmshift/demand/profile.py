@@ -33,4 +33,4 @@ class DemandProfile(BaseModel):
 
 
 def load_profile(path: Path) -> DemandProfile:
-    return DemandProfile.model_validate_json(Path(path).read_text())
+    return DemandProfile.model_validate_json(Path(path).read_text(encoding="utf-8"))

@@ -132,5 +132,5 @@ def build(zip_path: Path = UCI_ZIP, out: Path = PROFILE) -> DemandProfile:
         raise FileNotFoundError(f"{zip_path} is missing: run `swarmshift data fetch` first")
     profile = build_profile(read_workbook(zip_path), source=uci_source(zip_path))
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(profile.model_dump_json(indent=1) + "\n")
+    out.write_text(profile.model_dump_json(indent=1) + "\n", encoding="utf-8")
     return profile

@@ -47,7 +47,7 @@ def busy_share(log: RunLog, people: Collection[str]) -> float:
 
 
 def peak_factor(path: Path) -> float:
-    raw = yaml.safe_load(Path(path).read_text())
+    raw = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
     months = sorted((str(m["month"]), float(m["teu"])) for m in raw["months"])
     years_months = [(int(m[:4]), int(m[5:7])) for m, _ in months]
     index = [y * 12 + m for y, m in years_months]

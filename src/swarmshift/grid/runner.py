@@ -200,5 +200,5 @@ def write_summary(summary: GridSummary, path: Path) -> None:
     """Write the summary whole or not at all."""
     path = Path(path)
     tmp = path.with_name(f".{path.name}.tmp")
-    tmp.write_text(dump_summary(summary))
+    tmp.write_text(dump_summary(summary), encoding="utf-8")
     os.replace(tmp, path)

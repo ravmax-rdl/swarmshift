@@ -259,7 +259,7 @@ def _check_floor(spec: ScenarioSpec) -> None:
     """The floor must have what the scenario's work needs: its docks, a parking area for
     vehicles (it comes with the docks), bulk reserve for replenishment, and room for the
     free reserve positions."""
-    raw = yaml.safe_load(spec.layout.read_text())
+    raw = yaml.safe_load(spec.layout.read_text(encoding="utf-8"))
     name = raw.get("name", spec.layout.stem)
     docks = {f"D{k + 1}" for k in range(int(raw.get("docks", 0)))}
     reserve = int(raw.get("reserve_locations", 0)) * int(raw.get("reserve_positions", 0))
@@ -334,7 +334,7 @@ def _read(path: Path, chain: tuple[Path, ...] = ()) -> tuple[dict, list[Path]]:
         raise ValueError(f"scenarios extend each other in a cycle: {names}")
     if chain and not path.exists():
         raise ValueError(f"{chain[-1].name} extends {path.name}, which does not exist")
-    raw = yaml.safe_load(path.read_text()) or {}
+    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     for keys in PATH_KEYS:
         section = raw
         for key in keys[:-1]:
