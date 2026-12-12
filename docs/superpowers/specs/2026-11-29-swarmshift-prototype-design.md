@@ -550,6 +550,7 @@ That is 120 more runs, reported beside the main grid.
 **Optuna objective**
 - The mean over the six scenarios of (idle ÷ FIFO idle) + (blocked ÷ FIFO blocked) − (cut-off share − FIFO cut-off share) ÷ 5 percentage points **(my call)**.
 - **(11 Dec)** Plus wrong-location picks ÷ FIFO's wrong-location picks. Without that term the search of 10 Dec traded them away: its best trial added 4.1 on-time points and 7.4% more wrong-location picks, and `keep` dropped it.
+- **Measured (12 Dec).** The search with the new term passes its check (seeds 102 to 111: −0.533 against the defaults' 0.618). `keep` still drops it: on `peak`, test seeds 0 to 9, the tuned values took idle from −20.3% to −23.2% against FIFO, blocked from −33.8% to −44.8% and on-time from +8.8 to +15.5 points, but wrong-location picks from −55.0% to −52.7%, worse on 9 of 10 seeds. The term weighs the six scenarios' means, so a search can still trade `peak`'s wrong picks for gains elsewhere. The keep rule is not changed to let it through: it runs on the test seeds, and loosening it after seeing them would be choosing on them.
 - Budget of about 200 trials **(my call)**.
 
 **Measured k\*.** Throughput against occupancy is measured for each aisle in FIFO runs. That measured flow-density curve is plotted in the notebook and in scene 3, next to the k\* that Optuna picked. **(6 Dec)** `swarmshift train` measures it on the `peak` training runs: the time each aisle spends at each number of people on foot, and the picks made at it. The peak is taken over levels seen for at least one aisle-hour.
@@ -943,7 +944,7 @@ Added on 6 Dec, in the ML plan: how runs switch models and name them; the foreca
 
 Added on 6 Dec, in the results plan: the stress scenario; the brief's four fields and the table of what each model adds, in the report; the committed summaries and the README's generated Results section; and how the notebook is built (§5.3, §5.6, §5.11).
 
-Added on 11 Dec, in the targets plan: `swarmshift refresh` (§5.6); detours at a held gate, and k\* 2 with no hold as the defaults; live lists and the displaced SKU's hint (§5.5).
+Added on 11 Dec, in the targets plan: `swarmshift refresh` (§5.6); detours at a held gate, and k\* 2 with no hold as the defaults; live lists and the displaced SKU's hint (§5.5); wrong-location picks in the tuning objective (§5.7).
 
 Also left to the builder: the exact pydantic field names, the internal structure of the SimPy processes, the viewer's component structure, and the visual details within the Figure 3 palette.
 
