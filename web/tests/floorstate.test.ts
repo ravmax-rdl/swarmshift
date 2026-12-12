@@ -38,7 +38,7 @@ test("the cap is the run's k_star, or Swarmshift's default for runs without one"
   expect(stateOf([]).kStar).toBe(DEFAULT_K_STAR);
   const params = {
     orders_pct: 100,
-    policy: { k_star: 2 },
+    policy: { k_star: 4 },
     absent_pct: null,
     scans_missing_pct: null,
     overrides: null,
@@ -46,7 +46,7 @@ test("the cap is the run's k_star, or Swarmshift's default for runs without one"
     task_time_pct: null,
     staff_pct: null,
   };
-  expect(stateOf([], { params }).kStar).toBe(2);
+  expect(stateOf([], { params }).kStar).toBe(4);
 });
 
 test("a task waits from creation until it is assigned, cancelled or done", () => {

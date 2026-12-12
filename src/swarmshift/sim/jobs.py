@@ -261,6 +261,49 @@ def enter_aisle(world: World, person: PersonSpec, mover: Mover, aisle: Aisle) ->
     mover.end_wait()
 
 
+def enter_pick_aisle(
+    world: World,
+    person: PersonSpec,
+    mover: Mover,
+    aisle: Aisle,
+    remaining: list[str],
+    skipped: set[str],
+) -> SimGen:
+    """`enter_aisle` for a pick list: while the picker is held at the entry, the policy may
+    send them to another aisle on the list first. A list detours from each aisle at most
+    once, so a picker never bounces between two gates. Returns the aisle entered."""
+    env = world.env
+    while True:
+        yield from mover.walk_open(aisle.entry)
+        arrived_ms = world.now_ms()
+        view = PersonView(
+            id=person.id, licences=frozenset(person.licences), role=person.role, node=mover.node
+        )
+        detour = None
+        while hold_ms := world.policy.admit(
+            world.observed_state(), view, aisle.id, world.now_ms() - arrived_ms
+        ):
+            if aisle.id not in skipped:
+                detour = world.policy.detour(
+                    world.observed_state(), view, aisle.id, tuple(remaining)
+                )
+                if detour is not None:
+                    if detour.aisle not in remaining or detour.aisle == aisle.id:
+                        raise ValueError(
+                            f"policy {world.policy.name} detoured {person.id} to "
+                            f"{detour.aisle}, which is not another aisle on its list "
+                            f"{tuple(remaining)}"
+                        )
+                    break
+            mover.start_wait("gate")
+            yield env.any_of([world.floor_changed(), env.timeout(hold_ms / 1000)])
+        mover.end_wait()
+        if detour is None:
+            return aisle
+        skipped.add(aisle.id)
+        aisle = world.layout.aisle(detour.aisle)
+
+
 def do_count(world: World, person: PersonSpec, mover: Mover, task: CountTask) -> SimGen:
     """Count a list's faces front to back in one pass of the aisle, then go back."""
     layout, count_s = world.layout, world.assumptions.count_time_s
@@ -333,6 +376,7 @@ def do_pick_task(world: World, person: PersonSpec, mover: Mover, task: PickTask)
     )
     remaining = list(world.aisle_order[task.id])
     owed = {a: list(world.stops_by_aisle[task.id][a]) for a in remaining}
+    skipped: set[str] = set()  # aisles this list has detoured from, once each
     while remaining:
         route = policy.next_aisle(world.observed_state(), view(), tuple(remaining))
         if route.aisle not in remaining:
@@ -340,8 +384,9 @@ def do_pick_task(world: World, person: PersonSpec, mover: Mover, task: PickTask)
                 f"policy {policy.name} routed {person.id} to {route.aisle}, "
                 f"which is not on its list {tuple(remaining)}"
             )
-        aisle = layout.aisle(route.aisle)
-        yield from enter_aisle(world, person, mover, aisle)
+        aisle = yield from enter_pick_aisle(
+            world, person, mover, layout.aisle(route.aisle), remaining, skipped
+        )
         lines = owed[aisle.id]
         per_slot: dict[str, list[tuple[PickLine, float, bool]]] = defaultdict(list)
         for ln in lines:

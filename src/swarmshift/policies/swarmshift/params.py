@@ -1,4 +1,5 @@
-"""Swarmshift's parameters. Every default is untuned; Optuna tunes them in a later plan."""
+"""Swarmshift's parameters. The defaults are untuned, except k* and T_hold, set by hand on
+training seeds (spec §5.5); Optuna tunes them all (§5.7)."""
 
 from __future__ import annotations
 
@@ -19,8 +20,8 @@ class SwarmshiftParams(BaseModel):
     xi: float = Field(1.0, ge=0)  # threshold drop after doing a task of a class
     phi: float = Field(0.5, ge=0)  # threshold rise for the classes they didn't do
     travel_weight: float = Field(0.0, ge=0)  # lambda: seconds of age one second of travel costs
-    k_star: int = Field(3, ge=1)  # soft cap on pickers checked in to an aisle
-    t_hold_s: float = Field(60.0, ge=0)  # longest hold at a closed gate
+    k_star: int = Field(2, ge=1)  # soft cap on pickers checked in to an aisle
+    t_hold_s: float = Field(0.0, ge=0)  # longest hold at a closed gate
     t_backout_s: float = Field(90.0, ge=0)  # blocked this long in an aisle, back out
     heavy_cap: int = Field(3, ge=1)  # heavy tasks in a row before light work comes first
     reserve_size: int = Field(2, ge=0)  # R: counters kept counting while the floor is calm

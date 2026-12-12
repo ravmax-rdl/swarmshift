@@ -87,3 +87,26 @@ def test_only_swarmshift_separates_trucks_and_backs_out():
     fifo = get_policy("fifo", ctx())
     assert (fifo.separates_trucks, fifo.backout_after_s) == (False, None)
     assert fifo.admit_truck(state(occupancy={"A03": 5}), "A03", 0) == 0
+
+
+def test_a_picker_held_at_a_truck_gate_detours_to_an_open_aisle():
+    held = state(trucks={"A03": 1}, occupancy={"A05": 3})
+    assert ctl.detour(held, "A03", ("A03", "A05", "A07")) == Route(
+        "A07", "A03 truck gate → A07 first"
+    )
+
+
+def test_no_detour_from_an_open_gate_or_with_no_open_aisle_left():
+    assert ctl.detour(state(), "A03", ("A03", "A05")) is None
+    assert ctl.detour(state(occupancy={"A03": 3, "A05": 3}), "A03", ("A03", "A05")) is None
+    assert ctl.detour(state(backout={"A03"}), "A03", ("A03",)) is None
+
+
+def test_swarmshift_defaults_cap_at_two_and_never_hold_at_a_closed_gate():
+    from swarmshift.policies.swarmshift.params import SwarmshiftParams
+
+    p = SwarmshiftParams()
+    assert (p.k_star, p.t_hold_s) == (2, 0.0)
+    fresh = AisleController(p.k_star, p.t_hold_s)
+    assert fresh.gate(occ(A03=2), "A03") == "closed"
+    assert fresh.admit(occ(A03=2), "A03", 0) == 0  # the cap re-sequences, it never holds
