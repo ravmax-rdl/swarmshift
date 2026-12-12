@@ -8,8 +8,7 @@ runs were given; the result is Swarmshift's headline KPIs beside FIFO's, from th
 from __future__ import annotations
 
 import json
-import os
-from pathlib import Path
+from pathlib import Path, PurePath
 
 from swarmshift.assumptions import load_assumptions
 from swarmshift.floor.layout import load_layout
@@ -55,9 +54,15 @@ def _seeds(seeds: list[int]) -> str:
     return "seeds " + ", ".join(map(str, seeds))
 
 
-def _shown(path: Path) -> str:
-    rel = os.path.relpath(path)
-    return rel if not rel.startswith("..") else path.name
+def shown(path: PurePath, base: PurePath | None = None) -> str:
+    """A path as the report prints it: from the working folder, with forward slashes on every
+    system, so the README reads the same on Windows. A file outside it shows its name."""
+    base = Path.cwd() if base is None else base
+    full = path if path.is_absolute() else base / path
+    try:
+        return full.relative_to(base).as_posix()
+    except ValueError:
+        return full.name
 
 
 def describe_input(name: str, seeds: list[int], scenarios_dir: Path = SCENARIOS) -> str:
@@ -101,7 +106,7 @@ def describe_input(name: str, seeds: list[int], scenarios_dir: Path = SCENARIOS)
     parts.append(_seeds(seeds))
     return (
         "; ".join(parts)
-        + f". Every speed, time and rate is in `{_shown(Path(spec.assumptions))}`, labelled "
+        + f". Every speed, time and rate is in `{shown(Path(spec.assumptions))}`, labelled "
         "with its source or as an assumption."
     )
 

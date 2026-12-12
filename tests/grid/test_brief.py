@@ -1,6 +1,8 @@
 """The brief's two test scenarios (spec §5.3, §5.6): input, baseline, result and metric."""
 
-from swarmshift.grid.brief import brief_rows, describe_input
+from pathlib import PurePosixPath, PureWindowsPath
+
+from swarmshift.grid.brief import brief_rows, describe_input, shown
 from swarmshift.grid.metrics import METRICS
 from swarmshift.grid.report import render
 from swarmshift.grid.suites import BRIEF_SCENARIOS
@@ -107,3 +109,11 @@ def test_report_without_the_scenario_files_says_where_it_looked(tmp_path):
     assert "### Normal conditions" not in text
     assert f"The brief's inputs are read from the scenario files, and {tmp_path} has no " in text
     assert "## normal" in text  # the rest of the report still prints
+
+
+def test_a_shown_path_uses_forward_slashes_on_windows_too():
+    repo = PureWindowsPath(r"C:\repo")
+    assert shown(repo / "data" / "assumptions.yaml", repo) == "data/assumptions.yaml"
+    assert shown(PureWindowsPath(r"D:\elsewhere\assumptions.yaml"), repo) == "assumptions.yaml"
+    assert shown(PurePosixPath("/repo/data/a.yaml"), PurePosixPath("/repo")) == "data/a.yaml"
+    assert shown(PurePosixPath("/other/a.yaml"), PurePosixPath("/repo")) == "a.yaml"
