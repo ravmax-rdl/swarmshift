@@ -121,9 +121,11 @@ def test_header_records_assumptions_and_params_hash(tiny_log, tmp_path):
     assert run(RunSpec(scenario=TINY, seed=1)).log.header.params_hash != h.params_hash
     # Changing the scenario file's contents changes the hash, even under the same name.
     edited = tmp_path / "tiny.yaml"
-    text = TINY.read_text().replace("../layouts/", f"{Path('data/layouts').resolve()}/")
+    text = TINY.read_text(encoding="utf-8").replace(
+        "../layouts/", f"{Path('data/layouts').resolve()}/"
+    )
     text = text.replace("../assumptions.yaml", str(Path("data/assumptions.yaml").resolve()))
-    edited.write_text(text.replace("lines_per_hour: 120", "lines_per_hour: 121"))
+    edited.write_text(text.replace("lines_per_hour: 120", "lines_per_hour: 121"), encoding="utf-8")
     assert run(RunSpec(scenario=edited)).log.header.params_hash != h.params_hash
 
 
@@ -159,14 +161,16 @@ def test_a_base_change_changes_the_hash(tmp_path):
     from swarmshift.sim.engine import RunSpec, params_hash
 
     base = Path("data/scenarios/tiny.yaml").resolve()
-    raw = yaml.safe_load(base.read_text())
+    raw = yaml.safe_load(base.read_text(encoding="utf-8"))
     raw["layout"] = str((base.parent / raw["layout"]).resolve())
     raw["assumptions"] = str((base.parent / raw["assumptions"]).resolve())
-    (tmp_path / "base.yaml").write_text(yaml.safe_dump(raw))
-    (tmp_path / "c.yaml").write_text(yaml.safe_dump({"name": "c", "extends": "base.yaml"}))
+    (tmp_path / "base.yaml").write_text(yaml.safe_dump(raw), encoding="utf-8")
+    (tmp_path / "c.yaml").write_text(
+        yaml.safe_dump({"name": "c", "extends": "base.yaml"}), encoding="utf-8"
+    )
     before = params_hash(RunSpec(scenario=tmp_path / "c.yaml"))
     raw["shift"]["length_s"] = 1800
-    (tmp_path / "base.yaml").write_text(yaml.safe_dump(raw))
+    (tmp_path / "base.yaml").write_text(yaml.safe_dump(raw), encoding="utf-8")
     assert params_hash(RunSpec(scenario=tmp_path / "c.yaml")) != before
 
 

@@ -36,7 +36,7 @@ def test_committed_results_are_current(suite, monkeypatch):
 
 def test_readme_results_block_is_current(monkeypatch):
     monkeypatch.chdir(ROOT)
-    text = (ROOT / "README.md").read_text()
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
     assert text.count(START) == 1 and text.count(END) == 1
     block = text[text.index(START) + len(START) : text.index(END)].strip("\n") + "\n"
     verdicts = read_manifest(ROOT / "models").get("verdicts")

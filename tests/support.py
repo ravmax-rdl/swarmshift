@@ -106,12 +106,12 @@ def assumptions_with(tmp_path: Path, **values: float) -> Path:
     """A copy of the repo's assumptions with some plain values replaced."""
     import re
 
-    text = ASSUMPTIONS.read_text()
+    text = ASSUMPTIONS.read_text(encoding="utf-8")
     for key, value in values.items():
         text, n = re.subn(rf"^{key}: \{{value: [^,]+", f"{key}: {{value: {value}", text, flags=re.M)
         assert n == 1, f"no plain assumption {key}"
     path = tmp_path / "assumptions.yaml"
-    path.write_text(text)
+    path.write_text(text, encoding="utf-8")
     return path
 
 

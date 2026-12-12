@@ -65,7 +65,7 @@ def test_vehicles_are_agents_in_the_header(tmp_path):
 
     raw = {k: v for k, v in FULL.items() if k not in ("replenish", "inbound", "outbound", "counts")}
     path = tmp_path / "s.yaml"
-    path.write_text(yaml.safe_dump(raw))
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
     log = run(RunSpec(scenario=path)).log
     vehicles = [
         (a.id, a.kind, a.start_node, a.group) for a in log.header.agents if a.licences == []

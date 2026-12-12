@@ -34,14 +34,14 @@ SCENARIOS = Path("data/scenarios")
 
 def all_wrong(tmp_path: Path) -> Path:
     """tiny-full with every SKU's record swapped with another's."""
-    raw = yaml.safe_load((SCENARIOS / "tiny-full.yaml").read_text())
+    raw = yaml.safe_load((SCENARIOS / "tiny-full.yaml").read_text(encoding="utf-8"))
     for key in ("layout", "assumptions"):
         raw[key] = str((SCENARIOS / raw[key]).resolve())
     if raw.get("orders", {}).get("demand"):
         raw["orders"]["demand"] = str((SCENARIOS / raw["orders"]["demand"]).resolve())
     raw["assumptions"] = str(assumptions_with(tmp_path, wrong_location_share=1.0))
     path = tmp_path / "wrong.yaml"
-    path.write_text(yaml.safe_dump(raw))
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
     return path
 
 

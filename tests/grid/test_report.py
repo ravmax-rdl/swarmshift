@@ -108,7 +108,7 @@ def test_the_sensitivity_report_names_each_setting():
 
 def test_report_command_prints_the_tables(tmp_path, capsys):
     path = tmp_path / "summary.json"
-    path.write_text(dump_summary(summarize("main", COMMAND, peak_rows())))
+    path.write_text(dump_summary(summarize("main", COMMAND, peak_rows())), encoding="utf-8")
     assert main(["report", str(path), "--wage-lkr", "1500"]) == 0
     out = capsys.readouterr().out
     assert out.startswith("# ") and "LKR 1,500" in out
@@ -116,7 +116,7 @@ def test_report_command_prints_the_tables(tmp_path, capsys):
 
 def test_report_command_refuses_a_file_that_is_not_a_summary(tmp_path, capsys):
     path = tmp_path / "summary.json"
-    path.write_text(json.dumps({"runs": []}))
+    path.write_text(json.dumps({"runs": []}), encoding="utf-8")
     assert main(["report", str(path)]) == 2
     assert "is not a grid summary" in capsys.readouterr().err
 
@@ -197,11 +197,13 @@ def test_ablation_report_quotes_the_verdict():
 
 def test_report_command_reads_the_verdicts_for_an_ablation(tmp_path, capsys):
     path = tmp_path / "ablation.json"
-    path.write_text(dump_summary(summarize("ablation", ABLATION, ablation_rows())))
+    path.write_text(
+        dump_summary(summarize("ablation", ABLATION, ablation_rows())), encoding="utf-8"
+    )
     models = tmp_path / "models"
     models.mkdir()
     reason = "kept: fewer wrong-location picks on 2 of 2 seeds"
     verdicts = {"anomaly": {"kept": True, "reason": reason}}
-    (models / "models.json").write_text(json.dumps({"verdicts": verdicts}))
+    (models / "models.json").write_text(json.dumps({"verdicts": verdicts}), encoding="utf-8")
     assert main(["report", str(path), "--models-dir", str(models)]) == 0
     assert reason in capsys.readouterr().out

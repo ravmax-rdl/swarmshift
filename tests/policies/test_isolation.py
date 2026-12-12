@@ -16,5 +16,5 @@ def test_policies_never_import_sim_or_kpi():
     files = list(Path("src/swarmshift/policies").rglob("*.py"))
     assert files
     for f in files:
-        mods = imported_modules(ast.parse(f.read_text()))
+        mods = imported_modules(ast.parse(f.read_text(encoding="utf-8")))
         assert not any(m.startswith(("swarmshift.sim", "swarmshift.kpi")) for m in mods), f

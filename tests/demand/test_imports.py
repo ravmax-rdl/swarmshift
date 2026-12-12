@@ -18,7 +18,7 @@ def floor():
 
 def csv(tmp_path, text, name="orders.csv"):
     path = tmp_path / name
-    path.write_text(text)
+    path.write_text(text, encoding="utf-8")
     return path
 
 
@@ -155,7 +155,7 @@ def test_orders_file_is_in_the_header_and_hash(tmp_path):
     assert log.header.params.orders_file == f"orders.csv#{digest}"
     before = params_hash(RunSpec(scenario=FULL, orders_csv=path))
     assert before != params_hash(RunSpec(scenario=FULL))
-    path.write_text(path.read_text() + "Z,S0001,1,06:59\n")
+    path.write_text(path.read_text(encoding="utf-8") + "Z,S0001,1,06:59\n", encoding="utf-8")
     assert params_hash(RunSpec(scenario=FULL, orders_csv=path)) != before
     assert run(RunSpec(scenario=FULL)).log.header.params.orders_file is None
 

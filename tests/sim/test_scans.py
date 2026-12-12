@@ -15,7 +15,7 @@ def full_log(tmp_path, policy="fifo", assumptions=None, **changes):
     if assumptions is not None:
         raw["assumptions"] = str(assumptions)
     path = tmp_path / "s.yaml"
-    path.write_text(yaml.safe_dump(raw))
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
     return run(RunSpec(scenario=path, policy=policy)).log
 
 

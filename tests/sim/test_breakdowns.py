@@ -81,7 +81,7 @@ def breakdown_log(tmp_path, frm, until):
     raw["orders"] = {"lines_per_hour": 240, "lines_per_order": [1, 3]}  # replenishments
     raw["breakdowns"] = [{"vehicle": "RT1", "from": frm, "until": until}]
     path = tmp_path / "s.yaml"
-    path.write_text(yaml.safe_dump(raw))
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
     return run(RunSpec(scenario=path)).log
 
 

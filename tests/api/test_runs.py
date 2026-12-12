@@ -237,7 +237,8 @@ def test_a_branch_repeating_its_scenarios_overrides_is_named_as_without_them(run
     scenarios.mkdir()
     tiny = Path("data/scenarios/tiny.yaml").resolve()
     (scenarios / "tiny-scripted.yaml").write_text(
-        f"name: tiny-scripted\nextends: {tiny}\noverrides:\n  - {json.dumps(OVERRIDE)}\n"
+        f"name: tiny-scripted\nextends: {tiny}\noverrides:\n  - {json.dumps(OVERRIDE)}\n",
+        encoding="utf-8",
     )
     client = TestClient(create_app(runs, scenarios_dir=scenarios))
     body = {"scenario": "tiny-scripted", "overrides": [OVERRIDE]}

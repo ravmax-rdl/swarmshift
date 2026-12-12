@@ -103,7 +103,7 @@ def test_the_check_runs_the_values_the_manifest_stores(tmp_path, monkeypatch):
 
 
 def test_tune_keeps_the_other_sections_of_the_manifest(tmp_path):
-    (tmp_path / "models.json").write_text(json.dumps({"kept": ["task_times"]}))
+    (tmp_path / "models.json").write_text(json.dumps({"kept": ["task_times"]}), encoding="utf-8")
     small(tmp_path, trials=1)
     assert read_manifest(tmp_path)["kept"] == ["task_times"]
 

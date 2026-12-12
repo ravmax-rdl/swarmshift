@@ -18,7 +18,7 @@ def full_log(tmp_path, policy, orders=None, scans_missing=0.0, **params):
     raw = {**FULL, "people": EVERYONE, "orders": orders or FULL["orders"]}
     raw["scans_missing"] = scans_missing
     path = tmp_path / "s.yaml"
-    path.write_text(yaml.safe_dump(raw))
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
     return run(RunSpec(scenario=path, policy=policy, policy_params=params)).log
 
 

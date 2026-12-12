@@ -38,16 +38,16 @@ def count_log(tmp_path, people, per_task=None):
     raw = {k: v for k, v in FULL.items() if k not in ("replenish", "inbound", "outbound")}
     raw["people"] = people
     if per_task is not None:  # count lists of several locations instead of the default one
-        text = Path(FULL["assumptions"]).read_text()
+        text = Path(FULL["assumptions"]).read_text(encoding="utf-8")
         text = re.sub(
             r"count_list_locations: \{value: \d+",
             f"count_list_locations: {{value: {per_task}",
             text,
         )
-        (tmp_path / "a.yaml").write_text(text)
+        (tmp_path / "a.yaml").write_text(text, encoding="utf-8")
         raw["assumptions"] = str(tmp_path / "a.yaml")
     path = tmp_path / "s.yaml"
-    path.write_text(yaml.safe_dump(raw))
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
     return run(RunSpec(scenario=path)).log
 
 
@@ -162,7 +162,7 @@ def test_a_count_mid_search_fixes_once_and_the_line_is_picked_once(tmp_path, pol
     raw = {**FULL, "people": FULL["people"][:1] + [COUNTER]}
     raw["assumptions"] = str(assumptions_with(tmp_path, wrong_location_share=1.0))
     path = tmp_path / "s.yaml"
-    path.write_text(yaml.safe_dump(raw))
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
     log = run(RunSpec(scenario=path, policy=policy)).log
     fixes = [
         s

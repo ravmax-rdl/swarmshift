@@ -128,7 +128,7 @@ def test_unknown_event_type_rejected():
 
 def test_schema_has_type_discriminator(tmp_path):
     export_schema(tmp_path / "s.json")
-    assert '"propertyName": "type"' in (tmp_path / "s.json").read_text()
+    assert '"propertyName": "type"' in (tmp_path / "s.json").read_text(encoding="utf-8")
 
 
 def test_to_ms_rounds():
@@ -140,7 +140,7 @@ def test_schema_marks_event_type_required(tmp_path):
     import json
 
     export_schema(tmp_path / "s.json")
-    defs = json.loads((tmp_path / "s.json").read_text())["$defs"]
+    defs = json.loads((tmp_path / "s.json").read_text(encoding="utf-8"))["$defs"]
     assert "type" in defs["MoveEvent"]["required"]
     assert "type" in defs["KpiEvent"]["required"]
 

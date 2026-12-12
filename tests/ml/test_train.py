@@ -94,7 +94,9 @@ def test_train_twice_gives_the_same_files(tmp_path):
 def test_train_keeps_the_other_sections_of_the_manifest(tmp_path):
     d = tmp_path / "models"
     d.mkdir()
-    (d / "models.json").write_text(json.dumps({"kept": ["task_times"], "tuned": {"params": {}}}))
+    (d / "models.json").write_text(
+        json.dumps({"kept": ["task_times"], "tuned": {"params": {}}}), encoding="utf-8"
+    )
     tiny(d)
     m = read_manifest(d)
     assert m["kept"] == ["task_times"] and m["tuned"] == {"params": {}}

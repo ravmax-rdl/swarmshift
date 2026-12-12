@@ -35,7 +35,7 @@ heavy_list_kg: {value: 25, source: assumption}
 
 def test_nested_values_map_to_fields(tmp_path):
     p = tmp_path / "a.yaml"
-    p.write_text(YAML)
+    p.write_text(YAML, encoding="utf-8")
     a = load_assumptions(p)
     assert (a.picker_speed_mps, a.pick_time_mean_s, a.pick_time_sigma) == (1.3, 9.0, 0.25)
     assert (a.wms_export_interval_s, a.kpi_tick_s) == (120, 30)
@@ -43,14 +43,14 @@ def test_nested_values_map_to_fields(tmp_path):
 
 def test_unlabelled_value_rejected(tmp_path):
     p = tmp_path / "a.yaml"
-    p.write_text(YAML.replace("{value: 1.3, source: assumption}", "{value: 1.3}"))
+    p.write_text(YAML.replace("{value: 1.3, source: assumption}", "{value: 1.3}"), encoding="utf-8")
     with pytest.raises(ValueError, match="source"):
         load_assumptions(p)
 
 
 def test_vehicle_and_work_times(tmp_path):
     p = tmp_path / "a.yaml"
-    p.write_text(YAML)
+    p.write_text(YAML, encoding="utf-8")
     a = load_assumptions(p)
     assert (a.reach_speed_open_mps, a.reach_speed_aisle_mps, a.reach_handle_s) == (2.0, 1.0, 40)
     assert (a.forklift_speed_mps, a.forklift_handle_s, a.count_time_s) == (2.5, 60, 90)
@@ -94,7 +94,7 @@ def test_data_quality_assumptions():
 
 def test_demand_and_fairness_values(tmp_path):
     p = tmp_path / "a.yaml"
-    p.write_text(YAML)
+    p.write_text(YAML, encoding="utf-8")
     a = load_assumptions(p)
     assert (a.trolley_lines, a.heavy_list_kg) == (20, 25)
     assert (a.sku_unit_kg, a.sku_unit_kg_shares) == ((0.5, 2.0, 8.0), (0.6, 0.3, 0.1))
@@ -102,6 +102,6 @@ def test_demand_and_fairness_values(tmp_path):
 
 def test_weights_need_one_share_each(tmp_path):
     p = tmp_path / "a.yaml"
-    p.write_text(YAML.replace("shares: [0.6, 0.3, 0.1]", "shares: [0.6, 0.4]"))
+    p.write_text(YAML.replace("shares: [0.6, 0.3, 0.1]", "shares: [0.6, 0.4]"), encoding="utf-8")
     with pytest.raises(ValueError, match="one share, at least 0, per weight"):
         load_assumptions(p)
