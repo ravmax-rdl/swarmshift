@@ -55,7 +55,10 @@ def test_stale_runs_finds_a_changed_scenario(tmp_path):
     scenarios = copy_data(tmp_path)
     summary = summary_of(GridRun("main", "normal", "base", "fifo", 0), scenarios, tmp_path)
     path = scenarios / "normal.yaml"
-    path.write_text(path.read_text().replace("lines_per_hour: 334", "lines_per_hour: 335"))
+    path.write_text(
+        path.read_text(encoding="utf-8").replace("lines_per_hour: 334", "lines_per_hour: 335"),
+        encoding="utf-8",
+    )
     assert stale_runs(summary, scenarios, tmp_path) == ["normal-fifo-0"]
 
 

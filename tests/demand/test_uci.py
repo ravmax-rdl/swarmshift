@@ -72,7 +72,7 @@ def test_a_quiet_bin_inside_the_day_is_kept():
 def test_profile_round_trips(tmp_path):
     p = build_profile([row("1", "11111"), row("2", "22222", when=at(9, 0))])
     path = tmp_path / "p.json"
-    path.write_text(p.model_dump_json())
+    path.write_text(p.model_dump_json(), encoding="utf-8")
     assert load_profile(path) == p
     with pytest.raises(ValueError, match="sum to 1"):
         DemandProfile.model_validate({**p.model_dump(), "intraday": [0.5, 0.2]})

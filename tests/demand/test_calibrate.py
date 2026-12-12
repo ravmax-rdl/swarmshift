@@ -62,7 +62,9 @@ def test_absent_people_are_left_out():
 def port(tmp_path, teu):
     months = [{"month": f"2025-{m:02d}", "teu": v} for m, v in enumerate(teu, start=1)]
     path = tmp_path / "port.yaml"
-    path.write_text(yaml.safe_dump({"source": {"issue": "test"}, "months": months}))
+    path.write_text(
+        yaml.safe_dump({"source": {"issue": "test"}, "months": months}), encoding="utf-8"
+    )
     return path
 
 
@@ -74,8 +76,8 @@ def test_peak_factor_refuses_a_short_year(tmp_path):
     with pytest.raises(ValueError, match="12 consecutive months"):
         peak_factor(port(tmp_path, [100] * 11))
     path = port(tmp_path, [100] * 12)
-    raw = yaml.safe_load(path.read_text())
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     raw["months"][5]["month"] = "2025-05"  # May twice, no June
-    path.write_text(yaml.safe_dump(raw))
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
     with pytest.raises(ValueError, match="12 consecutive months"):
         peak_factor(path)

@@ -40,5 +40,8 @@ def build_index(runs_dir: Path) -> list[RunInfo]:
 
 def write_index(runs_dir: Path) -> Path:
     out = Path(runs_dir) / "index.json"
-    out.write_text(json.dumps([r.model_dump() for r in build_index(runs_dir)], indent=2) + "\n")
+    out.write_text(
+        json.dumps([r.model_dump() for r in build_index(runs_dir)], indent=2) + "\n",
+        encoding="utf-8",
+    )
     return out

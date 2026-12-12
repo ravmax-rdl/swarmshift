@@ -193,7 +193,7 @@ and the picks made then. The curve measures throughput only. The cap also weighs
 and idle minutes, so it can sit below the curve's peak."""
 
 FLOW = """\
-manifest = json.loads(Path("models/models.json").read_text())
+manifest = json.loads(Path("models/models.json").read_text(encoding="utf-8"))
 flow = manifest["flow_density"]
 tuned = "tuned" in manifest.get("kept", [])
 levels, rate, hours = flow["levels"], flow["picks_per_hour"], flow["aisle_hours"]

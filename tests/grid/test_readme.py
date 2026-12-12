@@ -108,7 +108,7 @@ def write(folder, which=("summary", "sensitivity", "ablation")):
     folder.mkdir(exist_ok=True)
     for name, summary in zip(("summary", "sensitivity", "ablation"), summaries(), strict=True):
         if name in which:
-            (folder / f"{name}.json").write_text(dump_summary(summary))
+            (folder / f"{name}.json").write_text(dump_summary(summary), encoding="utf-8")
 
 
 def test_report_readme_prints_the_section(tmp_path, capsys):

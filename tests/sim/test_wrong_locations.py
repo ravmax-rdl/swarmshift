@@ -25,7 +25,7 @@ def wrong_log(tmp_path, share=0.3, policy="fifo", raw=None, people=None):
     if people is not None:
         raw["people"] = people
     path = tmp_path / "s.yaml"
-    path.write_text(yaml.safe_dump(raw))
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
     return run(RunSpec(scenario=path, policy=policy)).log
 
 

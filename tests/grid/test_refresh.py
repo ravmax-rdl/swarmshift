@@ -16,14 +16,14 @@ RESULTS = ROOT / "results"
 
 def readme(tmp_path: Path, block: str = "old\n") -> Path:
     path = tmp_path / "README.md"
-    path.write_text(f"# Title\n\n{START}\n{block}{END}\n\n## After\n")
+    path.write_text(f"# Title\n\n{START}\n{block}{END}\n\n## After\n", encoding="utf-8")
     return path
 
 
 def test_paste_readme_replaces_only_the_block(tmp_path):
     path = readme(tmp_path)
     assert paste_readme(path, "## Results\n\nnew\n")
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     assert text == f"# Title\n\n{START}\n## Results\n\nnew\n{END}\n\n## After\n"
     assert readme_block(text) == "## Results\n\nnew\n"
     assert not paste_readme(path, "## Results\n\nnew\n")  # the same block changes nothing
@@ -31,10 +31,10 @@ def test_paste_readme_replaces_only_the_block(tmp_path):
 
 def test_paste_readme_refuses_a_readme_without_markers(tmp_path):
     path = tmp_path / "README.md"
-    path.write_text("# Title\n")
+    path.write_text("# Title\n", encoding="utf-8")
     with pytest.raises(ValueError, match="results:start"):
         paste_readme(path, "x\n")
-    assert path.read_text() == "# Title\n"
+    assert path.read_text(encoding="utf-8") == "# Title\n"
 
 
 def test_problems_names_a_missing_summary(tmp_path):
@@ -98,7 +98,7 @@ def test_refresh_runs_the_steps_in_order_and_pastes_the_block(tmp_path, fake_ste
     loaded = refresh.load_results(tmp_path / "results")
     verdicts = cli_verdicts()
     expected = render_readme(loaded["main"], loaded["sensitivity"], loaded["ablation"], verdicts)
-    assert readme_block(path.read_text()) == expected
+    assert readme_block(path.read_text(encoding="utf-8")) == expected
     assert "are current" in capsys.readouterr().out
 
 
@@ -120,7 +120,7 @@ def test_a_failed_step_stops_the_refresh(tmp_path, fake_steps, monkeypatch, caps
     assert cli.main(refresh_argv(tmp_path)) == 2
     assert "keep failed (exit 1)" in capsys.readouterr().err
     assert not (tmp_path / "results").exists()
-    assert readme_block(path.read_text()) == "old\n"
+    assert readme_block(path.read_text(encoding="utf-8")) == "old\n"
 
 
 def test_refresh_check_fails_on_stale_results(tmp_path, fake_steps, monkeypatch, capsys):

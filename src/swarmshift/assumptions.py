@@ -52,7 +52,7 @@ def _entry(raw: dict[str, Any], key: str) -> dict[str, Any]:
 
 
 def load_assumptions(path: Path) -> Assumptions:
-    raw = yaml.safe_load(Path(path).read_text())
+    raw = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
     pick = _entry(raw, "pick_time_s")
     weights = _entry(raw, "sku_unit_kg")
     if len(weights["values"]) != len(weights["shares"]) or min(weights["shares"]) < 0:

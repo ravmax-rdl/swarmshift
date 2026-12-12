@@ -18,7 +18,7 @@ def inbound_log(tmp_path, reserve_free=2, pallets=3, **spec):
     raw["people"] = PEOPLE
     raw["inbound"] = {**FULL["inbound"], "reserve_free": reserve_free, "pallets": pallets}
     path = tmp_path / "s.yaml"
-    path.write_text(yaml.safe_dump(raw))
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
     return run(RunSpec(scenario=path, **spec)).log
 
 

@@ -91,7 +91,7 @@ def replenish_scenario(tmp_path, **changes):
     raw = {k: v for k, v in FULL.items() if k not in ("inbound", "outbound", "counts")}
     raw.update(changes)
     path = tmp_path / "s.yaml"
-    path.write_text(yaml.safe_dump(raw))
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
     return path
 
 

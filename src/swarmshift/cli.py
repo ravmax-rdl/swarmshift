@@ -83,7 +83,7 @@ def _load_overrides(path: Path) -> tuple[Override, ...]:
     from swarmshift.sim.scenario import Override
 
     try:
-        raw = yaml.safe_load(path.read_text())
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     except OSError as exc:
         raise ValueError(f"--overrides {path}: {exc.strerror}") from None
     except yaml.YAMLError:

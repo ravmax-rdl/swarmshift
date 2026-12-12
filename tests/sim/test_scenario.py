@@ -36,7 +36,7 @@ FULL = {
 def write(tmp_path, **changes):
     raw = {**FULL, **changes}
     p = tmp_path / "s.yaml"
-    p.write_text(yaml.safe_dump(raw))
+    p.write_text(yaml.safe_dump(raw), encoding="utf-8")
     return p
 
 
@@ -110,7 +110,7 @@ FLOORLESS = ("vehicles", "replenish", "inbound", "outbound", "counts")
 def test_work_that_needs_an_area_the_floor_lacks_is_refused(tmp_path, section, message):
     raw = {k: v for k, v in FULL.items() if k not in FLOORLESS or k == section}
     p = tmp_path / "s.yaml"
-    p.write_text(yaml.safe_dump({**raw, "layout": TINY_2_AISLE}))
+    p.write_text(yaml.safe_dump({**raw, "layout": TINY_2_AISLE}), encoding="utf-8")
     with pytest.raises(ValueError, match=message):
         load_scenario(p)
 
@@ -243,7 +243,7 @@ PEAK = Path("data/scenarios/peak.yaml").resolve()
 
 def child(tmp_path, name="c", **fields):
     p = tmp_path / f"{name}.yaml"
-    p.write_text(yaml.safe_dump({"name": name, **fields}))
+    p.write_text(yaml.safe_dump({"name": name, **fields}), encoding="utf-8")
     return p
 
 
@@ -289,7 +289,7 @@ def test_a_cycle_is_named(tmp_path):
 
 def test_a_child_must_name_itself(tmp_path):
     p = tmp_path / "c.yaml"
-    p.write_text(yaml.safe_dump({"extends": str(PEAK), "absent": 0.1}))
+    p.write_text(yaml.safe_dump({"extends": str(PEAK), "absent": 0.1}), encoding="utf-8")
     with pytest.raises(ValueError, match="c.yaml extends peak.yaml and must give its own name"):
         load_scenario(p)
 

@@ -158,7 +158,7 @@ def test_the_file_is_the_same_bytes_whatever_the_row_order():
 
 def test_the_summary_schema_is_written(tmp_path):
     export_schema(tmp_path / "s.json", GridSummary)
-    schema = json.loads((tmp_path / "s.json").read_text())
+    schema = json.loads((tmp_path / "s.json").read_text(encoding="utf-8"))
     assert schema["title"] == "GridSummary"
     assert set(schema["required"]) >= {"version", "label", "runs", "cells", "targets"}
 

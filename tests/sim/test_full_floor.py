@@ -81,7 +81,7 @@ def faulty_peak(path: Path) -> Path:
     }
     raw["inbound"] = {"first": "06:30", "last": "07:30"}
     raw["outbound"] = {"departures": [{"depart": "07:30", "orders_until": "07:00"}]}
-    path.write_text(yaml.safe_dump(raw))
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
     return path
 
 
@@ -117,7 +117,7 @@ def test_peak_with_faults_runs_under_twenty_seconds(tmp_path):
         "breakdowns": [{"vehicle": "RT3", "from": "09:30", "until": "11:30"}],
     }
     path = tmp_path / "peak-faults.yaml"
-    path.write_text(yaml.safe_dump(raw))
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
     start = time.perf_counter()
     run(RunSpec(scenario=path, policy="hungarian"))  # the slowest policy
     assert time.perf_counter() - start < 20
@@ -130,7 +130,7 @@ def test_large_runs_an_hour(tmp_path):
     raw["inbound"] = {"first": "06:30", "last": "06:30"}
     raw["outbound"] = {"departures": [{"depart": "06:50", "orders_until": "06:40"}]}
     p = tmp_path / "large-hour.yaml"
-    p.write_text(yaml.safe_dump(raw))
+    p.write_text(yaml.safe_dump(raw), encoding="utf-8")
     log = run(RunSpec(scenario=p, policy="swarmshift")).log
     nodes = {n.id for n in log.header.layout.nodes}
     assert len(log.header.layout.aisles) == 40
@@ -148,7 +148,7 @@ def test_lost_check_outs_never_stall_the_floor(tmp_path):
     raw["outbound"] = {"departures": [{"depart": "09:45", "orders_until": "08:30"}]}
     raw["breaks"] = {"starts": ["08:15", "08:45", "09:15"], "length_min": 30}
     path = tmp_path / "scans20-4h.yaml"
-    path.write_text(yaml.safe_dump(raw))
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
     log = run(RunSpec(scenario=path, policy="swarmshift")).log
     holds = [e.t1 - e.t for e in log.events if e.type == "wait" and e.reason == "gate"]
     assert max(holds) < 15 * 60_000

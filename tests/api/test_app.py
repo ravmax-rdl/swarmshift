@@ -16,7 +16,7 @@ def runs(tmp_path):
     d = tmp_path / "runs"
     d.mkdir()
     shutil.copy(GOLDEN, d / "tiny-fifo-0.json.gz")
-    (tmp_path / "secret.txt").write_text("do not serve")
+    (tmp_path / "secret.txt").write_text("do not serve", encoding="utf-8")
     return d
 
 
@@ -52,8 +52,8 @@ def test_bad_run_ids_are_404(runs, path):  # Review Focus 5
 
 
 def test_serves_a_suites_summary(runs):
-    (runs / "summary.json").write_text('{"suite": "main"}')
-    (runs / "sensitivity.json").write_text('{"suite": "sensitivity"}')
+    (runs / "summary.json").write_text('{"suite": "main"}', encoding="utf-8")
+    (runs / "sensitivity.json").write_text('{"suite": "sensitivity"}', encoding="utf-8")
     client = TestClient(create_app(runs))
     main = client.get("/api/summary/main")
     assert main.status_code == 200 and main.json() == {"suite": "main"}
@@ -69,7 +69,7 @@ def test_a_missing_summary_or_unknown_suite_is_404(runs, suite):
 def test_serves_the_models_manifest(runs, tmp_path):
     models = tmp_path / "models"
     models.mkdir()
-    (models / "models.json").write_text('{"kept": ["task_times"]}')
+    (models / "models.json").write_text('{"kept": ["task_times"]}', encoding="utf-8")
     r = TestClient(create_app(runs, models_dir=models)).get("/api/models")
     assert r.status_code == 200 and r.json() == {"kept": ["task_times"]}
     assert r.headers["content-type"] == "application/json"
@@ -82,7 +82,7 @@ def test_no_models_manifest_is_404(runs, tmp_path):
 def test_serves_the_built_viewer(runs, tmp_path):
     static = tmp_path / "dist"
     static.mkdir()
-    (static / "index.html").write_text("<p>viewer</p>")
+    (static / "index.html").write_text("<p>viewer</p>", encoding="utf-8")
     client = TestClient(create_app(runs, static_dir=static))
     assert client.get("/").text == "<p>viewer</p>"
     assert client.get("/api/health").status_code == 200
@@ -101,7 +101,7 @@ def test_demo_runs_are_created_only_when_missing(tmp_path):
     made = ensure_demo_runs(runs, scenarios=("tiny",), workers=2)
     names = [f"tiny-{p}-0.json.gz" for p in ("fifo", "greedy", "hungarian", "swarmshift")]
     assert [p.name for p in made] == names
-    summary = json.loads((runs / "summary.json").read_text())
+    summary = json.loads((runs / "summary.json").read_text(encoding="utf-8"))
     assert summary["command"] == "swarmshift grid --suite main --seeds 0 --scenario tiny"
     assert len(summary["runs"]) == 4
     before = made[0].stat().st_mtime_ns

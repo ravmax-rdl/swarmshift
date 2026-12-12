@@ -19,7 +19,7 @@ def picker(i, licence="pick"):
 
 def people_log(tmp_path, people, seed=0, **changes):
     path = tmp_path / "s.yaml"
-    path.write_text(yaml.safe_dump({**PICK_ONLY, "people": people, **changes}))
+    path.write_text(yaml.safe_dump({**PICK_ONLY, "people": people, **changes}), encoding="utf-8")
     return run(RunSpec(scenario=path, seed=seed)).log
 
 
@@ -99,7 +99,7 @@ def test_a_rider_parks_before_the_break(tmp_path):
     raw = {k: v for k, v in FULL.items() if k not in ("inbound", "outbound", "counts")}
     raw["orders"] = {"lines_per_hour": 240, "lines_per_order": [1, 3]}  # W02 rides a lot
     path = tmp_path / "s.yaml"
-    path.write_text(yaml.safe_dump({**raw, "breaks": BREAKS}))
+    path.write_text(yaml.safe_dump({**raw, "breaks": BREAKS}), encoding="utf-8")
     log = run(RunSpec(scenario=path)).log
     (rest,) = [w for w in breaks(log) if w.agent == "W02"]
     rides = [e for e in of(log, "vehicle") if e.state in ("taken", "parked")]

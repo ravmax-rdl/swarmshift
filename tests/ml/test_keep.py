@@ -86,10 +86,12 @@ def test_a_model_the_ablation_did_not_measure_is_dropped():
 
 def test_kept_writes_the_kept_models_and_the_verdicts(tmp_path, capsys):
     path = tmp_path / "ablation.json"
-    path.write_text(dump_summary(ablation(blocked_wins=9)))
+    path.write_text(dump_summary(ablation(blocked_wins=9)), encoding="utf-8")
     d = tmp_path / "models"
     d.mkdir()
-    (d / "models.json").write_text(json.dumps({**PASSED, "training": {"seeds": "100-149"}}))
+    (d / "models.json").write_text(
+        json.dumps({**PASSED, "training": {"seeds": "100-149"}}), encoding="utf-8"
+    )
     assert main(["keep", str(path), "--models-dir", str(d)]) == 0
     m = read_manifest(d)
     assert m["kept"] == ["anomaly"] and m["training"] == {"seeds": "100-149"}
@@ -102,6 +104,6 @@ def test_kept_writes_the_kept_models_and_the_verdicts(tmp_path, capsys):
 @pytest.mark.parametrize("suite", ["main", "sensitivity"])
 def test_keep_refuses_a_summary_of_another_suite(tmp_path, capsys, suite):
     path = tmp_path / "s.json"
-    path.write_text(dump_summary(summarize(suite, "c", [row("fifo", 0)])))
+    path.write_text(dump_summary(summarize(suite, "c", [row("fifo", 0)])), encoding="utf-8")
     assert main(["keep", str(path), "--models-dir", str(tmp_path)]) == 2
     assert "ablation" in capsys.readouterr().err

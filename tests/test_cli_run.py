@@ -45,9 +45,9 @@ def test_hash_seed_does_not_change_output(tmp_path):
 def test_log_schema_command(tmp_path):
     out = tmp_path / "schema.json"
     assert main(["log", "schema", "-o", str(out)]) == 0
-    assert json.loads(out.read_text())["title"] == "RunLog"
+    assert json.loads(out.read_text(encoding="utf-8"))["title"] == "RunLog"
     assert main(["log", "schema", "--summary", "-o", str(out)]) == 0
-    assert json.loads(out.read_text())["title"] == "GridSummary"
+    assert json.loads(out.read_text(encoding="utf-8"))["title"] == "GridSummary"
 
 
 def test_index_lists_runs(tmp_path):
@@ -66,7 +66,7 @@ def test_index_lists_runs(tmp_path):
     idx = build_index(tmp_path)
     assert [(r.id, r.policy, r.seed) for r in idx] == [("a", "fifo", 0), ("b", "fifo", 1)]
     assert main(["index", "--runs", str(tmp_path)]) == 0
-    entries = json.loads((tmp_path / "index.json").read_text())
+    entries = json.loads((tmp_path / "index.json").read_text(encoding="utf-8"))
     assert [e["id"] for e in entries] == ["a", "b"] and entries[0]["scenario"] == "tiny"
     assert write_index(tmp_path) == tmp_path / "index.json"
 
@@ -135,7 +135,7 @@ def test_set_refuses_unknown_keys_and_out_of_range_values(tmp_path, capsys, item
 def test_overrides_file_is_applied(tmp_path, capsys):
     path, out = tmp_path / "o.yaml", tmp_path / "x.json.gz"
     args = ["run", "--scenario", TINY, "--overrides", str(path), "-o", str(out)]
-    path.write_text('- {t: "06:20", type: reassign, task: T0030, worker: W01}\n')
+    path.write_text('- {t: "06:20", type: reassign, task: T0030, worker: W01}\n', encoding="utf-8")
     assert main(args) == 0
     log = read_log(out)
     spec = {"t": "06:20", "type": "reassign", "task": "T0030", "worker": "W01"}
@@ -147,7 +147,7 @@ def test_overrides_file_is_applied(tmp_path, capsys):
         ('- {t: "06:20", type: teleport}\n', f"--overrides {path}"),
         ("{t: 06:20}\n", f"--overrides {path}: wants a list of overrides"),
     ]:
-        path.write_text(text)
+        path.write_text(text, encoding="utf-8")
         assert main(args) == 2
         assert message in capsys.readouterr().err and not out.exists()
     path.unlink()
@@ -214,7 +214,8 @@ def test_data_fetch_keeps_a_file_that_matches(tmp_path, monkeypatch, capsys):
 def test_run_imports_orders_and_says_what_it_left_out(tmp_path, capsys):
     csv = tmp_path / "orders.csv"
     csv.write_text(
-        "order_id,sku,qty,created_at\nA,S0001,1,05:50\nB,S0002,1,06:10\nC,S0003,1,08:00\n"
+        "order_id,sku,qty,created_at\nA,S0001,1,05:50\nB,S0002,1,06:10\nC,S0003,1,08:00\n",
+        encoding="utf-8",
     )
     out = tmp_path / "r.json.gz"
     args = ["run", "--scenario", "data/scenarios/tiny-full.yaml", "--orders", str(csv)]
@@ -229,7 +230,9 @@ def test_run_imports_orders_and_says_what_it_left_out(tmp_path, capsys):
 
 def test_run_refuses_a_bad_orders_file_with_the_row(tmp_path, capsys):
     csv = tmp_path / "orders.csv"
-    csv.write_text("order_id,sku,qty,created_at\nA,S0001,1,06:10\nB,S9999,1,06:10\n")
+    csv.write_text(
+        "order_id,sku,qty,created_at\nA,S0001,1,06:10\nB,S9999,1,06:10\n", encoding="utf-8"
+    )
     args = ["run", "--scenario", "data/scenarios/tiny-full.yaml", "--orders", str(csv)]
     assert main([*args, "-o", str(tmp_path / "r.json.gz")]) == 2
     assert "orders.csv row 3, column sku" in capsys.readouterr().err
@@ -237,7 +240,7 @@ def test_run_refuses_a_bad_orders_file_with_the_row(tmp_path, capsys):
 
 def test_run_refuses_orders_with_a_volume(tmp_path, capsys):
     csv = tmp_path / "orders.csv"
-    csv.write_text("order_id,sku,qty,created_at\nA,S0001,1,06:10\n")
+    csv.write_text("order_id,sku,qty,created_at\nA,S0001,1,06:10\n", encoding="utf-8")
     args = ["run", "--scenario", "data/scenarios/tiny-full.yaml", "--orders", str(csv)]
     assert main([*args, "--set", "orders=1.3", "-o", str(tmp_path / "r.json.gz")]) == 2
     assert "can't be scaled" in capsys.readouterr().err

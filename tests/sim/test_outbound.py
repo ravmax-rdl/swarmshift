@@ -57,7 +57,7 @@ def outbound_log(tmp_path, people):
     raw = {k: v for k, v in FULL.items() if k not in ("replenish", "inbound", "counts")}
     raw["people"] = people
     path = tmp_path / "s.yaml"
-    path.write_text(yaml.safe_dump(raw))
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
     return run(RunSpec(scenario=path)).log
 
 

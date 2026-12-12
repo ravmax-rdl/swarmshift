@@ -29,11 +29,11 @@ def models_dir(tmp_path: Path, kept: list[str], files: tuple[str, ...] = (), tun
     d = tmp_path / "models"
     d.mkdir()
     for name in files:
-        (d / FILES[name]).write_text(f"stand-in for {name}")
+        (d / FILES[name]).write_text(f"stand-in for {name}", encoding="utf-8")
     manifest: dict = {"kept": kept}
     if tuned is not None:
         manifest["tuned"] = {"params": tuned}
-    (d / "models.json").write_text(json.dumps(manifest))
+    (d / "models.json").write_text(json.dumps(manifest), encoding="utf-8")
     return d
 
 
@@ -102,7 +102,7 @@ def test_the_params_hash_names_the_models_and_is_unchanged_without(tmp_path):
 def test_manifest_sections_are_written_sorted_and_rounded(tmp_path):
     update_manifest(tmp_path, "tuned", {"params": {"b": 0.123456, "a": 1}})
     update_manifest(tmp_path, "kept", ["tuned"])
-    text = (tmp_path / "models.json").read_text()
+    text = (tmp_path / "models.json").read_text(encoding="utf-8")
     tuned = {"params": {"a": 1, "b": 0.1235}}
     assert read_manifest(tmp_path) == {"kept": ["tuned"], "tuned": tuned}
     assert text.index('"kept"') < text.index('"tuned"') and text.endswith("\n")

@@ -20,7 +20,7 @@ T = 1_800_000  # 06:30
 
 def scenario(tmp_path, name="s", **changes):
     path = tmp_path / f"{name}.yaml"
-    path.write_text(yaml.safe_dump({**BASE, **changes}))
+    path.write_text(yaml.safe_dump({**BASE, **changes}), encoding="utf-8")
     return path
 
 
