@@ -29,7 +29,6 @@ dev = [
     {include-group = "notebook"},
 ]
 notebook = ["matplotlib>=3.9", "nbformat>=5.10", "nbclient>=0.10", "ipykernel>=6.29"]
-deploy = ["huggingface_hub>=0.26"]
 
 [build-system]
 requires = ["hatchling"]

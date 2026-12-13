@@ -1,0 +1,17 @@
+# Render Blueprint for the Swarmshift API (docs/deploy.md walks through the setup).
+# The viewer is not here: CI publishes it to Cloudflare Pages.
+services:
+  - type: web
+    name: swarmshift-api
+    runtime: docker
+    plan: free # 0.1 CPU, 512 MB; sleeps after 15 minutes without a request
+    region: singapore # fixed once created
+    dockerfilePath: ./deploy/api/Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    # Deploy a commit on main only once its GitHub Actions checks pass.
+    autoDeployTrigger: checksPass
+    envVars:
+      # The viewer's addresses, comma-separated, e.g. https://swarmshift.pages.dev
+      - key: SWARMSHIFT_CORS_ORIGINS
+        sync: false
