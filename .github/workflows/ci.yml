@@ -67,21 +67,25 @@ jobs:
             web/playwright-report
           retention-days: 7
 
-  deploy-api:
-    # Pushes to main only, after every check passes. Secrets/variables: see the plan, Task 16.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.HF_SPACE_ID != ''
-    needs: [python, web]
+  api-image:
+    # The image Render builds from render.yaml. Render deploys a commit on main only after
+    # every check passes (autoDeployTrigger: checksPass), so a broken image stops here.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.0
-        with:
-          enable-cache: true
-      - run: uv run --group deploy python scripts/deploy_space.py
-        env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
-          HF_SPACE_ID: ${{ vars.HF_SPACE_ID }}
-          SWARMSHIFT_CORS_ORIGINS: ${{ vars.SWARMSHIFT_CORS_ORIGINS }}
+      - name: Build the image
+        run: docker build -f deploy/api/Dockerfile -t swarmshift-api .
+      - name: A peak shift with the kept models runs inside it
+        run: >-
+          docker run --rm swarmshift-api
+          .venv/bin/swarmshift run --scenario peak --policy swarmshift --seed 0 -o /tmp/peak.json.gz
+      - name: The server answers on Render's port
+        run: |
+          docker run -d --name api -p 10000:10000 -e SWARMSHIFT_CORS_ORIGINS=https://example.org swarmshift-api
+          curl --fail --silent --show-error --retry 10 --retry-delay 2 --retry-all-errors \
+            http://localhost:10000/api/health
+          curl --fail --silent --show-error http://localhost:10000/api/runs | grep -q tiny-fifo-0
+          docker logs api
 
   deploy-viewer:
     # Production on pushes to main; a preview per pull request from this repo.

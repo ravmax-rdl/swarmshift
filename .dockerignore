@@ -1,0 +1,12 @@
+# deploy/api/Dockerfile copies only pyproject.toml, uv.lock, .python-version, src/, data/
+# and models/. This keeps the rest out of a local build's context.
+.git
+.venv
+**/__pycache__
+**/*.pyc
+data/raw
+runs
+web
+docs
+notebooks
+tests
