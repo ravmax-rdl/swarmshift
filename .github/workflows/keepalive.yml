@@ -1,11 +1,13 @@
 name: Keep the API awake
 
-# Free CPU Spaces sleep after 48 hours without a visit, and judges may open the
-# prototype link days after submission. A visit every 12 hours keeps it awake.
+# Render's free web services sleep after 15 minutes without a request and take about a
+# minute to wake, and judges may open the prototype link days after submission. A visit
+# every 10 minutes keeps it awake; one always-on service fits in Render's 750 free hours
+# a month. GitHub may start a scheduled run late, so this is best effort.
 # Scheduled workflows run from the default branch only; skipped until API_BASE exists.
 on:
   schedule:
-    - cron: "17 */12 * * *"
+    - cron: "*/10 * * * *"
   workflow_dispatch:
 
 permissions: {}
