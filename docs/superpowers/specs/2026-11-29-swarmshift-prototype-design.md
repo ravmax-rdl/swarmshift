@@ -701,15 +701,17 @@ That is 120 more runs, reported beside the main grid.
 - **Viewer:** a static build on Cloudflare Pages, with the replay logs, a `runs/index.json` and `summary.json` as static files. **(my call, 6 Dec)** The deploy job runs the 240-run grid into the build, so the hosted figures always come from the code it ships, and nothing large is committed.
   - Cloudflare instead of Vercel **(my call)**: its free plan has no non-commercial limit, which matters if the proposal's pilot goes ahead.
   - Pull requests from the repo get preview deployments.
-- **API:** a Docker Space on Hugging Face, on free CPU **(my call; check the free-tier sleep and CPU rules before relying on it)**.
-  - A deploy script puts together the Space bundle (Dockerfile, Space README, `src/`, `data/`, lockfile) and uploads it.
-  - Its CORS allows the Pages address.
-- **When deploys run:** pushes to `main` deploy both, after CI passes.
+- **API:** a free Docker web service on Render **(13 Dec: Hugging Face no longer runs Docker Spaces on free CPU)**. Free means 0.1 CPU and 512 MB, a sleep after 15 minutes without a request, and about a minute to wake.
+  - `render.yaml` at the repo root is the Blueprint. Render builds `deploy/api/Dockerfile` from the repo root and deploys a commit on `main` once all its checks pass. CI's `api-image` job builds the same image and runs a peak shift and the server inside it.
+  - Measured 13 Dec on a laptop: one run peaks at about 200 MB, so one job at a time fits in 512 MB.
+  - Its CORS allows the Pages address (`SWARMSHIFT_CORS_ORIGINS`, set in Render).
+  - `docs/deploy.md` walks through the accounts and settings.
+- **When deploys run:** pushes to `main` deploy both: the viewer from CI's `deploy-viewer` job, the API by Render once CI passes.
 - **Releases:** the built viewer is also attached to each GitHub release (tag `v*`), so `demo` can download it. This comes in a later plan.
 - The team accepted the risk that the hosted API is asleep when a judge clicks. Since the hosted run now carries the prototype marks, that risk is reopened in §8.
 - **The prototype link** in the README and the report is the Cloudflare Pages address of the viewer. It needs no login, and the README says so, as the brief asks.
 
-**Speed target.** One full peak shift runs in under 20 s on a laptop, so branching feels like a short wait **(my call)**. The hosted API runs on a free CPU Space, so measure a full peak shift there too before the video is recorded, and show progress while a run computes.
+**Speed target.** One full peak shift runs in under 20 s on a laptop, so branching feels like a short wait **(my call)**. The hosted API runs on Render's free 0.1 CPU, so measure a full peak shift there too before the video is recorded, and show progress while a run computes.
 
 ### 5.10 Viewer
 
@@ -884,7 +886,7 @@ Scene 5 is used only if a model shows a measured gain (§5.7). Every member spea
 | 18 | If loading is cut, KPI 3 = staged at the dock 20 minutes or more before departure. Superseded on 5 Dec: nothing is cut, so KPI 3 counts orders loaded before their truck leaves | — |
 | 19 | Apache-2.0, a NOTICE file and "Copyright 2026 the Swarmshift authors". No AUTHORS file | MIT: no NOTICE requirement, says nothing on names or patents. AGPL-3.0: can put off pilot partners |
 | 20 | Ravindu manages the GitHub repo (creation, visibility, collaborators) | — |
-| 21 | CI/CD on GitHub Actions. The viewer deploys to Cloudflare Pages and the API to a Hugging Face Space, from the thin slice onward. Cloudflare instead of Vercel is my call | Vercel: its free plan is for non-commercial use only |
+| 21 | CI/CD on GitHub Actions. The viewer deploys to Cloudflare Pages and the API to a Hugging Face Space, from the thin slice onward (13 Dec: the API moved to Render, §5.9). Cloudflare instead of Vercel is my call | Vercel: its free plan is for non-commercial use only |
 | — | bun for the web toolchain; Python on uv | pnpm |
 | — | Build approach B (thin path first) | A and C (§4) |
 
@@ -914,7 +916,7 @@ These are the author's calls, marked **(my call)** above, and can be changed:
 - the replay-log window fallback
 - the size and speed targets
 - how `demo` gets the built viewer
-- Hugging Face as the API host
+- the API host (Render since 13 Dec)
 
 Added after the reviewer's read:
 - the scan-error rates and record-correction rules (§5.3)
@@ -958,15 +960,14 @@ Also left to the builder: the exact pydantic field names, the internal structure
   - whether the prototype link may point to a public GitHub repository, since the brief names Drive or a private repository for code;
   - whether the 5-page limit includes the cover, the diagram and the disclosures;
   - file names (until told otherwise, the report is `NEXUS_IDEATHON_HOTFIXERS_R2.pdf`).
-- **Hosting the API needs a paid plan or another host.** Hugging Face's Spaces docs, read on 2 Dec, say "Gradio and Docker Spaces run on compute and require a paid plan to create: PRO for personal accounts". The deploy job assumes a Docker Space, so it needs PRO on the account that owns the Space, or the API moves to another host that runs a container.
-- **The hosted API may be asleep** when an evaluator clicks. Free CPU Spaces sleep after 48 hours without a visit, and anyone visiting wakes them. A scheduled workflow (`keepalive.yml`) visits every 12 hours once `API_BASE` is set; the viewer also shows "waking the run server" and keeps asking.
+- **Hosting the API (settled 13 Dec):** Hugging Face needs PRO for Docker Spaces, so the API moved to Render's free plan (§5.9).
+- **The hosted API may be asleep** when an evaluator clicks. Render's free services sleep after 15 minutes without a request and take about a minute to wake. A scheduled workflow (`keepalive.yml`) visits every 10 minutes once `API_BASE` is set, which keeps one service up within Render's 750 free hours a month; GitHub may run it late. The viewer also shows "waking the run server" and keeps asking.
 - **No blocked-aisle exception yet.** The brief's examples include "a blocked aisle", and the aisle controller is the mechanism that would handle it. One option: an override that closes an aisle for a time window, which every policy must route around. It is not built, and adding it is the team's call.
 - **The interview isn't logged.** The proposal cites "confirmed by interview, 24 Nov", but the 07 Tracker Interviews tab has no I-01 row. Scene 1 and report section 1 need the quote.
 - **The LKR wage figure** for the overtime impact number. It comes from 04 Pitch or the team, and is labelled as an assumption either way.
 - **Volume calibration (done 5 Dec):** at the size probe's 1,600 lines/hour, FIFO finished only 1,406 of 4,308 tasks in 8 hours. Calibration (§5.3) now sets `normal` at 334 and `peak` at 912 lines an hour. The team chose peak's 90% floor over the CBSL ratio, so the report calls peak a stress setting.
 - **Long invoices:** 37.4% of UCI invoices have more than 20 products and are left out of the order shape (§5.3). Splitting them across several pick lists would keep them. The team decides whether that is worth doing.
 - **A team ownership agreement:** a short written note that the four authors own Swarmshift jointly and must all agree before it is relicensed or entered in another competition. Future competitions' own rules (such as "created specifically for" clauses) decide eligibility, not the licence.
-- **Hugging Face free-tier rules** for sleeping and CPU need checking before the API is hosted there.
 
 ## 9. Sources
 
