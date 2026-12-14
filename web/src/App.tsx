@@ -12,7 +12,7 @@ import type { ModelsManifest } from "./panels/model";
 import { type InspectorTab, ReplayView } from "./ReplayView";
 import { runNotes } from "./replay/label";
 import { currentRun, waitForApi } from "./runs";
-import { loadModels, loadSummary, type RunInfo, resolveSource, runUrl, type Source, type SourceKind } from "./source";
+import { loadModels, loadSummary, logUrl, type RunInfo, resolveSource, type Source, type SourceKind } from "./source";
 import { TopBar } from "./TopBar";
 import "./app.css";
 
@@ -64,7 +64,10 @@ export function App() {
   }, [params, view]);
   const loadBoard = useCallback((suite: string) => loadSummary(kind ?? "static", API_BASE, suite), [kind]);
   const loadManifest = useCallback(() => loadModels(kind ?? "static", API_BASE), [kind]);
-  const loadRun = useCallback((id: string) => loadLogFromUrl(runUrl(kind ?? "static", API_BASE, id)), [kind]);
+  const loadRun = useCallback(
+    (id: string) => loadLogFromUrl(logUrl(source ?? { kind: "static", runs: [] }, API_BASE, id)),
+    [source],
+  );
   // The models tab sits beside a run that used trained models.
   const [models, setModels] = useState<ModelsManifest | null>(null);
   const usedModels = (logs?.[0]?.header.params?.models?.length ?? 0) > 0;

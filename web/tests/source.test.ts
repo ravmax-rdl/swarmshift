@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { loadModels, resolveSource } from "../src/source";
+import { loadModels, loadSummary, logUrl, resolveSource } from "../src/source";
 
 type Reply = number | unknown;
 function fakeFetch(routes: Record<string, Reply>) {
@@ -76,4 +76,36 @@ test("the models manifest comes from the API when it answers, else next to the v
   expect(await loadModels("api", "https://api", fetchFn)).toEqual({ kept: ["tuned"] });
   expect(await loadModels("static", "", fetchFn)).toBeNull();
   expect(asked).toEqual(["https://api/api/models", "runs/models.json"]);
+});
+
+// The hosted API keeps only the runs people ask for; the deploy's precomputed grid, its
+// summaries and the director's runs are files next to the viewer.
+test("with the API up, the precomputed runs next to the viewer are listed too, each with its own address", async () => {
+  const fetchFn = fakeFetch({
+    "https://api.test/api/health": { status: "ok" },
+    "https://api.test/api/runs": [run("tiny-fifo-0"), run("peak-swarmshift-0-k0")],
+    "runs/index.json": [run("peak-fifo-0"), run("tiny-fifo-0")],
+  });
+  const s = await resolveSource(new URLSearchParams("run=peak-fifo-0&vs=peak-swarmshift-0-k0"), "https://api.test", fetchFn);
+  expect(s.kind).toBe("api");
+  expect(s.runs.map((r) => r.id)).toEqual(["peak-fifo-0", "tiny-fifo-0", "peak-swarmshift-0-k0"]);
+  expect([s.logUrl, s.vsUrl, s.missing]).toEqual(["runs/peak-fifo-0.json.gz", "https://api.test/api/runs/peak-swarmshift-0-k0", []]);
+  expect(logUrl(s, "https://api.test", "tiny-fifo-0")).toBe("runs/tiny-fifo-0.json.gz");
+  expect(logUrl(s, "https://api.test", "peak-swarmshift-0-k0")).toBe("https://api.test/api/runs/peak-swarmshift-0-k0");
+  // A run made after the list was read is the API's.
+  expect(logUrl(s, "https://api.test", "new-run")).toBe("https://api.test/api/runs/new-run");
+});
+
+test("a summary the API doesn't have comes from next to the viewer", async () => {
+  const fetchFn = fakeFetch({ "runs/summary.json": { suite: "main" }, "runs/ablation.json": { suite: "ablation" } });
+  expect((await loadSummary("api", "https://api", "main", fetchFn))?.suite).toBe("main");
+  expect((await loadSummary("api", "https://api", "ablation", fetchFn))?.suite).toBe("ablation");
+  const served = fakeFetch({ "https://api/api/summary/main": { suite: "from api" }, "runs/summary.json": { suite: "main" } });
+  expect((await loadSummary("api", "https://api", "main", served))?.suite).toBe("from api");
+  expect(await loadSummary("api", "https://api", "sensitivity", fetchFn)).toBeNull();
+});
+
+test("the models manifest falls back to the file next to the viewer when the API has none", async () => {
+  const fetchFn = fakeFetch({ "runs/models.json": { kept: ["anomaly"] } });
+  expect(await loadModels("api", "https://api", fetchFn)).toEqual({ kept: ["anomaly"] });
 });
