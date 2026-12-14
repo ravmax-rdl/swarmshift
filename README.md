@@ -26,7 +26,7 @@
 > [!NOTE]
 > This is the Round 2 prototype for the NEXUS '26 Ideathon (team Hotfixers), and it is being built now. Every number it produces comes from a simulation with synthetic data, not from a real warehouse, and none of it is a real-world saving.
 
-**Prototype link:** not live yet. It goes here once the hosted deploys are switched on. It opens in a browser, and no login is needed.
+**Prototype link:** <https://swarmshift.pages.dev>. It opens in a browser, and no login is needed. The first new run can take about a minute while the free server wakes; the precomputed runs play straight away.
 
 ## The problem
 
