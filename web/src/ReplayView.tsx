@@ -20,7 +20,7 @@ import { Dispatcher } from "./panels/Dispatcher";
 import { EventFeed } from "./panels/EventFeed";
 import { ForecastStrip } from "./panels/ForecastStrip";
 import { KpiTiles } from "./panels/KpiTiles";
-import { type ModelsManifest } from "./panels/model";
+import { fifoBaseline, type ModelsManifest } from "./panels/model";
 import { ModelsCard } from "./panels/ModelsCard";
 import { OverrideCards } from "./panels/OverrideCards";
 import { ReasonCard } from "./panels/ReasonCard";
@@ -174,10 +174,10 @@ export function ReplayView({
   );
   const marks = useMemo(() => timelineMarks(main.feed, main.timeline.durationMs, MARK_BINS), [main]);
 
-  // FIFO on the same seed, for the KPI tiles: only beside a base run of another policy.
+  // FIFO on the same seed, for the KPI tiles: only beside a run of another policy on the
+  // same workload.
   const fifoId = baseId(header.run.scenario, "fifo", header.run.seed);
-  const isBase = runId === baseId(header.run.scenario, header.run.policy, header.run.seed);
-  const wantFifo = !split && isBase && header.run.policy !== "fifo" && runs.some((r) => r.id === fifoId) && loadRun !== undefined;
+  const wantFifo = !split && fifoBaseline(runId, header.run) !== null && runs.some((r) => r.id === fifoId) && loadRun !== undefined;
   const [fifo, setFifo] = useState<KpiEvent[] | null>(null);
   useEffect(() => {
     setFifo(null);

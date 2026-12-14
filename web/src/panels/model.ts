@@ -93,6 +93,20 @@ const TILES: { key: KpiKey; label: string; info: string; unit: string; goal: num
   { key: "wrong", label: "Wrong-location picks", info: "Picks sent to a location the SKU wasn't at", unit: "", goal: KPI_GOALS.wrong_location_picks, points: false },
 ];
 
+// The FIFO run to set a run's KPIs against: FIFO on the same scenario and seed, for a run of
+// another policy whose id names no change but the models it used (`-k0`, `-kaf`), which FIFO
+// doesn't use. null for FIFO itself or a changed workload (orders, absence, overrides).
+export function fifoBaseline(
+  runId: string | undefined,
+  run: { scenario: string; policy: string; seed: number },
+): string | null {
+  if (!runId || run.policy === "fifo") return null;
+  const base = `${run.scenario}-${run.policy}-${run.seed}`;
+  return runId === base || (runId.startsWith(`${base}-k`) && /^[a-z0]+$/.test(runId.slice(base.length + 2)))
+    ? `${run.scenario}-fifo-${run.seed}`
+    : null;
+}
+
 // The run's KPIs so far, each against FIFO on the same seed at the same moment.
 export function kpiTiles(kpi: KpiEvent | null, fifo: KpiEvent | null): KpiTile[] {
   return TILES.map((t) => {

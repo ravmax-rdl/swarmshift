@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import type { AssignEvent, FlagEvent, ForecastEvent, KpiEvent } from "../src/log/types";
 import {
   describeOverride,
+  fifoBaseline,
   flagDetail,
   flagRows,
   flowCaption,
@@ -246,4 +247,18 @@ test("the flow card's cap is the one runs use: tuned only when the tuning was ke
   const kept = flowCurve({ ...manifest, kept: ["tuned"] } as ModelsManifest)!;
   expect([kept.kCap, kept.capTuned]).toEqual([2, true]);
   expect(flowCaption(kept)).toContain("runs cap an aisle at k* = 2, as tuned.");
+});
+
+test("the KPI tiles compare a run with FIFO on its seed when only the models it named differ", () => {
+  const run = { scenario: "peak", policy: "swarmshift", seed: 0 };
+  expect(fifoBaseline("peak-swarmshift-0", run)).toBe("peak-fifo-0");
+  // Run from the form with the models unticked, or named outright: FIFO uses none either way.
+  expect(fifoBaseline("peak-swarmshift-0-k0", run)).toBe("peak-fifo-0");
+  expect(fifoBaseline("peak-swarmshift-0-kaf", run)).toBe("peak-fifo-0");
+  // A changed workload (orders, absence, overrides) is not FIFO's run.
+  expect(fifoBaseline("peak-swarmshift-0-o130", run)).toBeNull();
+  expect(fifoBaseline("peak-swarmshift-0-o130-k0", run)).toBeNull();
+  expect(fifoBaseline("peak-swarmshift-0-x1a2b3c4d", run)).toBeNull();
+  expect(fifoBaseline("peak-fifo-0", { ...run, policy: "fifo" })).toBeNull();
+  expect(fifoBaseline(undefined, run)).toBeNull();
 });

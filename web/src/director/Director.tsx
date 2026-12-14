@@ -12,7 +12,7 @@ import { ModelsCard } from "../panels/ModelsCard";
 import { buildFloorState } from "../replay/floorstate";
 import { buildTimeline } from "../replay/timeline";
 import { ReplayView } from "../ReplayView";
-import { runUrl, type Source } from "../source";
+import { logUrl, type Source } from "../source";
 import { aisleFocus, calloutAt, type Moment } from "./anchors";
 import { makeCommand, type ReplayScene, SCENES, sceneById, sceneRefusal } from "./scenes";
 
@@ -76,7 +76,7 @@ function ReplayDirector({
   }, [loadModels]);
   useEffect(() => {
     if (missing.length) return;
-    Promise.all(scene.runs.map((id) => loadLogFromUrl(runUrl(source.kind, apiBase, id))))
+    Promise.all(scene.runs.map((id) => loadLogFromUrl(logUrl(source, apiBase, id))))
       .then(setLogs)
       .catch((e) => setError(message(e)));
   }, [scene, source, apiBase, missing.length]);

@@ -1,5 +1,7 @@
 // Where the viewer gets its log from, in order: ?log=URL, a reachable API, the static
-// runs/index.json next to the viewer, or nothing (then the user opens a file).
+// runs/index.json next to the viewer, or nothing (then the user opens a file). With the API
+// up, the static runs are listed too: the hosted API keeps only the runs people ask for, and
+// the deploy's precomputed grid, its summaries and the director's runs are files on Pages.
 import type { GridSummary } from "./grid/types";
 import type { ModelsManifest } from "./panels/model";
 
@@ -9,6 +11,7 @@ export type RunInfo = {
   policy: string;
   seed: number;
   schema_version: string;
+  url?: string; // where its log is, when the list says so
 };
 
 export type SourceKind = "url" | "api" | "static" | "none";
@@ -37,8 +40,13 @@ async function getJson<T>(fetchFn: FetchFn, url: string, timeoutMs?: number): Pr
   }
 }
 
-// A grid suite's summary.json: from the API when the viewer has one, else from the runs
-// folder next to the viewer. null when there is none.
+// The API's file when it has one, else the one next to the viewer.
+async function apiThenStatic<T>(kind: SourceKind, api: string, file: string, fetchFn: FetchFn): Promise<T | null> {
+  return (kind === "api" ? await getJson<T>(fetchFn, api) : null) ?? getJson<T>(fetchFn, file);
+}
+
+// A grid suite's summary.json: from the API when it has one, else from the runs folder next
+// to the viewer. null when there is none.
 export async function loadSummary(
   kind: SourceKind,
   apiBase: string,
@@ -46,27 +54,36 @@ export async function loadSummary(
   fetchFn: FetchFn = fetch,
 ): Promise<GridSummary | null> {
   const file = suite === "main" ? "summary.json" : `${suite}.json`;
-  const url = kind === "api" ? `${apiBase}/api/summary/${encodeURIComponent(suite)}` : `runs/${file}`;
-  return getJson<GridSummary>(fetchFn, url);
+  return apiThenStatic(kind, `${apiBase}/api/summary/${encodeURIComponent(suite)}`, `runs/${file}`, fetchFn);
 }
 
-// models.json: the trained models' offline tests, tuning and verdicts, from the API or the
-// runs folder next to the viewer. null when there is none.
+// models.json: the trained models' offline tests, tuning and verdicts, from the API when it
+// has them, else the runs folder next to the viewer. null when there is none.
 export async function loadModels(
   kind: SourceKind,
   apiBase: string,
   fetchFn: FetchFn = fetch,
 ): Promise<ModelsManifest | null> {
-  return getJson<ModelsManifest>(fetchFn, kind === "api" ? `${apiBase}/api/models` : "runs/models.json");
+  return apiThenStatic(kind, `${apiBase}/api/models`, "runs/models.json", fetchFn);
 }
 
-// Where a listed run's log is: the API's route, or the file next to the viewer.
+// Where a run's log is, by where its list came from: the API's route, or the file next to
+// the viewer.
 export function runUrl(kind: SourceKind, apiBase: string, id: string): string {
   return kind === "api" ? `${apiBase}/api/runs/${encodeURIComponent(id)}` : `runs/${encodeURIComponent(id)}.json.gz`;
 }
 
+// Where a run's log is: the address its list gave, else the source's own (a run made after
+// the list was read is the API's).
+export function logUrl(source: Pick<Source, "kind" | "runs">, apiBase: string, id: string): string {
+  return source.runs.find((r) => r.id === id)?.url ?? runUrl(source.kind, apiBase, id);
+}
+
+const at = (kind: SourceKind, apiBase: string) => (r: RunInfo) => ({ ...r, url: runUrl(kind, apiBase, r.id) });
+
 // The runs to open from a list: ?run (else the default, else the first) and ?vs.
-function choose(runs: RunInfo[], params: URLSearchParams, url: (id: string) => string) {
+function choose(runs: RunInfo[], params: URLSearchParams) {
+  const url = (id: string) => runs.find((r) => r.id === id)!.url!;
   const wanted = params.get("run");
   const vs = params.get("vs");
   const find = (id: string | null) => (id === null ? undefined : runs.find((r) => r.id === id));
@@ -81,16 +98,16 @@ export async function resolveSource(params: URLSearchParams, apiBase: string, fe
   if (direct) return { kind: "url", runs: [], logUrl: direct, missing: [] };
 
   const health = await getJson<{ status: string }>(fetchFn, `${apiBase}/api/health`, 2_000);
-  if (health?.status === "ok") {
-    const runs = (await getJson<RunInfo[]>(fetchFn, `${apiBase}/api/runs`)) ?? [];
-    if (runs.length) {
-      return { kind: "api", runs, ...choose(runs, params, (id) => runUrl("api", apiBase, id)) };
-    }
-  }
-
-  const index = await getJson<RunInfo[]>(fetchFn, "runs/index.json");
-  if (index && index.length) {
-    return { kind: "static", runs: index, ...choose(index, params, (id) => runUrl("static", apiBase, id)) };
-  }
-  return { kind: "none", runs: [], missing: [] };
+  const up = health?.status === "ok";
+  const [served, index] = await Promise.all([
+    up ? getJson<RunInfo[]>(fetchFn, `${apiBase}/api/runs`) : null,
+    getJson<RunInfo[]>(fetchFn, "runs/index.json"),
+  ]);
+  // A run in both is played from the file: the same run, from the CDN.
+  const files = (index ?? []).map(at("static", apiBase));
+  const listed = new Set(files.map((r) => r.id));
+  const fromApi = (served ?? []).filter((r) => !listed.has(r.id)).map(at("api", apiBase));
+  const runs = [...files, ...fromApi];
+  if (!runs.length) return { kind: "none", runs: [], missing: [] };
+  return { kind: up && served?.length ? "api" : "static", runs, ...choose(runs, params) };
 }
